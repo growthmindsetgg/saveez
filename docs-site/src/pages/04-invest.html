@@ -1,0 +1,109 @@
+<article class="page" id="invest" data-title="Invest: one-time, SIPs, themes" data-section="Features" data-keywords="buy invest recurring plan sip systematic investment plan siprouter weekly schedule number of buys keeper executor themes split risk level steady balanced bold market mood rebalance assets list robinhood stock etf usdg">
+  <p class="crumb">Features</p>
+  <h1>Invest: one-time buys, SIPs and themes</h1>
+  <p class="lead">Buy an asset once from your own wallet, or set a recurring buy (a SIP) that runs every week or every few weeks for a set number of buys. Themes suggest a split across assets from fixed, published rules. No employer needed.</p>
+  <div class="status-row"><span class="pill live">Built</span><span class="pill plan">Live once SaveEZ is deployed</span><span class="pill live">Themes: partly built</span></div>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>You can buy a slice of a stock or a fund whenever you like, and it goes straight into your vault. Or set it and forget it: "buy $10 of NVIDIA every Monday, 12 times". Your wallet allows exactly that much, the plan ends by itself after the last buy, and a bot presses the buy button on time.</p>
+    <p>Not sure what to pick? Themes let you choose topics you care about, like AI or steady big companies, and suggest how to split your money. You decide whether to use it.</p>
+  </div>
+
+  <h2>Buy once</h2>
+  <p>Pick an asset and an amount of USDG. The buy goes through SipRouter, which buys from the asset's Uniswap v3 pool against USDG with price protection and sends the asset into your vault as free. One-time buys have <strong>no fee</strong>. The app shows the rate the pool gives right now; if it is more than 1% worse than the Chainlink price, it stops with "Price moved more than 1%. Try again in a moment." and the buy itself fails rather than filling more than 1% worse. Manual buys work at any hour, including weekends, protected by the minimum you accept.</p>
+  <p>For a one-time buy of any other Robinhood token, the <a href="#markets">Markets</a> page compares venues; its "buy at best price" is switched off for now.</p>
+
+  <h2>Recurring buys</h2>
+  <ul>
+    <li><strong>Amount</strong>: any amount from 1 USDG per buy (the keeper skips smaller plans, so the app refuses them).</li>
+    <li><strong>How often</strong>: weekly, every 2 weeks or every 4 weeks.</li>
+    <li><strong>How many buys</strong>: 4, 12, 26 or 52, or a custom number from 1 to 520. The count is stored in the contract (<code>buysLeft</code>): each buy counts it down, and at zero the plan ends by itself. There is no "until I stop" plan.</li>
+    <li><strong>Approval</strong>: the app sets your wallet's USDG approval to SipRouter to exactly what your plans still need (each plan's amount times its buys left), never unlimited.</li>
+    <li><strong>When</strong>: a weekday you pick, at 11:00 am New York time while the US market is open. The plan keeps that slot.</li>
+    <li><strong>Fee</strong>: 0.15% of each recurring buy, shown before you sign.</li>
+    <li>One plan per asset. Each plan shows its buys left and buys done, and has Run now (when due), Edit and Cancel.</li>
+  </ul>
+
+  <h3>Who can run a due buy</h3>
+  <p>Only three kinds of caller can make a plan buy: you, the SaveEZ keeper (a bot whose address is fixed in SipRouter at deployment), or an executor you approved. Anyone else is refused on chain. You can switch the keeper off for your wallet on the Invest page and run buys yourself or through your own executor. This stops a trader from triggering your buy in the middle of their own trade to squeeze the price (a sandwich attack).</p>
+  <p><strong>The keeper has a tighter price limit than you.</strong> When the keeper runs your buy, it may fill at most 1% below the Chainlink price after the pool's own fee (the keeper slippage cap, fixed at deployment), even if your plan allows up to 10%. If the pool is further away, the keeper's run is refused and the buy waits. You, and executors you approve, keep your plan's own limit. The cap limits what anyone holding the keeper's key could ever cost you on one buy.</p>
+
+  <figure class="diagram">
+    <div class="diagram-frame">
+      <svg viewBox="0 0 480 470" width="480" role="img" aria-label="Recurring buy flow. Once, you sign an exact USDG approval and save the plan in SipRouter with a number of buys. On each due weekday the keeper checks the plan. If it is not due, has no buys left, or the wallet has no USDG, it skips. Otherwise it calls executePlan. SipRouter takes that buy's USDG from your wallet, checks the price, buys the asset and puts it in your vault as free. The 0.15 percent fee goes to the fee wallet. Then it waits for the next slot.">
+        <text class="d-cap" x="20" y="20">Once, you sign</text>
+        <rect class="d-box accent" x="20" y="30" width="440" height="52" rx="10"/>
+        <text class="d-t acc" x="240" y="52" text-anchor="middle">Exact USDG approval + save the plan</text>
+        <text class="d-s" x="240" y="70" text-anchor="middle">asset, amount per buy, how often, number of buys</text>
+        <path class="d-e" d="M240 82V106" marker-end="url(#ah)"/>
+        <text class="d-cap" x="20" y="124">Every due weekday</text>
+        <rect class="d-box" x="110" y="134" width="260" height="52" rx="10"/>
+        <text class="d-t" x="240" y="156" text-anchor="middle">Keeper checks the plan</text>
+        <text class="d-s" x="240" y="174" text-anchor="middle">weekdays 16:00 UTC (or you, or your executor)</text>
+        <path class="d-e dash" d="M370 160H440V246" marker-end="url(#ah)"/>
+        <rect class="d-box soft" x="384" y="250" width="86" height="70" rx="10"/>
+        <text class="d-t" x="427" y="272" text-anchor="middle">Skip</text>
+        <text class="d-s" x="427" y="290" text-anchor="middle">not due, no buys</text>
+        <text class="d-s" x="427" y="305" text-anchor="middle">left, or no USDG</text>
+        <path class="d-e acc" d="M240 186V210" marker-end="url(#ah-acc)"/>
+        <rect class="d-box" x="40" y="214" width="320" height="52" rx="10"/>
+        <text class="d-t" x="200" y="236" text-anchor="middle">SipRouter takes this buy's USDG</text>
+        <text class="d-s" x="200" y="254" text-anchor="middle">from your wallet, within the approval</text>
+        <path class="d-e" d="M200 266V290" marker-end="url(#ah)"/>
+        <rect class="d-box" x="40" y="294" width="320" height="52" rx="10"/>
+        <text class="d-t" x="200" y="316" text-anchor="middle">Price check, then buy</text>
+        <text class="d-s" x="200" y="334" text-anchor="middle">fresh price, after pool fee, within your limit</text>
+        <path class="d-e good" d="M140 346V382" marker-end="url(#ah-good)"/>
+        <path class="d-e" d="M300 346V382" marker-end="url(#ah)"/>
+        <rect class="d-box good" x="40" y="386" width="200" height="52" rx="10"/>
+        <text class="d-t good" x="140" y="408" text-anchor="middle">Asset lands free</text>
+        <text class="d-s" x="140" y="426" text-anchor="middle">in your vault</text>
+        <rect class="d-box" x="252" y="386" width="108" height="52" rx="10"/>
+        <text class="d-t" x="306" y="408" text-anchor="middle">0.15% fee</text>
+        <text class="d-s" x="306" y="426" text-anchor="middle">to fee wallet</text>
+        <path class="d-e dash" d="M40 412H24V160H106" marker-end="url(#ah)"/>
+        <text class="d-l" x="12" y="300" transform="rotate(-90 12 300)" text-anchor="middle">next slot</text>
+      </svg>
+    </div>
+    <figcaption><b>The keeper presses the button; the rules are yours.</b> A due buy can only do what you set up: that amount, that asset, into your own vault, within your price limit (and the keeper's tighter cap when it runs the buy), your approval and your number of buys. The keeper's wallet only pays gas. Run now on the Invest page does the same thing yourself. Every buy that runs also counts toward your <a href="#gamification">streak</a>.</figcaption>
+  </figure>
+
+  <h2>What you can buy</h2>
+  <p>SaveEZ offers 22 Robinhood stock and ETF tokens on Robinhood Chain. Each one has a verified Chainlink price feed and a Uniswap v3 pool against USDG with at least $50,000 in it. An asset is either <strong>borrowable</strong> (it has a Morpho market with real money in it) or <strong>invest only</strong> (buy, hold and withdraw, never lock). The deployment has <!--@counts-->.</p>
+  <!--@assets-->
+  <p>There is no crypto and no gold in SaveEZ vaults. The list is fixed at deployment: adding an asset means a new deployment. Pool depth differs a lot: a 10,000 USDG buy costs from about 0.2% to about 6% in price impact (COIN and PLTR are the thinnest), so recurring buys stop at the slippage you chose. Price charts on the Invest page show market prices through TradingView for reference only; buys, loans and health use the Chainlink feeds. All 205 Robinhood tokens are listed on <a href="#markets">Markets</a>.</p>
+
+  <h2>Themes</h2>
+  <p>Themes are the "My themes" tab inside Research. Pick the themes you care about and a risk level, and SaveEZ suggests a split for your next buys. The split comes from fixed, published rules in code: the same choices always give the same split, and no AI model picks your investments. It is information, not advice, and it does not aim to beat the market.</p>
+  <p>Themes available: <strong>AI and chips, Big tech core, Future movers, Steady core</strong> (S&amp;P 500, Nasdaq-100 and short-term Treasury ETFs), <strong>Real assets</strong> (silver and oil funds) and <strong>Crypto-linked stocks</strong> (Coinbase, Circle and Strategy shares, no crypto itself). Healthcare, Clean energy and Global stocks are marked coming soon. Themes only use SaveEZ's 22 assets; Sandisk (SNDK) and the gold ETF (GLD) appear as a preview only and are never bought.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Risk level</th><th class="num">Stocks and funds</th><th class="num">of which crypto-linked, at most</th><th class="num">Small risk slice</th><th class="num">Cash cushion</th></tr></thead>
+    <tbody>
+      <tr><td>Steady</td><td class="num">70%</td><td class="num">5%</td><td class="num">0%</td><td class="num">30%</td></tr>
+      <tr><td>Balanced</td><td class="num">85%</td><td class="num">10%</td><td class="num">5%</td><td class="num">10%</td></tr>
+      <tr><td>Bold</td><td class="num">88%</td><td class="num">15%</td><td class="num">7%</td><td class="num">5%</td></tr>
+    </tbody>
+  </table></div>
+  <p>Every split keeps targets for new buys: no single stock above 15%, no theme above 40%, the AI and chip makers together at most 35%, each volatile name at most 2.5%. The cash cushion is not bought: on a payday plan it is paid to you, and on a wallet buy it stays in your wallet.</p>
+  <h3>Using a split</h3>
+  <ul>
+    <li><strong>From salary:</strong> save it as your every-payday plan (10, 20 or 30% of salary, at most 6 assets).</li>
+    <li><strong>From your wallet:</strong> buy it once, or set one recurring buy per asset.</li>
+    <li><strong>Rebalance with new money:</strong> new money goes to holdings below target first. Nothing is sold, because SaveEZ cannot sell for you; a notice says so when a holding drifts above its target.</li>
+  </ul>
+  <h3>Market mood</h3>
+  <p>Market mood summarises recent news about the stocks in your themes. It does not predict prices and does not change your amounts. <span class="pill mock">Snapshot, not live</span> It comes from a labelled snapshot built by hand from public headlines. The live weekly news refresh for Themes is not built yet; the separate <a href="#research">weekly research report</a> does read live news.</p>
+
+  <h2>Edge cases and limits</h2>
+  <ul>
+    <li><strong>A plan needs USDG in your wallet</strong> on the day. If there is not enough, that buy fails and the plan carries on at the next slot.</li>
+    <li><strong>Missed slots are skipped, not caught up.</strong> A buy can run from its slot until half an interval later (3.5 days for a weekly plan). After that the slot is skipped and the next buy stays on the original weekday slot, so two buys of one plan are always at least half an interval apart. Cancelling and re-creating a plan does not get around this: a new plan's first buy is at least one interval after the last buy.</li>
+    <li><strong>Weekends and holidays.</strong> Recurring buys refuse a Chainlink price older than 26 hours. Stock feeds hold Friday's price over the weekend and on holidays, so a buy due then waits for the next update on a trading day, or is skipped if that comes more than half an interval late.</li>
+    <li><strong>Corporate actions.</strong> Around events such as stock splits, Robinhood raises a token's <code>oraclePaused()</code> flag because its price feed may be wrong for a while. Recurring buys of that token wait until the flag drops. One-time buys still work, protected by the minimum you accept.</li>
+    <li><strong>No sequencer check.</strong> Robinhood Chain has no Chainlink sequencer uptime feed, so the contracts cannot tell that the network just restarted. The age limit, the on-chain minimum, the keeper slippage cap and the restricted trigger still protect each buy.</li>
+    <li><strong>Contract limits.</strong> SipRouter allows at least 1 day between buys, a first buy within 31 days, 1 to 520 buys and at most 10% slippage; the app uses 1%. The minimum is measured after the asset's pool fee (0.05%, 0.3% or 1%), so the default plan also fills on the 1% pools (MSTR, GME, DELL).</li>
+    <li><strong>Issuer controls.</strong> Robinhood Assets can pause a token or block an address. Then buys of that token fail without taking anything.</li>
+    <li><strong>Selling and true rebalancing</strong> need a sell path, which is not built. Withdraw tokens to your wallet to sell them elsewhere.</li>
+  </ul>
+</article>

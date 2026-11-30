@@ -1,0 +1,82 @@
+import * as contracts from "../../contracts.ts";
+import { BRAND } from "../../brand.ts";
+import { CASH, CHAIN_ID, EXPLORER, IS_MAINNET, NETWORK, NETWORK_NAME } from "../../network.ts";
+
+/**
+ * Where the agent surface runs: the public site address and the network every tool answers on
+ * (lib/network.ts: Robinhood Chain, chain id 4663, cash token USDG). One place, so every discovery
+ * document, tool result and transaction says the same thing.
+ */
+
+export const SITE = BRAND.url;
+export const SITE_HOST = new URL(SITE).host;
+
+/**
+ * Origin to put in absolute links of a response: the configured public address when
+ * NEXT_PUBLIC_SITE_URL is set, otherwise the origin the request came to (a preview deployment or
+ * localhost then links to itself instead of a placeholder domain).
+ */
+export function siteFor(requestUrl?: string): string {
+  if (process.env.NEXT_PUBLIC_SITE_URL || !requestUrl) return SITE;
+  try {
+    const u = new URL(requestUrl);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : SITE;
+  } catch {
+    return SITE;
+  }
+}
+
+export type NetworkInfo = { key: string; name: string; chainId: number; mainnet: boolean; explorer: string; cashToken: string };
+
+export const NETWORK_INFO: NetworkInfo = { key: NETWORK, name: NETWORK_NAME, chainId: CHAIN_ID, mainnet: IS_MAINNET, explorer: EXPLORER, cashToken: CASH.symbol };
+
+/** The cash token every amount is counted in (USDG, 6 decimals). */
+export const CASH_SYMBOL: string = CASH.symbol;
+export const CASH_NAME: string = CASH.name;
+
+/** "Robinhood Chain (chain id 4663)". */
+export const NET_LABEL = `${NETWORK_NAME} (chain id ${CHAIN_ID})`;
+
+/** The read tools that work before the SaveEZ contracts are deployed (market data and explanations). */
+export const MARKET_TOOLS = ["list_assets", "search_markets", "get_quote", "get_stock_aggregate", "explain"] as const;
+/** The tools that need the SaveEZ contracts: they answer `not_deployed` until launch. */
+export const LAUNCH_TOOLS = ["prepare_buy", "prepare_sip_plan", "prepare_deposit", "get_portfolio"] as const;
+
+/** The refusal every transaction tool gives while the SaveEZ contracts are not deployed. */
+export const NOT_DEPLOYED_REASON = `SaveEZ contracts are not deployed on ${NETWORK_NAME} yet; market data tools work. Transaction tools (prepare_buy, prepare_sip_plan, prepare_deposit) and get_portfolio open at launch. Use ${MARKET_TOOLS.join(", ")} now.`;
+
+/**
+ * True when SaveEZ contracts exist on the selected network. lib/contracts.ts exports IS_DEPLOYED;
+ * its own CHAIN_ID must also match the selected network and the SipRouter must be set, so a
+ * configuration can never hand out addresses for another chain or the zero address.
+ */
+export function contractsDeployed(): { ok: true } | { ok: false; reason: string } {
+  const c = contracts as unknown as Record<string, unknown>;
+  const flag = c.IS_DEPLOYED;
+  const contractsChain = typeof c.CHAIN_ID === "number" ? c.CHAIN_ID : undefined;
+  const zero = /^0x0{40}$/i;
+  const routerOk = typeof contracts.ADDR.router === "string" && !zero.test(contracts.ADDR.router);
+  if (flag === false || contractsChain !== CHAIN_ID || !routerOk) return { ok: false, reason: NOT_DEPLOYED_REASON };
+  return { ok: true };
+}
+
+/**
+ * One line for discovery documents: what works right now. Before the deployment, read-only market
+ * tools work and transaction tools open at launch.
+ */
+export function launchStatus(deployed = contractsDeployed().ok): string {
+  return deployed
+    ? `Status: live on ${NET_LABEL}. Every tool works; prepare_* return unsigned transactions.`
+    : `Status: SaveEZ contracts are not deployed on ${NETWORK_NAME} yet. Read-only market tools work now (${MARKET_TOOLS.join(", ")}). Transaction tools (prepare_buy, prepare_sip_plan, prepare_deposit) and get_portfolio open at launch; until then they answer with code "not_deployed".`;
+}
+
+/**
+ * Kept so older imports compile. Always null: Robinhood Chain mainnet is the only network, there is
+ * no test network and there are no mock tokens.
+ */
+export const TESTNET_NOTE: string | null = null;
+
+export const SIGN_WARNING =
+  "Unsigned transactions only. SaveEZ never signs, holds keys or broadcasts. The wallet owner must review every step (contract, amount, network) and sign it in their own wallet. Prices move: prepared steps expire after about two minutes.";
+
+export const SERVICE_VERSION = "1.1.0";

@@ -1,0 +1,96 @@
+<article class="page" id="getting-started" data-title="Getting started" data-section="Overview" data-keywords="connect wallet robinhood chain usdg eth gas bridge sign in start personal business saveez id attestation country view local fork tools anvil network">
+  <p class="crumb">Overview</p>
+  <h1>Getting started</h1>
+  <p class="lead">Connect a browser wallet on Robinhood Chain, confirm where you are, prove the wallet is yours with a free signature, and pick Personal or Business. You need a little ETH for network fees and USDG to invest.</p>
+
+  <div class="note warn">
+    {{WARN}}
+    <div class="note-body">
+      <p><strong>Not live yet.</strong> SaveEZ is not deployed on Robinhood Chain yet, so the app shows "Launching soon" and money actions stay off. Developers can try everything on a local fork (see <a href="#getting-started-local-fork-tools">Local fork tools</a>).</p>
+    </div>
+  </div>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>You need a crypto wallet in your browser, set to Robinhood Chain. Network fees on Robinhood Chain are paid in ETH, and every buy, payday and loan is counted in USDG, a digital dollar from Paxos. Both are real money.</p>
+    <p>When you sign in, your wallet asks you to sign a short message. That signature is free, sends nothing and moves no money. It just proves the wallet is yours. Then you tell SaveEZ whether you are using it for yourself or for a business.</p>
+  </div>
+
+  <h2>Look first, without a wallet</h2>
+  <p>Adding <code>?view=0x...</code> with any wallet address to an app page shows that address's vault, plans and loans in read-only mode, with every action turned off. Nothing is signed or sent.</p>
+
+  <h2>Set up in five steps</h2>
+  <ol class="steps">
+    <li><div><h4>Get a browser wallet</h4><p>Any wallet that runs in your browser works (the app connects to the wallet your browser offers). SaveEZ never asks for a private key or recovery phrase.</p></div></li>
+    <li><div><h4>Get ETH and USDG on Robinhood Chain</h4><p>Robinhood Chain is an Arbitrum chain, so ETH arrives through the Arbitrum bridge linked from Robinhood's docs (<a href="https://docs.robinhood.com/chain/connecting" rel="noopener" target="_blank">docs.robinhood.com/chain/connecting</a>). A small amount covers many transactions. Then swap some ETH for USDG on Robinhood Chain (for example on Uniswap). See <a href="#networks">Robinhood Chain</a>.</p></div></li>
+    <li><div><h4>Press Start and connect</h4><p>On the app's landing page, press Start and connect your wallet. If it is on another network, the app offers to switch to Robinhood Chain.</p></div></li>
+    <li><div><h4>Prove it is yours</h4><p>Sign the message "Sign in to SaveEZ. This proves you own this wallet. It costs nothing and sends no transaction." This keeps you signed in for 24 hours, renewed while you use the app.</p></div></li>
+    <li><div><h4>Choose Personal or Business, and confirm where you are</h4><p>Personal is for investing on your own. Business asks one more thing: "I run the business" (owner) or "I get paid by a business" (team member). An owner adds a business name and an optional description. You also confirm that you are not a US person and do not live in the United States, Canada, the United Kingdom, Switzerland or one of Robinhood's prohibited countries. If your internet address points to one of those countries, the app shows a notice and Start cannot be finished.</p></div></li>
+  </ol>
+
+  <figure class="diagram">
+    <div class="diagram-frame">
+      <svg viewBox="0 0 460 420" width="460" role="img" aria-label="The start flow. Landing page, then Start and connect a wallet, then a free sign-in signature that creates your profile and SaveEZ ID, then a choice of Personal or Business. Personal lands on Portfolio. A Business owner lands on Payroll. A team member lands on Portfolio and also gets the Payday page.">
+        <rect class="d-box" x="140" y="12" width="180" height="40" rx="10"/>
+        <text class="d-t" x="230" y="37" text-anchor="middle">Landing page</text>
+        <path class="d-e" d="M230 52V74" marker-end="url(#ah)"/>
+        <rect class="d-box" x="140" y="78" width="180" height="40" rx="10"/>
+        <text class="d-t" x="230" y="103" text-anchor="middle">Start: connect wallet</text>
+        <path class="d-e" d="M230 118V140" marker-end="url(#ah)"/>
+        <rect class="d-box accent" x="110" y="144" width="240" height="56" rx="10"/>
+        <text class="d-t acc" x="230" y="168" text-anchor="middle">Free sign-in signature</text>
+        <text class="d-s" x="230" y="187" text-anchor="middle">creates your profile and SaveEZ ID</text>
+        <path class="d-e" d="M230 200V222" marker-end="url(#ah)"/>
+        <path class="d-box warn" d="M230 226 L320 256 L230 286 L140 256 Z"/>
+        <text class="d-t" x="230" y="261" text-anchor="middle">Account type?</text>
+        <path class="d-e" d="M140 256H70V320" marker-end="url(#ah)"/>
+        <text class="d-l" x="98" y="248" text-anchor="middle">Personal</text>
+        <path class="d-e" d="M320 256H390V286" marker-end="url(#ah)"/>
+        <text class="d-l" x="362" y="248" text-anchor="middle">Business</text>
+        <rect class="d-box" x="300" y="290" width="150" height="34" rx="10"/>
+        <text class="d-t" x="375" y="312" text-anchor="middle">Owner or member?</text>
+        <path class="d-e" d="M340 324V352" marker-end="url(#ah)"/>
+        <path class="d-e" d="M420 324V352" marker-end="url(#ah)"/>
+        <rect class="d-box" x="10" y="324" width="122" height="84" rx="10"/>
+        <text class="d-t" x="71" y="348" text-anchor="middle">Portfolio</text>
+        <text class="d-s" x="71" y="368" text-anchor="middle">Invest, Markets,</text>
+        <text class="d-s" x="71" y="384" text-anchor="middle">Borrow, Gifts</text>
+        <rect class="d-box" x="262" y="356" width="94" height="52" rx="10"/>
+        <text class="d-t" x="309" y="378" text-anchor="middle">Payroll</text>
+        <text class="d-s" x="309" y="396" text-anchor="middle">owner</text>
+        <rect class="d-box" x="364" y="356" width="90" height="52" rx="10"/>
+        <text class="d-t" x="409" y="378" text-anchor="middle">Portfolio</text>
+        <text class="d-s" x="409" y="396" text-anchor="middle">+ Payday</text>
+      </svg>
+    </div>
+    <figcaption><b>One start, three homes.</b> The account type decides which pages are in the top bar and where you land. A connected wallet that has not chosen yet is sent back to Start.</figcaption>
+  </figure>
+
+  <h2>Your profile and SaveEZ ID</h2>
+  <p>Your first sign-in creates a profile with a unique ID such as <code>EZ-7K3F9Q2M</code> (SD, then 8 characters that leave out 0, 1, I and O so they are easy to read aloud). A name is optional. Businesses find team members by this ID, by name or by wallet address, and the person accepts the invite before the business can see their attendance. Friends can send you a gift box with it.</p>
+
+  <h2>What is in the top bar</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Account</th><th>Top bar</th></tr></thead>
+    <tbody>
+      <tr><td>Personal</td><td>Portfolio, Invest, Markets, Borrow, Research, Gifts</td></tr>
+      <tr><td>Business owner</td><td>Payroll, Portfolio, Invest, Markets, Borrow, Gifts</td></tr>
+      <tr><td>Business team member</td><td>Portfolio, Payday, Invest, Markets, Borrow, Research, Gifts</td></tr>
+    </tbody>
+  </table></div>
+  <p>The account menu adds Risk, Docs and Account, plus the Personal and Business switch, copy buttons for your wallet address and SaveEZ ID, the theme and Disconnect. Themes lives as the "My themes" tab inside Research.</p>
+
+  <h2>Local fork tools</h2>
+  <p>There is no hosted test network for SaveEZ. Robinhood's own test network has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so the real buying path cannot run there. Developers run a private local copy (a fork) of Robinhood Chain mainnet instead, which keeps chain id 4663 and every real token, pool, feed and Morpho market:</p>
+  <pre><code>anvil --fork-url https://rpc.mainnet.chain.robinhood.com --auto-impersonate</code></pre>
+  <p>Then put <code>NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545</code> (and optionally <code>NEXT_PUBLIC_DEV_ACCOUNT=&lt;address&gt;</code> for a pretend wallet) in <code>web/.env.local</code> and restart the app. The <code>/demo</code> page then offers fork-only helpers: set 10 ETH for gas, take USDG from Morpho Blue's idle balance on the fork, take stock tokens from an asset's Uniswap v3 pool on the fork, and move the fork's clock forward so plans and paydays become due. The page refuses to work unless the RPC is on your own machine, and nothing it does reaches the real chain. Delete <code>web/.env.local</code> afterwards.</p>
+  <p>Price feeds on a fork do not move with the clock, so after a long jump the contracts call them stale, just as they do after a long market closure.</p>
+
+  <h2>Edge cases and limits</h2>
+  <ul>
+    <li><strong>One wallet, two hats.</strong> One wallet can be both Personal and Business. The choice sets your default pages and can be switched from the menu.</li>
+    <li><strong>No database, still works.</strong> Names, team lists, attendance and gift messages live in an optional account database. Money never depends on it. Without it, your account choice is saved on the device only and those extras switch off.</li>
+    <li><strong>The country check has limits.</strong> It reads your internet address, so a VPN gets past it, and your confirmation is stored only in this browser. On the live site, if your country cannot be told (for example over Tor), buying is refused as if you were in a blocked country; taking money out never is. The contracts themselves are open to any wallet. Following your local rules is your responsibility.</li>
+    <li><strong>Wallet support.</strong> The app connects to the wallet extension your browser offers.</li>
+  </ul>
+</article>

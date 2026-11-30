@@ -1,0 +1,269 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { encodeErrorResult, getContractError, RawContractError, type Abi } from "viem";
+import { priceGuardAbi, routerAbi } from "../abis.ts";
+import { revertName, withKnownErrors } from "../txError.ts";
+import {
+  DROP_AFTER_FAILS,
+  MAX_FAILED_PER_STEP,
+  PRICE_REFUSED_BACKOFF_SECONDS,
+  SWAP_ERRORS_ABI,
+  backedOff,
+  buyRevertSkip,
+  cronAuthorized,
+  dropPlanRow,
+  executeRun,
+  giftDecision,
+  isRouterKeeper,
+  keeperCapped,
+  planDecision,
+  pruneBook,
+  refundExpiredGifts,
+  scheduleDecision,
+  type FailureBook,
+  type Target,
+} from "./keeper.ts";
+
+const plan = { usdcPerBuy: 10_000_000n, nextBuyAt: 1000, allowance: 30_000_000n, walletUsdc: 50_000_000n };
+
+test("a due plan with approval and USDC runs", () => {
+  assert.equal(planDecision(plan, 1000), "run");
+});
+
+test("a plan is left alone before it is due", () => {
+  assert.equal(planDecision(plan, 999), "not-due");
+});
+
+test("a cancelled or finished plan (SipRouter v2 ends it after its last buy) is ended and its row dropped", () => {
+  assert.equal(planDecision({ ...plan, usdcPerBuy: 0n }, 2000), "ended");
+  assert.equal(dropPlanRow("ended", true), true);
+  assert.equal(dropPlanRow("ended", false), true);
+});
+
+test("a plan the wallet can no longer pay for waits: approval short or wallet short", () => {
+  assert.equal(planDecision({ ...plan, allowance: 9_999_999n }, 2000), "no-approval");
+  assert.equal(dropPlanRow("no-approval", true), false);
+});
+
+test("SipRouter v2: plans whose owner switched the keeper off are skipped and dropped (canExecute false)", () => {
+  assert.equal(planDecision({ ...plan, canExecute: false }, 2000), "not-allowed");
+  assert.equal(dropPlanRow("not-allowed", true), true);
+  // With a wrong or rotated bot key every plan reads not-allowed: those rows must be kept, not deleted.
+  assert.equal(dropPlanRow("not-allowed", false), false);
+  assert.equal(planDecision({ ...plan, canExecute: true }, 2000), "run");
+});
+
+test("a stale price or a sequencer pause is skipped before simulating, without counting as a failure", () => {
+  assert.equal(planDecision({ ...plan, priceOk: false }, 2000), "stale-price");
+  assert.equal(planDecision({ ...plan, sequencerOk: false, priceOk: false }, 2000), "network-paused");
+  assert.equal(dropPlanRow("stale-price", true), false);
+  assert.equal(dropPlanRow("network-paused", true), false);
+  // Not due yet wins: nothing to explain before the slot.
+  assert.equal(planDecision({ ...plan, priceOk: false }, 999), "not-due");
+});
+
+test("the bot key must be the router's keeper to run buys for everyone", () => {
+  const k = "0x1234567890abcdef1234567890ABCDEF12345678";
+  assert.equal(isRouterKeeper(k, k.toLowerCase()), true);
+  assert.equal(isRouterKeeper(k, "0x0000000000000000000000000000000000000001"), false);
+  assert.equal(isRouterKeeper("0x0000000000000000000000000000000000000000", "0x0000000000000000000000000000000000000000"), false);
+  assert.equal(isRouterKeeper(undefined, k), false);
+});
+
+test("a plan is skipped when the wallet lacks the USDC", () => {
+  assert.equal(planDecision({ ...plan, walletUsdc: 1n }, 2000), "no-usdc");
+});
+
+const schedule = { active: true, nextPayAt: 500, total: 100_000_000n, employerBalance: 100_000_000n };
+
+test("a due, funded schedule runs", () => {
+  assert.equal(scheduleDecision(schedule, 500), "run");
+});
+
+test("paused, early or underfunded schedules do not run", () => {
+  assert.equal(scheduleDecision({ ...schedule, active: false }, 600), "paused");
+  assert.equal(scheduleDecision(schedule, 499), "not-due");
+  assert.equal(scheduleDecision({ ...schedule, employerBalance: 99_999_999n }, 600), "underfunded");
+  // Under 1 USDC a payday is dust: the bot skips it (audit W-02); the employer can still run it.
+  assert.equal(scheduleDecision({ ...schedule, total: 999_999n }, 600), "dust");
+  assert.equal(planDecision({ usdcPerBuy: 999_999n, nextBuyAt: 0, allowance: 10n ** 12n, walletUsdc: 10n ** 12n }, 600), "dust");
+});
+
+test("cron calls need the exact secret, and a short or missing secret never authorizes", () => {
+  const secret = "a-long-enough-secret-123";
+  assert.equal(cronAuthorized(`Bearer ${secret}`, secret), true);
+  assert.equal(cronAuthorized(`Bearer ${secret}x`, secret), false);
+  assert.equal(cronAuthorized(null, secret), false);
+  assert.equal(cronAuthorized("Bearer short", "short"), false);
+  assert.equal(cronAuthorized("Bearer ", undefined), false);
+});
+
+test("a pending gift box is refunded only at or after its expiry", () => {
+  assert.equal(giftDecision({ status: 1, expiresAt: 1000 }, 999), "not-expired");
+  assert.equal(giftDecision({ status: 1, expiresAt: 1000 }, 1000), "refund");
+  for (const status of [0, 2, 3, 4, 5]) assert.equal(giftDecision({ status, expiresAt: 1 }, 2000), "not-pending");
+});
+
+test("the gift step reads every box in chunks and refunds only expired pending ones", async () => {
+  // 250 boxes: every 10th is pending and expired, every 7th pending and not yet expired, the rest closed.
+  const boxes = new Map<bigint, { status: number; expiresAt: number }>();
+  for (let id = 1n; id <= 250n; id++) {
+    const n = Number(id);
+    boxes.set(id, n % 10 === 0 ? { status: 1, expiresAt: 500 } : n % 7 === 0 ? { status: 1, expiresAt: 5000 } : { status: 2, expiresAt: 500 });
+  }
+  const reads: number[] = [];
+  const refunded: bigint[] = [];
+  const skipped: string[] = [];
+  const tried = await refundExpiredGifts(
+    {
+      nextId: async () => 251n,
+      giftsOf: async (ids) => {
+        reads.push(ids.length);
+        return ids.map((id) => boxes.get(id)!);
+      },
+      refund: async (id) => {
+        refunded.push(id);
+      },
+      skip: (why) => skipped.push(why),
+    },
+    1000,
+  );
+  assert.deepEqual(reads, [100, 100, 50]);
+  assert.equal(refunded.length, 25);
+  assert.ok(refunded.every((id) => id % 10n === 0n));
+  assert.deepEqual(tried, refunded);
+  assert.equal(skipped.filter((s) => s === "gift-not-expired").length, 32, "pending but not expired: multiples of 7 that are not multiples of 10");
+});
+
+test("the gift step does nothing when no box was ever made", async () => {
+  let reads = 0;
+  const tried = await refundExpiredGifts({ nextId: async () => 1n, giftsOf: async () => (reads++, []), refund: async () => {}, skip: () => {} }, 1000);
+  assert.deepEqual(tried, []);
+  assert.equal(reads, 0);
+});
+
+// ---- delta audit D-C-01 / D-C-02 / D-C-03 follow-ups
+
+test("D-C-03: a plan runs only while planView.due is true; a slot more than half an interval old is skipped, not retried", () => {
+  assert.equal(planDecision({ ...plan, due: true }, 2000), "run");
+  // nextBuyAt passed but the chain says not due: the slot is too late and executePlan would revert NotDueYet.
+  assert.equal(planDecision({ ...plan, due: false }, 2000), "slot-skipped");
+  // Not a failure and not a reason to forget the plan: it runs again at its next slot.
+  assert.equal(dropPlanRow("slot-skipped", true), false);
+  // Before the slot it is simply not due, whatever planView says.
+  assert.equal(planDecision({ ...plan, due: false }, 999), "not-due");
+  // A late slot is skipped before any price question is asked.
+  assert.equal(planDecision({ ...plan, due: false, priceOk: false }, 2000), "slot-skipped");
+});
+
+test("D-C-01: an issuer's feed pause (fresh price, priceOk false) is its own skip, never a failure", () => {
+  const paused = { ...plan, due: true, priceOk: false, sequencerOk: true, priceUpdatedAt: 1900, maxPriceAge: 93_600 };
+  assert.equal(planDecision(paused, 2000), "oracle-paused");
+  assert.equal(dropPlanRow("oracle-paused", true), false);
+  // A sequencer pause still wins.
+  assert.equal(planDecision({ ...paused, sequencerOk: false }, 2000), "network-paused");
+  // Back to a usable price: it runs.
+  assert.equal(planDecision({ ...paused, priceOk: true }, 2000), "run");
+});
+
+test("D-C-02: the keeper cap applies only when the bot is the keeper and the plan allows more than the cap", () => {
+  assert.equal(keeperCapped(300, 100, true), true);
+  assert.equal(keeperCapped(100, 100, true), false);
+  assert.equal(keeperCapped(50, 100, true), false);
+  assert.equal(keeperCapped(300, 100, false), false); // an approved executor keeps the plan's own limit
+  assert.equal(keeperCapped(300, undefined, true), false); // cap unread: label only, nothing else changes
+});
+
+test("D-C-02: a buy the pool refuses on price is a skip with back-off; pauses and late slots found at send time are skips", () => {
+  assert.deepEqual(buyRevertSkip("SlippageExceeded", true), { skip: "refused-by-keeper-slippage-cap", backoff: true });
+  assert.deepEqual(buyRevertSkip("SlippageExceeded", false), { skip: "refused-by-plan-slippage", backoff: true });
+  assert.deepEqual(buyRevertSkip("OraclePaused", true), { skip: "oracle-paused", backoff: false });
+  assert.deepEqual(buyRevertSkip("StalePrice", true), { skip: "stale-price", backoff: false });
+  assert.deepEqual(buyRevertSkip("SequencerDown", true), { skip: "network-paused", backoff: false });
+  assert.deepEqual(buyRevertSkip("SequencerGracePeriod", true), { skip: "network-paused", backoff: false });
+  assert.deepEqual(buyRevertSkip("NotDueYet", true), { skip: "slot-skipped", backoff: false });
+  // Anything else is a real failure.
+  assert.equal(buyRevertSkip("NotExecutor", true), undefined);
+  assert.equal(buyRevertSkip(undefined, true), undefined);
+});
+
+test("D-C-02: the adapter's SlippageExceeded is named with the bot's ABI (SipRouter's errors alone cannot)", () => {
+  const data = encodeErrorResult({ abi: SWAP_ERRORS_ABI, errorName: "SlippageExceeded", args: [99n, 100n] });
+  const asRouted = (abi: Abi, raw: `0x${string}`) =>
+    getContractError(new RawContractError({ data: raw }), { abi, address: "0x0000000000000000000000000000000000000001", functionName: "executePlan", args: [] });
+  assert.equal(revertName(asRouted(withKnownErrors(routerAbi), data)), undefined);
+  const named = revertName(asRouted(withKnownErrors([...routerAbi, ...SWAP_ERRORS_ABI]), data));
+  assert.equal(named, "SlippageExceeded");
+  assert.equal(buyRevertSkip(named, true)?.skip, "refused-by-keeper-slippage-cap");
+  // OraclePaused from PriceGuard inside executePlan is named too.
+  const pausedData = encodeErrorResult({ abi: priceGuardAbi, errorName: "OraclePaused", args: ["0x0000000000000000000000000000000000000002"] });
+  assert.equal(revertName(asRouted(withKnownErrors([...routerAbi, ...SWAP_ERRORS_ABI]), pausedData)), "OraclePaused");
+});
+
+test("D-C-02: a refused keeper buy backs off without counting as a failure, never uses the failure cap and is never dropped", async () => {
+  const NOW = 2_000_000_000;
+  const refused: Target = { kind: "buy", id: "w:AAPL", owner: "w" };
+  const book: FailureBook = {};
+  let now = NOW;
+  const counts: Record<string, number> = {};
+  // Far more runs than DROP_AFTER_FAILS, each a weekday apart.
+  for (let run = 0; run < DROP_AFTER_FAILS * 3; run++, now += 86_400) {
+    const r = await executeRun({
+      queues: [[], [refused], []],
+      book,
+      now,
+      skip: (why) => (counts[why] = (counts[why] ?? 0) + 1),
+      send: async () => ({ skip: "refused-by-keeper-slippage-cap", backoff: true }),
+    });
+    assert.deepEqual(r.drop, []);
+    assert.equal(r.sent[0]?.skipped, "refused-by-keeper-slippage-cap");
+    assert.equal(book["buy:w:AAPL"].fails, 0);
+    // Backed off for the rest of the day, free again for the next weekday's run.
+    assert.equal(backedOff(book, refused, now + 3600), true);
+    assert.equal(backedOff(book, refused, now + PRICE_REFUSED_BACKOFF_SECONDS), false);
+  }
+  assert.equal(counts["buy-refused-by-keeper-slippage-cap"], DROP_AFTER_FAILS * 3);
+  assert.equal(counts["fail-limit"], undefined);
+  assert.equal(counts["buy-backoff"], undefined);
+  // The stored book keeps the back-off between runs.
+  assert.ok(pruneBook(book, now)["buy:w:AAPL"]);
+  // A later fill clears it.
+  await executeRun({ queues: [[], [refused], []], book, now: now + 86_400, skip: () => {}, send: async () => ({ hash: "0x1" }) });
+  assert.deepEqual(book["buy:w:AAPL"], { fails: 0, until: 0, ok: now + 86_400 });
+});
+
+test("D-C-02: a second run the same day skips a refused buy as backed off, without simulating it again", async () => {
+  const book: FailureBook = {};
+  const t: Target = { kind: "buy", id: "w:SPCX", owner: "w" };
+  let sends = 0;
+  const send = async () => (sends++, { skip: "refused-by-keeper-slippage-cap", backoff: true });
+  await executeRun({ queues: [[], [t], []], book, now: 1_000_000, skip: () => {}, send });
+  const skipped: string[] = [];
+  await executeRun({ queues: [[], [t], []], book, now: 1_000_000 + 3600, skip: (w) => skipped.push(w), send });
+  assert.equal(sends, 1);
+  assert.deepEqual(skipped, ["buy-backoff"]);
+});
+
+test("D-C-02: refusals do not use the failure cap, so other buys in the same run are unaffected", async () => {
+  const refusedBuys: Target[] = Array.from({ length: MAX_FAILED_PER_STEP + 3 }, (_, i) => ({ kind: "buy", id: `r${i}:AAPL`, owner: `r${i}` }));
+  const honest: Target = { kind: "buy", id: "h:SPY", owner: "h" };
+  const skipped: Record<string, number> = {};
+  const r = await executeRun({
+    queues: [[], [...refusedBuys, honest], []],
+    book: {},
+    now: 2_000_000_000,
+    skip: (why) => (skipped[why] = (skipped[why] ?? 0) + 1),
+    send: async (t) => (t.id === honest.id ? { hash: "0xh" } : { skip: "refused-by-keeper-slippage-cap", backoff: true }),
+  });
+  assert.equal(skipped["fail-limit"], undefined);
+  assert.equal(r.sent.filter((x) => x.hash).length, 1);
+  assert.equal(r.sent.filter((x) => x.error).length, 0);
+});
+
+test("a pause found at send time is a skip with no back-off: the next run checks priceOk again", async () => {
+  const book: FailureBook = {};
+  const t: Target = { kind: "buy", id: "w:GOOGL", owner: "w" };
+  await executeRun({ queues: [[], [t], []], book, now: 1000, skip: () => {}, send: async () => ({ skip: "oracle-paused", backoff: false }) });
+  assert.equal(book["buy:w:GOOGL"], undefined);
+  assert.equal(backedOff(book, t, 1001), false);
+});

@@ -1,0 +1,43 @@
+{
+  "_note": "eth_getCode on Robinhood Chain (4663) for every router and executor pinned in routers.ts, compared byte-for-byte with the same address on Base (8453). Read-only. Source verification on robinhoodchain.blockscout.com was not possible (Cloudflare challenge).",
+  "chainId": 4663,
+  "block": "125842866",
+  "checkedAt": "2026-11-29T15:30:04.877Z",
+  "contracts": {
+    "kyberRouter": {
+      "address": "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5",
+      "codeBytes": 13724,
+      "codeHash": "0xdc6eb20a6d4701d8f0f04f9a3342d254eb2698bbad281d8578d6efba21865867",
+      "baseCodeBytes": 18312,
+      "bytesDifferingFromBase": 12847
+    },
+    "kyberExecutor": {
+      "address": "0x8F10B468b06c6FD214B65F87778827F7D113f996",
+      "codeBytes": 13529,
+      "codeHash": "0xfc8bfd5c118d0c06e9ff71b223fc3ba9612ac167edbf7e7e6e22bec156a5e70d",
+      "baseCodeBytes": 13529,
+      "bytesDifferingFromBase": 31
+    },
+    "veloraAugustus": {
+      "address": "0x6A000F20005980200259B80c5102003040001068",
+      "codeBytes": 24562,
+      "codeHash": "0xa84ea6b1f1342820e32467e249a477f67dd0ecbb3a6a2ec34da84357ea630fb4",
+      "baseCodeBytes": 24562,
+      "bytesDifferingFromBase": 716
+    },
+    "veloraExecutorA": {
+      "address": "0x082738D007001080A00099A000004f3006152085",
+      "codeBytes": 5139,
+      "codeHash": "0x320227013970623cc3d1a42e755f022b39a4f50fa575600b0735b8b0feead8b1",
+      "baseCodeBytes": 5139,
+      "bytesDifferingFromBase": 40
+    },
+    "veloraExecutorB": {
+      "address": "0x006D0E0D006109F0020F3050000A713780B7B000",
+      "codeBytes": 4814,
+      "codeHash": "0xa674994195d52a4882561a6fcf500c013857269e41504bb9b5e2e58cda368153",
+      "baseCodeBytes": 4814,
+      "bytesDifferingFromBase": 40
+    }
+  }
+}

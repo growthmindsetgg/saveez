@@ -1,0 +1,5395 @@
+{
+ "_source": "Generated from docs/robinhood-assets.json (asOf 2026-11-29T15:15:29.460Z, block 125835315). Only the fields the app needs. Do not edit by hand: regenerate, and the registry test checks it still matches the asset list.",
+ "chainId": 4663,
+ "name": "Robinhood Chain",
+ "asOf": "2026-11-29T15:15:29.460Z",
+ "asOfBlock": 125835315,
+ "rpc": "https://rpc.mainnet.chain.robinhood.com",
+ "explorer": "https://robinhoodchain.blockscout.com",
+ "usdg": {
+  "address": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+  "symbol": "USDG",
+  "decimals": 6
+ },
+ "usdgUsdFeed": "0x61B7e5650328764B076A108EFF5fa7282a1B9aD2",
+ "multicall3": "0xcA11bde05977b3631167028862bE2a173976CA11",
+ "uniswap": {
+  "quoterV2": "0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7",
+  "v4Quoter": "0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94"
+ },
+ "tokens": [
+  {
+   "symbol": "NVDA",
+   "name": "NVIDIA",
+   "kind": "stock",
+   "address": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0007751591646306,
+   "feed": {
+    "address": "0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15",
+    "decimals": 8,
+    "verified": true,
+    "feed247": "0x321A36e441DfBadA01Aa6f9884F14a344E133D1F"
+   },
+   "v3": {
+    "pool": "0xd4EB21209C4D6093f80B5b84f5C45cc093EA14a3",
+    "fee": 500,
+    "liquidityUsd": 1881393,
+    "q1k": {
+     "tokensOut": 6.59402261,
+     "price": 151.6525,
+     "impactPct": -0.08
+    },
+    "q10k": {
+     "tokensOut": 65.87474817,
+     "price": 151.8032,
+     "impactPct": 0.02
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": true,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 7109040,
+    "volume24hUsd": 11127316,
+    "holders": 136906
+   }
+  },
+  {
+   "symbol": "SPY",
+   "name": "SPDR S&P 500 ETF Trust",
+   "kind": "etf",
+   "address": "0x117cc2133c37B721F49dE2A7a74833232B3B4C0C",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.001717991187472,
+   "feed": {
+    "address": "0x319724394D3A0e3669269846abE664Cd621f9f6A",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xa7Bb1AC63BBaB0C44316E6c8C455213441689167",
+    "fee": 500,
+    "liquidityUsd": 55841,
+    "q1k": {
+     "tokensOut": 1.36043425,
+     "price": 735.0594,
+     "impactPct": 0.14
+    },
+    "q10k": {
+     "tokensOut": 13.4203627,
+     "price": 745.1363,
+     "impactPct": 1.51
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": true,
+    "lltv": 0.77
+   },
+   "snapshot": {
+    "liquidityUsd": 6041563,
+    "volume24hUsd": 5702370,
+    "holders": 63581
+   }
+  },
+  {
+   "symbol": "SPCX",
+   "name": "Space Exploration Technologies Corp",
+   "kind": "stock",
+   "address": "0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0xB265810950ba6c5C0Ff821c9963014a56fD8Bffb",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xc61284332117c3FB23A2A56cceFFD07F7aF60029",
+    "fee": 500,
+    "liquidityUsd": 1565986,
+    "q1k": {
+     "tokensOut": 7.48998761,
+     "price": 133.5116,
+     "impactPct": 0.05
+    },
+    "q10k": {
+     "tokensOut": 74.79071,
+     "price": 133.7064,
+     "impactPct": 0.2
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": true,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 4756836,
+    "volume24hUsd": 3387443,
+    "holders": 87423
+   }
+  },
+  {
+   "symbol": "MSTR",
+   "name": "Strategy Inc.",
+   "kind": "stock",
+   "address": "0xec262a75e413fAfD0dF80480274532C79D42da09",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x396118bdFB181e6240E74D243F266B061c0edc3D",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x17578C0e0D15da44f31677263114F71aE76653EA",
+    "fee": 10000,
+    "liquidityUsd": 188064,
+    "q1k": {
+     "tokensOut": 12.19784396,
+     "price": 81.9817,
+     "impactPct": 0.39
+    },
+    "q10k": {
+     "tokensOut": 120.9474201,
+     "price": 82.6806,
+     "impactPct": 1.25
+    }
+   },
+   "v4": {
+    "poolId": "0x319bac87e616a89e241c10aeb8afd4892a852cdd8b373cd9765ecddc40b87cfe",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0xec262a75e413fAfD0dF80480274532C79D42da09",
+     "fee": 2500,
+     "tickSpacing": 25,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 12.23956236,
+     "price": 81.7023,
+     "impactPct": 0.05
+    },
+    "q10k": {
+     "tokensOut": 121.40816132,
+     "price": 82.3668,
+     "impactPct": 0.87
+    }
+   },
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 3030855,
+    "volume24hUsd": 411691,
+    "holders": 9786
+   }
+  },
+  {
+   "symbol": "QQQ",
+   "name": "Invesco QQQ",
+   "kind": "etf",
+   "address": "0xD5f3879160bc7c32ebb4dC785F8a4F505888de68",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0007007912414054,
+   "feed": {
+    "address": "0x80901d846d5D7B030F26B480776EE3b29374C2ae",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xD60A5d14dB690B7Afad71F76B108071D7175597d",
+    "fee": 500,
+    "liquidityUsd": 1061080,
+    "q1k": {
+     "tokensOut": 1.52417627,
+     "price": 656.0921,
+     "impactPct": 0.05
+    },
+    "q10k": {
+     "tokensOut": 15.1970344,
+     "price": 658.0231,
+     "impactPct": 0.35
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 2924879,
+    "volume24hUsd": 2719060,
+    "holders": 19476
+   }
+  },
+  {
+   "symbol": "META",
+   "name": "Meta Platforms",
+   "kind": "stock",
+   "address": "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0005414598794515,
+   "feed": {
+    "address": "0x7C38C00C30BEe9378381E7B6135d7283356D71b1",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x107a7Cb40d8665360ba10E59471Af06150A50922",
+    "fee": 3000,
+    "liquidityUsd": 101130,
+    "q1k": {
+     "tokensOut": 1.58142249,
+     "price": 632.3421,
+     "impactPct": 0.34
+    },
+    "q10k": {
+     "tokensOut": 15.66065915,
+     "price": 638.5427,
+     "impactPct": 1.32
+    }
+   },
+   "v4": {
+    "poolId": "0x5875d407a42965b0e768c8925cea290e06fa50603ef34fc99eb92a1050e6ae36",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35",
+     "fee": 3000,
+     "tickSpacing": 60,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 1.58265738,
+     "price": 631.8487,
+     "impactPct": 0.26
+    },
+    "q10k": {
+     "tokensOut": 15.76898316,
+     "price": 634.1563,
+     "impactPct": 0.62
+    }
+   },
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 2453481,
+    "volume24hUsd": 490303,
+    "holders": 34970
+   }
+  },
+  {
+   "symbol": "CRCL",
+   "name": "Circle Internet Group",
+   "kind": "stock",
+   "address": "0xdF0992E440dD0be65BD8439b609d6D4366bf1CB5",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x6652eDf64bA3731C4F2D3ce821A0Fb1f1f6b482a",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x654E4143e82a5824445Ade0824351C2A9ACD95a8",
+    "fee": 3000,
+    "liquidityUsd": 1688896,
+    "q1k": {
+     "tokensOut": 19.91526994,
+     "price": 50.2127,
+     "impactPct": 0.21
+    },
+    "q10k": {
+     "tokensOut": 198.75378426,
+     "price": 50.3135,
+     "impactPct": 0.41
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 2293837,
+    "volume24hUsd": 361824,
+    "holders": 9807
+   }
+  },
+  {
+   "symbol": "GOOGL",
+   "name": "Alphabet Class A",
+   "kind": "stock",
+   "address": "0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0001939244141125,
+   "feed": {
+    "address": "0xF6f373a037c30F0e5010d854385cA89185AE638b",
+    "decimals": 8,
+    "verified": true,
+    "feed247": "0x53e040D2C8c9278cBc4b702328aC652068a0E063"
+   },
+   "v3": {
+    "pool": "0x34D0dC122CF9A8Eb296fC5e0D3A233625D7d19b7",
+    "fee": 500,
+    "liquidityUsd": 528658,
+    "q1k": {
+     "tokensOut": 3.57878138,
+     "price": 279.4247,
+     "impactPct": 0.3
+    },
+    "q10k": {
+     "tokensOut": 35.64898823,
+     "price": 280.5129,
+     "impactPct": 0.69
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": true,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 2032061,
+    "volume24hUsd": 1526983,
+    "holders": 53898
+   }
+  },
+  {
+   "symbol": "TSLA",
+   "name": "Tesla",
+   "kind": "stock",
+   "address": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x4A1166a659A55625345e9515b32adECea5547C38",
+    "decimals": 8,
+    "verified": true,
+    "feed247": "0x39eDf5ef54150A30d2C4F1b982FbB8f93050BC37"
+   },
+   "v3": {
+    "pool": "0xf4ACdAEEB7022862A763C9B1B885e11191c889E3",
+    "fee": 3000,
+    "liquidityUsd": 508011,
+    "q1k": {
+     "tokensOut": 2.47854606,
+     "price": 403.4623,
+     "impactPct": 0.55
+    },
+    "q10k": {
+     "tokensOut": 24.72736295,
+     "price": 404.4103,
+     "impactPct": 0.79
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 1888593,
+    "volume24hUsd": 478730,
+    "holders": 58454
+   }
+  },
+  {
+   "symbol": "USO",
+   "name": "United States Oil Fund",
+   "kind": "etf",
+   "address": "0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x75a9c76Ef439e2C7c2E5a34Ab105EcFe3766431c",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x02175608F1b5E6b5ed221cCFdC7Be197D111D915",
+    "fee": 3000,
+    "liquidityUsd": 1473108,
+    "q1k": {
+     "tokensOut": 7.22525959,
+     "price": 138.4033,
+     "impactPct": 0.31
+    },
+    "q10k": {
+     "tokensOut": 72.22256706,
+     "price": 138.4609,
+     "impactPct": 0.35
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 1619230,
+    "volume24hUsd": 136618,
+    "holders": 6920
+   }
+  },
+  {
+   "symbol": "COIN",
+   "name": "Coinbase",
+   "kind": "stock",
+   "address": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0xA3a468A452940B7D6b69991207B508c609a98Ef2",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x3a6eC0aa6C702323414d449B5F60f4B742A82dED",
+    "fee": 500,
+    "liquidityUsd": 254704,
+    "q1k": {
+     "tokensOut": 9.22936109,
+     "price": 108.3499,
+     "impactPct": 0.69
+    },
+    "q10k": {
+     "tokensOut": 87.74619701,
+     "price": 113.9651,
+     "impactPct": 5.91
+    }
+   },
+   "v4": {
+    "poolId": "0x007a13fa152f6dc383cad20a8eaab4e1e2538b606936eae2a424f8aa47d6db31",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
+     "fee": 10000,
+     "tickSpacing": 200,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 9.21278057,
+     "price": 108.5449,
+     "impactPct": 0.87
+    },
+    "q10k": {
+     "tokensOut": 89.77335361,
+     "price": 111.3916,
+     "impactPct": 3.51
+    }
+   },
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 1515907,
+    "volume24hUsd": 96386,
+    "holders": 27999
+   }
+  },
+  {
+   "symbol": "AAPL",
+   "name": "Apple",
+   "kind": "stock",
+   "address": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0010906169653886,
+   "feed": {
+    "address": "0x6B22A786bAa607d76728168703a39Ea9C99f2cD0",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xAae0d815EE56e4092a5E5C2911E676Fea50B2d6D",
+    "fee": 500,
+    "liquidityUsd": 114798,
+    "q1k": {
+     "tokensOut": 2.7721015,
+     "price": 360.7372,
+     "impactPct": 0.21
+    },
+    "q10k": {
+     "tokensOut": 27.281338,
+     "price": 366.5509,
+     "impactPct": 1.83
+    }
+   },
+   "v4": {
+    "poolId": "0xc748f4671a867db48b552f6b7650bf3255e05f80f00e3f7aad1b17ccb7898fdb",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+     "fee": 3000,
+     "tickSpacing": 60,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 2.77285399,
+     "price": 360.6393,
+     "impactPct": 0.18
+    },
+    "q10k": {
+     "tokensOut": 27.62816215,
+     "price": 361.9495,
+     "impactPct": 0.55
+    }
+   },
+   "morpho": {
+    "usable": true,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 1314769,
+    "volume24hUsd": 711092,
+    "holders": 71689
+   }
+  },
+  {
+   "symbol": "MU",
+   "name": "Micron Technology",
+   "kind": "stock",
+   "address": "0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0001834566829466,
+   "feed": {
+    "address": "0x425EEFdCf05ed6526C3cE61Af99429A228a6d596",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xd057B1Bc54917855BBee58eAd58647f47caB35E5",
+    "fee": 3000,
+    "liquidityUsd": 375687,
+    "q1k": {
+     "tokensOut": 1.50512471,
+     "price": 664.3968,
+     "impactPct": 0.14
+    },
+    "q10k": {
+     "tokensOut": 14.92404335,
+     "price": 670.0597,
+     "impactPct": 0.99
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 1172558,
+    "volume24hUsd": 1490674,
+    "holders": 33485
+   }
+  },
+  {
+   "symbol": "AMZN",
+   "name": "Amazon",
+   "kind": "stock",
+   "address": "0x12f190a9F9d7D37a250758b26824B97CE941bF54",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0xD5a1508ceD74c084eBf3cBe853e2C968fB2a651C",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x8AC92DA74AB5F3b1d024Dc1943Ad7e15Dc4179Ef",
+    "fee": 3000,
+    "liquidityUsd": 411185,
+    "q1k": {
+     "tokensOut": 3.89777206,
+     "price": 256.5568,
+     "impactPct": 0.32
+    },
+    "q10k": {
+     "tokensOut": 38.91422845,
+     "price": 256.9754,
+     "impactPct": 0.49
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.77
+   },
+   "snapshot": {
+    "liquidityUsd": 905601,
+    "volume24hUsd": 89728,
+    "holders": 44899
+   }
+  },
+  {
+   "symbol": "AMD",
+   "name": "AMD",
+   "kind": "stock",
+   "address": "0x86923f96303D656E4aa86D9d42D1e57ad2023fdC",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x943A29E7ae51A4798823ca9eEd2ed533B2A22C72",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x48D284A2A4d3DC1b3Da08231Fe44317e7e7Aa51f",
+    "fee": 3000,
+    "liquidityUsd": 138510,
+    "q1k": {
+     "tokensOut": 2.32567329,
+     "price": 429.983,
+     "impactPct": 1.32
+    },
+    "q10k": {
+     "tokensOut": 23.03881413,
+     "price": 434.0501,
+     "impactPct": 2.28
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 593565,
+    "volume24hUsd": 242743,
+    "holders": 38081
+   }
+  },
+  {
+   "symbol": "PLTR",
+   "name": "Palantir Technologies",
+   "kind": "stock",
+   "address": "0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x820ABedFF239034956B7A9d2F0a331f9F075eB4c",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x851680416A4f4E1c463d45171d61ACDdBc8554c0",
+    "fee": 3000,
+    "liquidityUsd": 74098,
+    "q1k": {
+     "tokensOut": 5.73616598,
+     "price": 174.3325,
+     "impactPct": 0.54
+    },
+    "q10k": {
+     "tokensOut": 54.82456723,
+     "price": 182.4,
+     "impactPct": 5.2
+    }
+   },
+   "v4": {
+    "poolId": "0xee430ee1003e1985e1828a01b9a20dad67ad4302994fe2abb4a173de4ac54623",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A",
+     "fee": 10000,
+     "tickSpacing": 200,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 5.75649982,
+     "price": 173.7167,
+     "impactPct": 0.19
+    },
+    "q10k": {
+     "tokensOut": 57.04058487,
+     "price": 175.3138,
+     "impactPct": 1.11
+    }
+   },
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 589972,
+    "volume24hUsd": 82772,
+    "holders": 37134
+   }
+  },
+  {
+   "symbol": "INTC",
+   "name": "Intel",
+   "kind": "stock",
+   "address": "0xc72b96e0E48ecd4DC75E1e45396e26300BC39681",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x3f390C5C24628Ac7C489515402235FeAD71D1913",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x2e5a92f5013a64661A49312111be2e8aBd33F56a",
+    "fee": 3000,
+    "liquidityUsd": 148425,
+    "q1k": {
+     "tokensOut": 17.20000345,
+     "price": 58.1395,
+     "impactPct": 0.48
+    },
+    "q10k": {
+     "tokensOut": 169.39714279,
+     "price": 59.0329,
+     "impactPct": 2.03
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 568070,
+    "volume24hUsd": 260604,
+    "holders": 25918
+   }
+  },
+  {
+   "symbol": "MSFT",
+   "name": "Microsoft",
+   "kind": "stock",
+   "address": "0xe93237C50D904957Cf27E7B1133b510C669c2e74",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0017371543785467,
+   "feed": {
+    "address": "0x45C3C877C15E6BA2EBB19eA114Ea508d14C1Af2E",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xeb60bCD1D920ad6E102690CCFC6fB488899E1510",
+    "fee": 3000,
+    "liquidityUsd": 171702,
+    "q1k": {
+     "tokensOut": 2.00727385,
+     "price": 498.1881,
+     "impactPct": 0.37
+    },
+    "q10k": {
+     "tokensOut": 19.99134328,
+     "price": 500.2165,
+     "impactPct": 0.78
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 432719,
+    "volume24hUsd": 86278,
+    "holders": 50530
+   }
+  },
+  {
+   "symbol": "GME",
+   "name": "GameStop",
+   "kind": "stock",
+   "address": "0x1b0E319c6A659F002271B69dB8A7df2F911c153E",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x27C71df6A64fB476468EdF256CF72c038baB5B67",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xE9713f453aDB9245B19559790c96F470a18F2fDF",
+    "fee": 10000,
+    "liquidityUsd": 365654,
+    "q1k": {
+     "tokensOut": 37.45820966,
+     "price": 26.6964,
+     "impactPct": 1.05
+    },
+    "q10k": {
+     "tokensOut": 373.82953458,
+     "price": 26.7502,
+     "impactPct": 1.25
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 423878,
+    "volume24hUsd": 73320,
+    "holders": 46269
+   }
+  },
+  {
+   "symbol": "SLV",
+   "name": "iShares Silver Trust",
+   "kind": "etf",
+   "address": "0x411eFb0E7f985935DAec3D4C3ebaEa0d0AD7D89f",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x209b73908e92Ae021826eD79609845451Ecba2ce",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x8cB787e6c315D464775289BaD00FDD67d53Ecb3D",
+    "fee": 3000,
+    "liquidityUsd": 133737,
+    "q1k": {
+     "tokensOut": 25.14901171,
+     "price": 39.763,
+     "impactPct": 0.34
+    },
+    "q10k": {
+     "tokensOut": 248.96330673,
+     "price": 40.1666,
+     "impactPct": 1.35
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 420212,
+    "volume24hUsd": 15176,
+    "holders": 6159
+   }
+  },
+  {
+   "symbol": "SGOV",
+   "name": "iShares 0-3 Month Treasury Bond ETF",
+   "kind": "etf",
+   "address": "0x92FD66527192E3e61d4DDd13322Aa222DE86F9B5",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0094704116702835,
+   "feed": {
+    "address": "0xa0DF4ee0fFf975306345875E3548Fcc519577A11",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xfAb520051f96F4D2a32c22B6a3dD7fFfdf231bFe",
+    "fee": 3000,
+    "liquidityUsd": 165105,
+    "q1k": {
+     "tokensOut": 9.82745138,
+     "price": 101.7558,
+     "impactPct": 0.31
+    },
+    "q10k": {
+     "tokensOut": 98.23961038,
+     "price": 101.7919,
+     "impactPct": 0.35
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.86
+   },
+   "snapshot": {
+    "liquidityUsd": 208525,
+    "volume24hUsd": 8040,
+    "holders": 6201
+   }
+  },
+  {
+   "symbol": "DELL",
+   "name": "Dell",
+   "kind": "stock",
+   "address": "0x941AE714EC6D8130c7B75d67160Ca08f1e7d11Dd",
+   "decimals": 18,
+   "tier": "borrow",
+   "uiMultiplier": 1.0010199443605383,
+   "feed": {
+    "address": "0x1C6c8cADBe02E19129c39dDB92281cE4c0bf206b",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xc30c89cB7815A1488b7998D15eEC73961707Fc5a",
+    "fee": 10000,
+    "liquidityUsd": 200310,
+    "q1k": {
+     "tokensOut": 3.13495422,
+     "price": 318.9839,
+     "impactPct": 1.23
+    },
+    "q10k": {
+     "tokensOut": 31.15975092,
+     "price": 320.9268,
+     "impactPct": 1.85
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 201524,
+    "volume24hUsd": 2024,
+    "holders": 4719
+   }
+  },
+  {
+   "symbol": "GLD",
+   "name": "SPDR Gold Shares",
+   "kind": "etf",
+   "address": "0xC9a981FEE1F9DEc688bb123ccDeCc63D0deBFC4e",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x470A51258068043bd43dC0a56245625C9fE86eB0",
+    "decimals": 8,
+    "verified": false
+   },
+   "v3": {
+    "pool": "0x7A6A053eCCf1446A2633E05aA6D40D09381997ec",
+    "fee": 3000,
+    "liquidityUsd": 1543567,
+    "q1k": {
+     "tokensOut": 2.97311027,
+     "price": 336.3481,
+     "impactPct": 0.32
+    },
+    "q10k": {
+     "tokensOut": 29.69214309,
+     "price": 336.7894,
+     "impactPct": 0.45
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 2996525,
+    "volume24hUsd": 221495,
+    "holders": 26751
+   }
+  },
+  {
+   "symbol": "ANT",
+   "name": "Anthropic, PBC Class A Common Stock",
+   "kind": "stock",
+   "address": "0xbbB6c29bCc3a1028A2B54310DF73F4F7A3bcB373",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x75aE79FD767A7cC410AB4EED13f8d3498e878d6A",
+    "fee": 500,
+    "liquidityUsd": 1190390,
+    "q1k": {
+     "tokensOut": 10.8111512,
+     "price": 92.4971,
+     "impactPct": 1.26
+    },
+    "q10k": {
+     "tokensOut": 107.98392081,
+     "price": 92.6064,
+     "impactPct": 1.38
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 1190390,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "HIMS",
+   "name": "Hims & Hers Health, Inc.",
+   "kind": "stock",
+   "address": "0xCceE82fE024c36fA15E1005edE3E9e4787e23D09",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xC8C90d3a1c1a24967E773ac2aD0d456BA3E31F64",
+    "fee": 3000,
+    "liquidityUsd": 108228,
+    "q1k": {
+     "tokensOut": 65.70164565,
+     "price": 15.2203,
+     "impactPct": 0.4
+    },
+    "q10k": {
+     "tokensOut": 640.08427502,
+     "price": 15.6229,
+     "impactPct": 3.05
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 877212,
+    "volume24hUsd": 130372,
+    "holders": 8090
+   }
+  },
+  {
+   "symbol": "TTWO",
+   "name": "Take-Two Interactive Software",
+   "kind": "stock",
+   "address": "0x5e81213613b6B86EaB4c6c50d718d34359459786",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xD9Ab4b7fAe6DC2f7020134Ec744A8F53Ef3E5E24",
+    "fee": 3000,
+    "liquidityUsd": 329005,
+    "q1k": {
+     "tokensOut": 4.33285116,
+     "price": 230.7949,
+     "impactPct": 0.32
+    },
+    "q10k": {
+     "tokensOut": 43.18628267,
+     "price": 231.555,
+     "impactPct": 0.65
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 691288,
+    "volume24hUsd": 96861,
+    "holders": 9517
+   }
+  },
+  {
+   "symbol": "TSM",
+   "name": "Taiwan Semiconductor Manufacturing",
+   "kind": "stock",
+   "address": "0x58FfE4a942d3885bAa22D7520691F611EF09e7AA",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0027285770377712,
+   "feed": {
+    "address": "0x874cF94aa8eC88Fd9560094dD065f2fB3E41Fc2F",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x07e8Ea83D4C1340774c8965125e26e12bf943bf1",
+    "fee": 10000,
+    "liquidityUsd": 42676,
+    "q1k": {
+     "tokensOut": 2.78817764,
+     "price": 358.6572,
+     "impactPct": 0.53
+    },
+    "q10k": {
+     "tokensOut": 26.843458,
+     "price": 372.5302,
+     "impactPct": 4.42
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 407379,
+    "volume24hUsd": 44616,
+    "holders": 7704
+   }
+  },
+  {
+   "symbol": "RDDT",
+   "name": "Reddit",
+   "kind": "stock",
+   "address": "0x05b37Fb53A299a1b874A619e1c4C404D52C36F4C",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xa8744E76aED23B05F0126335E7BD38f7935D19fe",
+    "fee": 10000,
+    "liquidityUsd": 242618,
+    "q1k": {
+     "tokensOut": 10.54385825,
+     "price": 94.8419,
+     "impactPct": 1.07
+    },
+    "q10k": {
+     "tokensOut": 104.91829308,
+     "price": 95.3123,
+     "impactPct": 1.57
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 351620,
+    "volume24hUsd": 2715,
+    "holders": 18962
+   }
+  },
+  {
+   "symbol": "AMC",
+   "name": "AMC Entertainment Holdings, Inc.",
+   "kind": "stock",
+   "address": "0x05a3d1Cd21d0C88145E82600E62e7E496e0F222B",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xaA34feA710a1A737840329051D81D3B0B7C564d5",
+    "fee": 3000,
+    "liquidityUsd": 72127,
+    "q1k": {
+     "tokensOut": 314.9888139,
+     "price": 3.1747,
+     "impactPct": 0.47
+    },
+    "q10k": {
+     "tokensOut": 3096.06975868,
+     "price": 3.2299,
+     "impactPct": 2.21
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 322747,
+    "volume24hUsd": 344822,
+    "holders": 9794
+   }
+  },
+  {
+   "symbol": "MRNA",
+   "name": "Moderna, Inc.",
+   "kind": "stock",
+   "address": "0x43B07D15cE533bEc5476d70C22a78a1B2B662155",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xB40196272A6d2EB5edF6d93bc4DC39856AD95E0E",
+    "fee": 3000,
+    "liquidityUsd": 113294,
+    "q1k": {
+     "tokensOut": 4.31724257,
+     "price": 231.6293,
+     "impactPct": 0.58
+    },
+    "q10k": {
+     "tokensOut": 42.54381187,
+     "price": 235.0518,
+     "impactPct": 2.06
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 263664,
+    "volume24hUsd": 11376,
+    "holders": 1474
+   }
+  },
+  {
+   "symbol": "SNDK",
+   "name": "Sandisk Corporation",
+   "kind": "stock",
+   "address": "0xB90A19fF0Af67f7779afF50A882A9CfF42446400",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 8,
+   "feed": {
+    "address": "0xfb133Fa4B7b385802B693a293606682Df47109A3",
+    "decimals": 8,
+    "verified": true,
+    "feed247": "0x7FA2c251b345b8492C039a59a42b38603a05Ed9b"
+   },
+   "v3": {
+    "pool": "0xA1e1C9519cD5ae47e9A935645E1A7b935b944559",
+    "fee": 10000,
+    "liquidityUsd": 16529,
+    "q1k": {
+     "tokensOut": 1.36177694,
+     "price": 734.3347,
+     "impactPct": 2.94
+    },
+    "q10k": {
+     "tokensOut": 10.63067354,
+     "price": 940.6742,
+     "impactPct": 31.87
+    }
+   },
+   "v4": {
+    "poolId": "0x2707cb88a6a40fa0f948f58958051ba097d6f6a3cf7f87929bd68ccc5becea24",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0xB90A19fF0Af67f7779afF50A882A9CfF42446400",
+     "fee": 10000,
+     "tickSpacing": 200,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 1.38415871,
+     "price": 722.4605,
+     "impactPct": 1.28
+    },
+    "q10k": {
+     "tokensOut": 13.62135134,
+     "price": 734.1416,
+     "impactPct": 2.92
+    }
+   },
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 247810,
+    "volume24hUsd": 19247,
+    "holders": 25738
+   }
+  },
+  {
+   "symbol": "AVGO",
+   "name": "Broadcom",
+   "kind": "stock",
+   "address": "0x156E175DD063a8cE274C50654eF40e0032b3fbcF",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0012573186622782,
+   "feed": null,
+   "v3": {
+    "pool": "0x5B7C404f1d7d77F9f3885aB13d7764F8a173028c",
+    "fee": 3000,
+    "liquidityUsd": 118524,
+    "q1k": {
+     "tokensOut": 3.15284372,
+     "price": 317.174,
+     "impactPct": 0.48
+    },
+    "q10k": {
+     "tokensOut": 31.15640602,
+     "price": 320.9613,
+     "impactPct": 1.68
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 197681,
+    "volume24hUsd": 9026,
+    "holders": 1673
+   }
+  },
+  {
+   "symbol": "COST",
+   "name": "Costco",
+   "kind": "stock",
+   "address": "0x4EA005168D7F09a7A0Ba9D1DEf21a479950E44C2",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0209420450280833,
+   "feed": null,
+   "v3": {
+    "pool": "0x0a2121A50A09eD0796ae81F9c53fF9398355a398",
+    "fee": 3000,
+    "liquidityUsd": 157463,
+    "q1k": {
+     "tokensOut": 0.88957629,
+     "price": 1124.1307,
+     "impactPct": 0.37
+    },
+    "q10k": {
+     "tokensOut": 8.83909528,
+     "price": 1131.3375,
+     "impactPct": 1.01
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 191565,
+    "volume24hUsd": 7310,
+    "holders": 14865
+   }
+  },
+  {
+   "symbol": "BE",
+   "name": "Bloom Energy",
+   "kind": "stock",
+   "address": "0x822CC93fFD030293E9842c30BBD678F530701867",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x1baD145C8F06444E0dF81c28257cd20231Bd1f16",
+    "fee": 3000,
+    "liquidityUsd": 112288,
+    "q1k": {
+     "tokensOut": 6.01909854,
+     "price": 166.1378,
+     "impactPct": 0.51
+    },
+    "q10k": {
+     "tokensOut": 59.28169966,
+     "price": 168.6861,
+     "impactPct": 2.05
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 136316,
+    "volume24hUsd": 18439,
+    "holders": 16802
+   }
+  },
+  {
+   "symbol": "DJT",
+   "name": "Trump Media & Technology Group Corp.",
+   "kind": "stock",
+   "address": "0x1D11f0496982706C5e14A514D4E79F2e6BdE4516",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x31a89afd92F9397465649AD03226c52292fc1ae5",
+    "fee": 10000,
+    "liquidityUsd": 31025,
+    "q1k": {
+     "tokensOut": 252.63910033,
+     "price": 3.9582,
+     "impactPct": 1.75
+    },
+    "q10k": {
+     "tokensOut": 2190.83019918,
+     "price": 4.5645,
+     "impactPct": 17.34
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 121598,
+    "volume24hUsd": 5285,
+    "holders": 27291
+   }
+  },
+  {
+   "symbol": "CRWV",
+   "name": "CoreWeave",
+   "kind": "stock",
+   "address": "0x5f10A1C971B69e47e059e1dC91901B59b3fB49C3",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0xe1b3aABCAFAd1c94708dc1367dcfF8Aa4407487C",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x6F738780702939C37454816775B411E2Ae5849Da",
+    "fee": 10000,
+    "liquidityUsd": 2468,
+    "q1k": {
+     "tokensOut": 13.37255628,
+     "price": 74.78,
+     "impactPct": 69.42
+    },
+    "q10k": {
+     "tokensOut": 13.40552957,
+     "price": 745.9608,
+     "impactPct": 1589.99
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 109960,
+    "volume24hUsd": 1567,
+    "holders": 19548
+   }
+  },
+  {
+   "symbol": "NBIS",
+   "name": "Nebius Group",
+   "kind": "stock",
+   "address": "0x9D9c6684F596F66a64C030B93A886D51Fd4D7931",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0xE1D87B116Ba0fe898998f1D140339D1fA1E09705",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": null,
+   "v4": {
+    "poolId": "0x7c2f9ce1214ba9baf56d1b6a1fc640c1b63e9a711172c0c7d10e5a9c4a3d4f0c",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0x9D9c6684F596F66a64C030B93A886D51Fd4D7931",
+     "fee": 9900,
+     "tickSpacing": 99,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 10.86901028,
+     "price": 92.0047,
+     "impactPct": 1.67
+    },
+    "q10k": {
+     "tokensOut": 103.94392411,
+     "price": 96.2057,
+     "impactPct": 6.32
+    }
+   },
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 107545,
+    "volume24hUsd": 3141,
+    "holders": 158
+   }
+  },
+  {
+   "symbol": "GLXY",
+   "name": "Galaxy Digital Inc.",
+   "kind": "stock",
+   "address": "0x2D427692E928fa156ec22acfaBaFA0447C5805B7",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xC67C2D200E0b7E5D99F4CFBede8CB09B48892f2c",
+    "fee": 3000,
+    "liquidityUsd": 62519,
+    "q1k": {
+     "tokensOut": 84.68528326,
+     "price": 11.8084,
+     "impactPct": 1.53
+    },
+    "q10k": {
+     "tokensOut": 756.27345864,
+     "price": 13.2227,
+     "impactPct": 13.7
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 106009,
+    "volume24hUsd": 4280,
+    "holders": 168
+   }
+  },
+  {
+   "symbol": "ORCL",
+   "name": "Oracle",
+   "kind": "stock",
+   "address": "0xb0992820E760d836549ba69BC7598b4af75dEE03",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0047629169067926,
+   "feed": {
+    "address": "0x0e6a64a2B58A6693a531E6c555f3A5d042eEA844",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": null,
+   "v4": {
+    "poolId": "0xc2ce4784e1e72cf0221b51b30c8aaadf6c0b12863cf03ab3687854fb7b1d850a",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0xb0992820E760d836549ba69BC7598b4af75dEE03",
+     "fee": 10000,
+     "tickSpacing": 200,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 9.14490033,
+     "price": 109.3506,
+     "impactPct": 1.3
+    },
+    "q10k": {
+     "tokensOut": 90.00817166,
+     "price": 111.101,
+     "impactPct": 2.92
+    }
+   },
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 102831,
+    "volume24hUsd": 2710,
+    "holders": 19575
+   }
+  },
+  {
+   "symbol": "LLY",
+   "name": "Eli Lilly",
+   "kind": "stock",
+   "address": "0x8005d266423c7ea827372c9c864491e5786600ea",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0008399710349825,
+   "feed": null,
+   "v3": {
+    "pool": "0xF4274130137eeE20bAD928B593d992716516CEB9",
+    "fee": 10000,
+    "liquidityUsd": 93785,
+    "q1k": {
+     "tokensOut": 0.70897393,
+     "price": 1410.4891,
+     "impactPct": 1.03
+    },
+    "q10k": {
+     "tokensOut": 6.70281578,
+     "price": 1491.9103,
+     "impactPct": 6.86
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 95916,
+    "volume24hUsd": 27639,
+    "holders": 4086
+   }
+  },
+  {
+   "symbol": "NFLX",
+   "name": "Netflix",
+   "kind": "stock",
+   "address": "0xE0444EF8BF4eD74f74FD73686e2ddF4C1c5591E8",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x59895C0302F41aEaa129D2fa2442CEc01E7eF45E",
+    "fee": 3000,
+    "liquidityUsd": 78473,
+    "q1k": {
+     "tokensOut": 16.37162077,
+     "price": 61.0813,
+     "impactPct": 0.6
+    },
+    "q10k": {
+     "tokensOut": 161.06004844,
+     "price": 62.0886,
+     "impactPct": 2.25
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 91964,
+    "volume24hUsd": 3862,
+    "holders": 13884
+   }
+  },
+  {
+   "symbol": "BABA",
+   "name": "Alibaba",
+   "kind": "stock",
+   "address": "0xad25Ac6C84D497db898fa1E8387bf6Af3532a1c4",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x62Cc8F9b5f56a33c9C8A60c8B92779f523c4E984",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xa57ab582b310dd6f9e934EA1EEEa152741545E6A",
+    "fee": 3000,
+    "liquidityUsd": 20643,
+    "q1k": {
+     "tokensOut": 10.94434536,
+     "price": 91.3714,
+     "impactPct": 1.34
+    },
+    "q10k": {
+     "tokensOut": 97.69778134,
+     "price": 102.3565,
+     "impactPct": 13.53
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 59286,
+    "volume24hUsd": 3041,
+    "holders": 2065
+   }
+  },
+  {
+   "symbol": "NU",
+   "name": "Nu",
+   "kind": "stock",
+   "address": "0x408c14038a04f7bD235329E26d2bf569ee20e250",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xb6d047637151f6De1d02028acdd187Aa9cb7AFE3",
+    "fee": 10000,
+    "liquidityUsd": 44514,
+    "q1k": {
+     "tokensOut": 75.67762925,
+     "price": 13.2139,
+     "impactPct": 1.2
+    },
+    "q10k": {
+     "tokensOut": 738.61945547,
+     "price": 13.5388,
+     "impactPct": 3.69
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 49030,
+    "volume24hUsd": 747,
+    "holders": 823
+   }
+  },
+  {
+   "symbol": "F",
+   "name": "Ford Motor",
+   "kind": "stock",
+   "address": "0x25C288E6D899b9BC30160965aD9644c67e73bE0C",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0085199089656365,
+   "feed": null,
+   "v3": {
+    "pool": "0x4dbAC19E895322ac5b93abad9008691632bFFC05",
+    "fee": 3000,
+    "liquidityUsd": 35799,
+    "q1k": {
+     "tokensOut": 80.39230105,
+     "price": 12.439,
+     "impactPct": 0.56
+    },
+    "q10k": {
+     "tokensOut": 782.91405797,
+     "price": 12.7728,
+     "impactPct": 3.26
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 47901,
+    "volume24hUsd": 676,
+    "holders": 1034
+   }
+  },
+  {
+   "symbol": "PENG",
+   "name": "Penguin Solutions",
+   "kind": "stock",
+   "address": "0x9b23573b156B52565012F5cE02CDF60AFBaa70Be",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 46617,
+    "volume24hUsd": 471,
+    "holders": 293
+   }
+  },
+  {
+   "symbol": "RIVN",
+   "name": "Rivian Automotive",
+   "kind": "stock",
+   "address": "0xB1BF26c1D20ff267A4f93550d1E0d06ac40a114B",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xb30A75B200D98A600a3766869344928E35823E23",
+    "fee": 10000,
+    "liquidityUsd": 24915,
+    "q1k": {
+     "tokensOut": 80.60394656,
+     "price": 12.4063,
+     "impactPct": 2.28
+    },
+    "q10k": {
+     "tokensOut": 730.47340463,
+     "price": 13.6898,
+     "impactPct": 12.86
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 46290,
+    "volume24hUsd": 169,
+    "holders": 961
+   }
+  },
+  {
+   "symbol": "RBLX",
+   "name": "Roblox",
+   "kind": "stock",
+   "address": "0xF0C4BF4C582cb3836e98394b1d4e7B7281101bE8",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x1BDB8e3A79Cb1a7F228808739311E23098D33d43",
+    "fee": 3000,
+    "liquidityUsd": 27127,
+    "q1k": {
+     "tokensOut": 17.2747974,
+     "price": 57.8878,
+     "impactPct": 0.57
+    },
+    "q10k": {
+     "tokensOut": 90.3780843,
+     "price": 110.6463,
+     "impactPct": 92.23
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 41940,
+    "volume24hUsd": 1915,
+    "holders": 7001
+   }
+  },
+  {
+   "symbol": "QUBT",
+   "name": "Quantum Computing",
+   "kind": "stock",
+   "address": "0x59818904ab4cE163b3cE4FfB64f2D6Ca02c434B4",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x227Bbce9A81B3694b01754298a983Be3F9E44A93",
+    "fee": 3000,
+    "liquidityUsd": 22632,
+    "q1k": {
+     "tokensOut": 195.52638262,
+     "price": 5.1144,
+     "impactPct": 5.02
+    },
+    "q10k": {
+     "tokensOut": 1417.98987316,
+     "price": 7.0522,
+     "impactPct": 44.81
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 37717,
+    "volume24hUsd": 2964,
+    "holders": 1794
+   }
+  },
+  {
+   "symbol": "FIG",
+   "name": "Figma, Inc.",
+   "kind": "stock",
+   "address": "0x41F4267525a8AFf329540eF24fD83d9044758B33",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xca5904C0a9d42F0Ec1Bf760FDf779907877144fD",
+    "fee": 3000,
+    "liquidityUsd": 23997,
+    "q1k": {
+     "tokensOut": 55.88444594,
+     "price": 17.8941,
+     "impactPct": 1.27
+    },
+    "q10k": {
+     "tokensOut": 502.87855277,
+     "price": 19.8855,
+     "impactPct": 12.54
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 36358,
+    "volume24hUsd": 579,
+    "holders": 1272
+   }
+  },
+  {
+   "symbol": "BA",
+   "name": "Boeing",
+   "kind": "stock",
+   "address": "0x4D21483a44Bf67a86b77E3dA301411880797D452",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xc6517047b189c72D3bAa9eF37D1d28F27a63638a",
+    "fee": 3000,
+    "liquidityUsd": 35600,
+    "q1k": {
+     "tokensOut": 5.95489043,
+     "price": 167.9292,
+     "impactPct": 0.79
+    },
+    "q10k": {
+     "tokensOut": 56.50477224,
+     "price": 176.9762,
+     "impactPct": 6.22
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 35868,
+    "volume24hUsd": 209,
+    "holders": 1300
+   }
+  },
+  {
+   "symbol": "JNJ",
+   "name": "Johnson & Johnson",
+   "kind": "stock",
+   "address": "0x03DfbBE0AC4E7bCDaFd08eD41A400326B77D8c80",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0034340730100875,
+   "feed": null,
+   "v3": {
+    "pool": "0x7F0aCE18D1dCEd47063CF26e649bc8AB14D09e67",
+    "fee": 3000,
+    "liquidityUsd": 15511,
+    "q1k": {
+     "tokensOut": 3.58107471,
+     "price": 279.2458,
+     "impactPct": 0.77
+    },
+    "q10k": {
+     "tokensOut": 32.80512613,
+     "price": 304.8304,
+     "impactPct": 10
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 33851,
+    "volume24hUsd": 381,
+    "holders": 2307
+   }
+  },
+  {
+   "symbol": "USAR",
+   "name": "USA Rare Earth",
+   "kind": "stock",
+   "address": "0xd917B029C761D264c6A312BBbcDA868658eF86a6",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0xA994d3684e8400A6c8078226925779FdeE682DD9",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0x04391780F519B7d3ba59c9590459D76e23d225C4",
+    "fee": 3000,
+    "liquidityUsd": 33006,
+    "q1k": {
+     "tokensOut": 147.8437798,
+     "price": 6.7639,
+     "impactPct": 0.95
+    },
+    "q10k": {
+     "tokensOut": 1359.68962238,
+     "price": 7.3546,
+     "impactPct": 9.77
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.385
+   },
+   "snapshot": {
+    "liquidityUsd": 33009,
+    "volume24hUsd": 2196,
+    "holders": 19055
+   }
+  },
+  {
+   "symbol": "PFE",
+   "name": "Pfizer Inc.",
+   "kind": "stock",
+   "address": "0x7066A64c24e4206CD62E83bf198c1E7EB361F51e",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0101108270924606,
+   "feed": null,
+   "v3": {
+    "pool": "0xC7d573Fcda6D2107C97fb582ae18411F9Db32E7f",
+    "fee": 3000,
+    "liquidityUsd": 10594,
+    "q1k": {
+     "tokensOut": 34.52897584,
+     "price": 28.9612,
+     "impactPct": 0.35
+    },
+    "q10k": {
+     "tokensOut": 164.31855581,
+     "price": 60.8574,
+     "impactPct": 110.87
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 32119,
+    "volume24hUsd": 282,
+    "holders": 1622
+   }
+  },
+  {
+   "symbol": "SKHY",
+   "name": "SK hynix Inc. American Depositary Shares",
+   "kind": "stock",
+   "address": "0x84CAb63bc87912E71ad199ff14A0bA45de68FeF8",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0000603535492856,
+   "feed": null,
+   "v3": {
+    "pool": "0x5F2a5025feb93a4C44DA4E3B37e4fD3Fb0ab5171",
+    "fee": 3000,
+    "liquidityUsd": 32108,
+    "q1k": {
+     "tokensOut": 8.007476,
+     "price": 124.8833,
+     "impactPct": 5.22
+    },
+    "q10k": {
+     "tokensOut": 75.5864399,
+     "price": 132.2989,
+     "impactPct": 11.47
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 32108,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "MCD",
+   "name": "McDonald's",
+   "kind": "stock",
+   "address": "0x2fdaa4604F10F4AE7f66fa48A174bCd25b1ece20",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x2e97F9Ec9C6BAC972aB5BC1b8a1A7973B701dd97",
+    "fee": 3000,
+    "liquidityUsd": 30946,
+    "q1k": {
+     "tokensOut": 1.95794882,
+     "price": 510.7386,
+     "impactPct": 80.56
+    },
+    "q10k": {
+     "tokensOut": 1.96250227,
+     "price": 5095.5355,
+     "impactPct": 1701.37
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 30946,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "IBM",
+   "name": "International Business Machines Corporation",
+   "kind": "stock",
+   "address": "0x980dcf6766FA79f5Cf0c4AAdb3ab477ff15a9619",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0047386281117672,
+   "feed": null,
+   "v3": {
+    "pool": "0xA0A79bC62fC822f3bcDF0EBbc586031781c53a5B",
+    "fee": 10000,
+    "liquidityUsd": 13444,
+    "q1k": {
+     "tokensOut": 3.9301343,
+     "price": 254.4442,
+     "impactPct": 1.72
+    },
+    "q10k": {
+     "tokensOut": 20.87841834,
+     "price": 478.9635,
+     "impactPct": 91.48
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 29394,
+    "volume24hUsd": 648,
+    "holders": 1835
+   }
+  },
+  {
+   "symbol": "TTEQ",
+   "name": "T. Rowe Price Exchange-Traded Funds, Inc. T. Rowe Price Technology ETF",
+   "kind": "etf",
+   "address": "0x80E10255A83B257F5A8674D363F547842aa53b8e",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x59848647Aff854D7ea97A9FF955653dA178E8677",
+    "fee": 500,
+    "liquidityUsd": 28355,
+    "q1k": {
+     "tokensOut": 29.09264804,
+     "price": 34.3729,
+     "impactPct": 0.93
+    },
+    "q10k": {
+     "tokensOut": 285.10305709,
+     "price": 35.075,
+     "impactPct": 3
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 28355,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "NET",
+   "name": "Cloudflare, Inc.",
+   "kind": "stock",
+   "address": "0x116F00968269B7bfbaD4109cE591d6E74c0601d4",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xA9Caebb1b2fB2b954F192572b309aEf1cAf6a330",
+    "fee": 3000,
+    "liquidityUsd": 21846,
+    "q1k": {
+     "tokensOut": 3.3492287,
+     "price": 298.5762,
+     "impactPct": 0.78
+    },
+    "q10k": {
+     "tokensOut": 31.38454331,
+     "price": 318.6282,
+     "impactPct": 7.54
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 27085,
+    "volume24hUsd": 1416,
+    "holders": 222
+   }
+  },
+  {
+   "symbol": "LULU",
+   "name": "Lululemon",
+   "kind": "stock",
+   "address": "0x4e62068525Ab11FE768e29dfD00ef909B9803016",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x0F4227D27082B3BCA6818381b9ea6460275e49f4",
+    "fee": 3000,
+    "liquidityUsd": 19617,
+    "q1k": {
+     "tokensOut": 9.15578687,
+     "price": 109.2205,
+     "impactPct": 0.92
+    },
+    "q10k": {
+     "tokensOut": 86.53075332,
+     "price": 115.5658,
+     "impactPct": 6.78
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 26605,
+    "volume24hUsd": 651,
+    "holders": 4684
+   }
+  },
+  {
+   "symbol": "BB",
+   "name": "BlackBerry Limited",
+   "kind": "stock",
+   "address": "0x48E39E56aCdbA37b09020C0b734A613C9a2f100A",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xc424e56e816F148a8B30ccbde2128e04d21f51e9",
+    "fee": 10000,
+    "liquidityUsd": 1218,
+    "q1k": {
+     "tokensOut": 44.23495938,
+     "price": 22.6066,
+     "impactPct": 151.74
+    },
+    "q10k": {
+     "tokensOut": 44.23495938,
+     "price": 226.0655,
+     "impactPct": 2417.43
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 25599,
+    "volume24hUsd": 48,
+    "holders": 4209
+   }
+  },
+  {
+   "symbol": "SNAP",
+   "name": "Snap Inc.",
+   "kind": "stock",
+   "address": "0xF6589F11Bc40b669e584073F428B05562F568733",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x0EbD4650C9e641E9745b5A508A2D46935DFE753E",
+    "fee": 3000,
+    "liquidityUsd": 13338,
+    "q1k": {
+     "tokensOut": 191.25237269,
+     "price": 5.2287,
+     "impactPct": 1.33
+    },
+    "q10k": {
+     "tokensOut": 1734.73693276,
+     "price": 5.7646,
+     "impactPct": 11.72
+    }
+   },
+   "v4": {
+    "poolId": "0x4abeed921899c8c2dd063abb21ee983aa7c70d23ae482e6cbbeca939d9e44363",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0xF6589F11Bc40b669e584073F428B05562F568733",
+     "fee": 5000,
+     "tickSpacing": 50,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 191.56038962,
+     "price": 5.2203,
+     "impactPct": 1.17
+    },
+    "q10k": {
+     "tokensOut": 1851.52233693,
+     "price": 5.401,
+     "impactPct": 4.67
+    }
+   },
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 24748,
+    "volume24hUsd": 165,
+    "holders": 1856
+   }
+  },
+  {
+   "symbol": "SNOW",
+   "name": "Snowflake Inc.",
+   "kind": "stock",
+   "address": "0xBa0CAB75495255d0cB58E22B648bFED4ECD1F47E",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": {
+    "poolId": "0xac720e95589b7124f0affbdb9e66c7ec6e824c68eae00dc54f9e11b0b294bac8",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0xBa0CAB75495255d0cB58E22B648bFED4ECD1F47E",
+     "fee": 10000,
+     "tickSpacing": 200,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 3.41697364,
+     "price": 292.6566,
+     "impactPct": 6.27
+    },
+    "q10k": {
+     "tokensOut": 30.1877744,
+     "price": 331.2599,
+     "impactPct": 20.29
+    }
+   },
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 23680,
+    "volume24hUsd": 84,
+    "holders": 276
+   }
+  },
+  {
+   "symbol": "LITE",
+   "name": "Lumentum",
+   "kind": "stock",
+   "address": "0x8eF20885F94e3D9bc7eB3080279188Bd5ED7c08C",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 21931,
+    "volume24hUsd": 372,
+    "holders": 128
+   }
+  },
+  {
+   "symbol": "SHOP",
+   "name": "Shopify",
+   "kind": "stock",
+   "address": "0xF53F66751B1Eff985311b693531E3290F600c410",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x18A1aFa849A6940870c2163B7ECBCC85d455Ad99",
+    "fee": 10000,
+    "liquidityUsd": 5744,
+    "q1k": {
+     "tokensOut": 6.79287531,
+     "price": 147.2131,
+     "impactPct": 3.77
+    },
+    "q10k": {
+     "tokensOut": 19.3173363,
+     "price": 517.6697,
+     "impactPct": 264.92
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 20543,
+    "volume24hUsd": 1324,
+    "holders": 1457
+   }
+  },
+  {
+   "symbol": "ASML",
+   "name": "ASML Holding NV",
+   "kind": "stock",
+   "address": "0x47F93d52cBeC7C6D2CfC080e154002370a60dAEA",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0008779916711772,
+   "feed": {
+    "address": "0xB4106147E8cce40b7d46124090d373A71b70f87D",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": {
+    "pool": "0xedb22516B14Eb2d1C86927Db373B0E8bF70F5cD1",
+    "fee": 10000,
+    "liquidityUsd": 18196,
+    "q1k": {
+     "tokensOut": 0.7399379,
+     "price": 1351.4648,
+     "impactPct": 1.5
+    },
+    "q10k": {
+     "tokensOut": 6.56296599,
+     "price": 1523.7013,
+     "impactPct": 14.43
+    }
+   },
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 19263,
+    "volume24hUsd": 380,
+    "holders": 2141
+   }
+  },
+  {
+   "symbol": "VTI",
+   "name": "Vanguard Morningstar Total Stock Market ETF",
+   "kind": "etf",
+   "address": "0x0594134DF3f171a354D9C85eBD65b7A6148F6D09",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0017510123450308,
+   "feed": null,
+   "v3": {
+    "pool": "0xb78DD1A97fa544c65d7D1f12453EcaAF1e05c36d",
+    "fee": 10000,
+    "liquidityUsd": 17812,
+    "q1k": {
+     "tokensOut": 2.75906508,
+     "price": 362.4416,
+     "impactPct": 1.44
+    },
+    "q10k": {
+     "tokensOut": 16.63598722,
+     "price": 601.1065,
+     "impactPct": 68.25
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 17812,
+    "volume24hUsd": 97,
+    "holders": 47
+   }
+  },
+  {
+   "symbol": "WYFI",
+   "name": "WhiteFiber, Inc.",
+   "kind": "stock",
+   "address": "0x9e7ABD3C9139D14E4c86DcE0e455AAB7A0C2FB3E",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 17338,
+    "volume24hUsd": 4,
+    "holders": 598
+   }
+  },
+  {
+   "symbol": "MRVL",
+   "name": "Marvell Technology",
+   "kind": "stock",
+   "address": "0x62fd0668e10D8B72339BE2DCF7643001688ff13B",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0001513367364288,
+   "feed": null,
+   "v3": {
+    "pool": "0xb5E892F0fC6dAAdDA5b927266FE7907e623e4843",
+    "fee": 3000,
+    "liquidityUsd": 4879,
+    "q1k": {
+     "tokensOut": 6.21411719,
+     "price": 160.9239,
+     "impactPct": 12.31
+    },
+    "q10k": {
+     "tokensOut": 32.29683848,
+     "price": 309.6278,
+     "impactPct": 116.1
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 15800,
+    "volume24hUsd": 887,
+    "holders": 3074
+   }
+  },
+  {
+   "symbol": "UPS",
+   "name": "UPS",
+   "kind": "stock",
+   "address": "0xf23250dac154D05Bb671CB0d0eBEf3c635c79CE2",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1.0123823129398835,
+   "feed": null,
+   "v3": {
+    "pool": "0x3Ab74C45DceCC6A62898204Dd42143a816B44CB1",
+    "fee": 10000,
+    "liquidityUsd": 5462,
+    "q1k": {
+     "tokensOut": 8.61178386,
+     "price": 116.12,
+     "impactPct": 1.35
+    },
+    "q10k": {
+     "tokensOut": 13.61070889,
+     "price": 734.7156,
+     "impactPct": 541.28
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 12648,
+    "volume24hUsd": 99,
+    "holders": 1552
+   }
+  },
+  {
+   "symbol": "PYPL",
+   "name": "PayPal",
+   "kind": "stock",
+   "address": "0xa45aBDc77918F7B9199b022eEe400C0BC5712BD2",
+   "decimals": 18,
+   "tier": "buy-once",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x4F59397a5F742dcF91C69763de550f406af7EbfF",
+    "fee": 3000,
+    "liquidityUsd": 11166,
+    "q1k": {
+     "tokensOut": 16.8046409,
+     "price": 59.5074,
+     "impactPct": 1.06
+    },
+    "q10k": {
+     "tokensOut": 113.38639049,
+     "price": 88.194,
+     "impactPct": 49.77
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 11166,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "DIS",
+   "name": "Disney",
+   "kind": "stock",
+   "address": "0x501B1B3B79750313AD2C4CcCD08586c4C17d7283",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x75F7109Eb00Eab50426f19b00Fb05783bD1a0501",
+    "fee": 3000,
+    "liquidityUsd": 8793,
+    "q1k": {
+     "tokensOut": 7.74775927,
+     "price": 129.0696,
+     "impactPct": 1.16
+    },
+    "q10k": {
+     "tokensOut": 11.718493,
+     "price": 853.352,
+     "impactPct": 568.8
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 8793,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "LMT",
+   "name": "Lockheed Martin Corp.",
+   "kind": "stock",
+   "address": "0x329fcACEb9AD6F9580DD5F643fed0646900D043c",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0000210508028897,
+   "feed": null,
+   "v3": {
+    "pool": "0x54f160Bea60EC5207918C539d86E0b906b4DA297",
+    "fee": 3000,
+    "liquidityUsd": 8110,
+    "q1k": {
+     "tokensOut": 1.62633714,
+     "price": 614.8787,
+     "impactPct": 1.27
+    },
+    "q10k": {
+     "tokensOut": 3.84394891,
+     "price": 2601.4914,
+     "impactPct": 328.45
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 8230,
+    "volume24hUsd": 104,
+    "holders": 291
+   }
+  },
+  {
+   "symbol": "QCOM",
+   "name": "Qualcomm",
+   "kind": "stock",
+   "address": "0x0f17206447090e464C277571124dD2688E48AEA9",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0012281227947928,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 7490,
+    "volume24hUsd": 183,
+    "holders": 1639
+   }
+  },
+  {
+   "symbol": "DDOG",
+   "name": "Datadog",
+   "kind": "stock",
+   "address": "0x27c99fBde9D0d2AA4f4Bfb4943f237843DdF6958",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 6734,
+    "volume24hUsd": 12,
+    "holders": 190
+   }
+  },
+  {
+   "symbol": "IREN",
+   "name": "IREN Limited",
+   "kind": "stock",
+   "address": "0xF0AB0c93bE6F41369d302e55db1A96b3c430212D",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 6431,
+    "volume24hUsd": 388,
+    "holders": 97
+   }
+  },
+  {
+   "symbol": "HPE",
+   "name": "Hewlett Packard Enterprise Company",
+   "kind": "stock",
+   "address": "0x59dd09d4900C2E4B5F75b7c0d4E6796fcc234Cb1",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.001716957939305,
+   "feed": null,
+   "v3": {
+    "pool": "0x9bd9061794310D98b7b8F2ABEb8056225Bc73bee",
+    "fee": 10000,
+    "liquidityUsd": 1,
+    "q1k": {
+     "tokensOut": 0.01612781,
+     "price": 62004.6919,
+     "impactPct": 151946.82
+    },
+    "q10k": {
+     "tokensOut": 0.01612781,
+     "price": 620046.9189,
+     "impactPct": 1520368.17
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 5667,
+    "volume24hUsd": 82,
+    "holders": 142
+   }
+  },
+  {
+   "symbol": "V",
+   "name": "Visa",
+   "kind": "stock",
+   "address": "0x9BFF87700337babF5099e99F322F888DafB1d551",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0012803163885053,
+   "feed": null,
+   "v3": {
+    "pool": "0xfE67885765C29C25A589d99003C19C082664c26f",
+    "fee": 3000,
+    "liquidityUsd": 5456,
+    "q1k": {
+     "tokensOut": 2.28920531,
+     "price": 436.8328,
+     "impactPct": 2.25
+    },
+    "q10k": {
+     "tokensOut": 5.65254905,
+     "price": 1769.1134,
+     "impactPct": 314.12
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 5456,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "SOXX",
+   "name": "iShares Semiconductor ETF",
+   "kind": "etf",
+   "address": "0x75742c18BC1f1C5c5f448f4C9D9C6F66dafAAa38",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 3.001352514631278,
+   "feed": null,
+   "v3": {
+    "pool": "0x563a3154BC09d2a2364b9a2A5766148F4e89be77",
+    "fee": 10000,
+    "liquidityUsd": 1,
+    "q1k": {
+     "tokensOut": 0.00186866,
+     "price": 535143.0331,
+     "impactPct": 144518.4
+    },
+    "q10k": {
+     "tokensOut": 0.00186866,
+     "price": 5351430.3311,
+     "impactPct": 1446083.99
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 5451,
+    "volume24hUsd": 22,
+    "holders": 142
+   }
+  },
+  {
+   "symbol": "EWY",
+   "name": "iShares MSCI South Korea fund",
+   "kind": "etf",
+   "address": "0x7f0aBeF0C07280F82c6a08ead09dEd6BAE2C13Fc",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0xEFdf54610B62A7753Ec30bDc380847c12D32e1D1",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": null,
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 5057,
+    "volume24hUsd": 300,
+    "holders": 173
+   }
+  },
+  {
+   "symbol": "ZM",
+   "name": "Zoom",
+   "kind": "stock",
+   "address": "0x44c4F142009036cF477eD2d09932051843137CF1",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 4858,
+    "volume24hUsd": 14,
+    "holders": 179
+   }
+  },
+  {
+   "symbol": "INDA",
+   "name": "iShares MSCI India ETF",
+   "kind": "etf",
+   "address": "0xACEF2e09adb47aD6aBeBAD9fF06689E60615C2B6",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x2171c94d8073C4913f4653a0766D18aA8A29D1f6",
+    "fee": 3000,
+    "liquidityUsd": 1586,
+    "q1k": {
+     "tokensOut": 11.98507296,
+     "price": 83.4371,
+     "impactPct": 57.94
+    },
+    "q10k": {
+     "tokensOut": 11.98507296,
+     "price": 834.3712,
+     "impactPct": 1479.35
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 4253,
+    "volume24hUsd": 321,
+    "holders": 1104
+   }
+  },
+  {
+   "symbol": "AMAT",
+   "name": "Applied Materials",
+   "kind": "stock",
+   "address": "0x36046893810a7E7fCE501229d57dc3FC8c8716d0",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.001059374102899,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 3031,
+    "volume24hUsd": 37,
+    "holders": 2463
+   }
+  },
+  {
+   "symbol": "SCHD",
+   "name": "Schwab US Dividend Equity ETF",
+   "kind": "etf",
+   "address": "0xd63ABB2C13d7a8421a8017a712802053568e3C1D",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.005538606893684,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 2974,
+    "volume24hUsd": 77,
+    "holders": 64
+   }
+  },
+  {
+   "symbol": "XOM",
+   "name": "ExxonMobil Holdings Corporation",
+   "kind": "stock",
+   "address": "0xf9B46d3D1B22199D4D1025a9cEDB540A33F1a2d5",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0053858438511252,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 2754,
+    "volume24hUsd": 103,
+    "holders": 3648
+   }
+  },
+  {
+   "symbol": "NNE",
+   "name": "Nano Nuclear Energy",
+   "kind": "stock",
+   "address": "0xBEF75684C43c4ea7BD18Dd532a2244674Ee8b926",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 2024,
+    "volume24hUsd": 14,
+    "holders": 211
+   }
+  },
+  {
+   "symbol": "KSS",
+   "name": "Kohl's Corporation",
+   "kind": "stock",
+   "address": "0x12e3c047bf9AeCAF9dDC98c05C31BFD1dd043993",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0046100687323167,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 1701,
+    "volume24hUsd": 6,
+    "holders": 292
+   }
+  },
+  {
+   "symbol": "AAOI",
+   "name": "Applied Optoelectronics",
+   "kind": "stock",
+   "address": "0x521Cf887E6531c6F667b5BC4D896E5d9bfE8EB2E",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 1488,
+    "volume24hUsd": 69,
+    "holders": 136
+   }
+  },
+  {
+   "symbol": "TE",
+   "name": "T1 Energy Inc.",
+   "kind": "stock",
+   "address": "0xb1969f6604CA1AE7a2cD3F1827876e914594CA2D",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 1024,
+    "volume24hUsd": 36,
+    "holders": 91
+   }
+  },
+  {
+   "symbol": "CBRS",
+   "name": "Cerebras Systems",
+   "kind": "stock",
+   "address": "0x5c90450Bbb4273D7b2f17CF6917AEB237A569679",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xD5ed9A6c9DF23f10EEcab73635912c5547fd9185",
+    "fee": 3000,
+    "liquidityUsd": 470,
+    "q1k": {
+     "tokensOut": 2.63836213,
+     "price": 379.023,
+     "impactPct": 297.8
+    },
+    "q10k": {
+     "tokensOut": 2.63836213,
+     "price": 3790.2303,
+     "impactPct": 3877.99
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 470,
+    "volume24hUsd": 2126,
+    "holders": 75
+   }
+  },
+  {
+   "symbol": "FICO",
+   "name": "Fair Isaac Corporation",
+   "kind": "stock",
+   "address": "0xa48F22A46C0F1C46CA7D111CB6c137c271987180",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 427,
+    "volume24hUsd": 0,
+    "holders": 47
+   }
+  },
+  {
+   "symbol": "FLY",
+   "name": "Firefly Aerospace Inc.",
+   "kind": "stock",
+   "address": "0x03BC731Ffb162cdd7B98D3C6542bFC291126075d",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x3594F65fE47577202C17BAfB18E5096b44DCEe6D",
+    "fee": 10000,
+    "liquidityUsd": 11,
+    "q1k": {
+     "tokensOut": 0.03318715,
+     "price": 30132.1419,
+     "impactPct": 159752.21
+    },
+    "q10k": {
+     "tokensOut": 0.03318715,
+     "price": 301321.4194,
+     "impactPct": 1598422.12
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 193,
+    "volume24hUsd": 0,
+    "holders": 99
+   }
+  },
+  {
+   "symbol": "LRCX",
+   "name": "Lam Research Corporation",
+   "kind": "stock",
+   "address": "0x57b0030166DB0C31690d1A5aA167e2e26e2C29a4",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.000732562938506,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 113,
+    "volume24hUsd": 10,
+    "holders": 44
+   }
+  },
+  {
+   "symbol": "RKLB",
+   "name": "Rocket Lab Corporation",
+   "kind": "stock",
+   "address": "0x3b14C39E89D60D627b42a1A4CA45b5bb45Fc12e2",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x045477BF65Aef6f4F2386ad0164579e48381CC74",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": null,
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 55,
+    "volume24hUsd": 1,
+    "holders": 172
+   }
+  },
+  {
+   "symbol": "ASTS",
+   "name": "AST SpaceMobile",
+   "kind": "stock",
+   "address": "0x1AF6446f07eb1d97c546AFC8c9544cBDF3AD5137",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 54,
+    "volume24hUsd": 54,
+    "holders": 166
+   }
+  },
+  {
+   "symbol": "CRM",
+   "name": "Salesforce, Inc.",
+   "kind": "stock",
+   "address": "0xd95B44124e475743a7589e68F3D74008A5536D44",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0011483228007143,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 100
+   }
+  },
+  {
+   "symbol": "P",
+   "name": "Everpure",
+   "kind": "stock",
+   "address": "0x1Cdad396DB64BDa184d5182A97Dd9B3C62100b7D",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 254
+   }
+  },
+  {
+   "symbol": "CIEN",
+   "name": "Ciena Corporation",
+   "kind": "stock",
+   "address": "0x44f6D488021f8233B9416294d1FE9b1fEe28382d",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 43
+   }
+  },
+  {
+   "symbol": "ON",
+   "name": "ON Semiconductor Corporation",
+   "kind": "stock",
+   "address": "0xbBD09F72b025360FeE5C928053Dca6248d35be54",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xfcE637eeAd7D62d9ED27F81D9767de03e9E534Cf",
+    "fee": 10000,
+    "liquidityUsd": 6254,
+    "q1k": {
+     "tokensOut": 14.56885465,
+     "price": 68.6396,
+     "impactPct": 4.52
+    },
+    "q10k": {
+     "tokensOut": 71.97217338,
+     "price": 138.9426,
+     "impactPct": 111.58
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 132
+   }
+  },
+  {
+   "symbol": "APLD",
+   "name": "Applied Digital",
+   "kind": "stock",
+   "address": "0xb8DBf92F9741c9ac1c32115E78581f23509916FD",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 130
+   }
+  },
+  {
+   "symbol": "AEHR",
+   "name": "Aehr Test Systems",
+   "kind": "stock",
+   "address": "0x5F604fBA1162193A4388A5DFa56F556f3E133cC2",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 28
+   }
+  },
+  {
+   "symbol": "TEAM",
+   "name": "Atlassian Corporation",
+   "kind": "stock",
+   "address": "0x5B97476b922F3305131B8f0B9D333172E87f4aaE",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 47
+   }
+  },
+  {
+   "symbol": "QBTS",
+   "name": "D-Wave Quantum",
+   "kind": "stock",
+   "address": "0xC583c60aeF9Dc401Da72cEC1B404743a93cea1Cc",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 90
+   }
+  },
+  {
+   "symbol": "SATS",
+   "name": "EchoStar",
+   "kind": "stock",
+   "address": "0x95052ddcd5DC25641657424A8Cf04834997E1730",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 4
+   }
+  },
+  {
+   "symbol": "FIX",
+   "name": "Comfort Systems USA, Inc.",
+   "kind": "stock",
+   "address": "0x93Dbb1d2Dc5D63F4abACFF30485273f538Df68Ac",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0006019890767934,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 74
+   }
+  },
+  {
+   "symbol": "MTSI",
+   "name": "MACOM Technology Solutions Holdings, Inc.",
+   "kind": "stock",
+   "address": "0xC93f4d80e268AB922e871bd169156C3CC41894e6",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 35
+   }
+  },
+  {
+   "symbol": "SMCI",
+   "name": "Super Micro Computer",
+   "kind": "stock",
+   "address": "0xc01aA1fECeC0605b13bc84874ff7256C0f5F562a",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 129
+   }
+  },
+  {
+   "symbol": "MXL",
+   "name": "MaxLinear",
+   "kind": "stock",
+   "address": "0x48961813349333209994750ffA89b3c5C22eC969",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 69
+   }
+  },
+  {
+   "symbol": "RUN",
+   "name": "Sunrun Inc.",
+   "kind": "stock",
+   "address": "0x756Bc80af765C82da966a788858d65aDF14f3793",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 320
+   }
+  },
+  {
+   "symbol": "WDAY",
+   "name": "Workday",
+   "kind": "stock",
+   "address": "0x82DA4646242e1D962e96e932269Dc644c94a9CaA",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 147
+   }
+  },
+  {
+   "symbol": "CRWD",
+   "name": "CrowdStrike Holdings",
+   "kind": "stock",
+   "address": "0xea72Ecca2d0f6bFA1394DBBCff85b52CD4233931",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 4,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "CCL",
+   "name": "Carnival Corporation",
+   "kind": "stock",
+   "address": "0x9651342CeA770aE9a2969Ba2A52611523146aef9",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.025055519837833,
+   "feed": null,
+   "v3": {
+    "pool": "0xB19AcE635Ef3A28B85bFB01Bae97d0DE80750680",
+    "fee": 10000,
+    "liquidityUsd": 125,
+    "q1k": {
+     "tokensOut": 0.74789225,
+     "price": 1337.091,
+     "impactPct": 4533.78
+    },
+    "q10k": {
+     "tokensOut": 0.74789225,
+     "price": 13370.91,
+     "impactPct": 46237.78
+    }
+   },
+   "v4": {
+    "poolId": "0x3111f698a75bd4cb79376c43e59411bdf6fc06cb14a0df308eac91b7d3b03f9c",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0x9651342CeA770aE9a2969Ba2A52611523146aef9",
+     "fee": 50000,
+     "tickSpacing": 500,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 30.62717892,
+     "price": 32.6507,
+     "impactPct": 13.15
+    },
+    "q10k": {
+     "tokensOut": 174.55340752,
+     "price": 57.2891,
+     "impactPct": 98.54
+    }
+   },
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 117
+   }
+  },
+  {
+   "symbol": "PR",
+   "name": "Permian Resources",
+   "kind": "stock",
+   "address": "0x4189F0c66EBBB0bfeF1C31f763131361EF32f77C",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0044779422922294,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 52
+   }
+  },
+  {
+   "symbol": "JPM",
+   "name": "JPMorgan Chase",
+   "kind": "stock",
+   "address": "0x07c44dA0848960bFf894F17584dB8B2F60B2409E",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "GE",
+   "name": "GE Aerospace",
+   "kind": "stock",
+   "address": "0x63b814DDBd6BF339f25Fed8c36158a008D5B373e",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0010490535055523,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 135
+   }
+  },
+  {
+   "symbol": "FUTU",
+   "name": "Futu Holdings",
+   "kind": "stock",
+   "address": "0xeB30663bDFf0622Ef4e4E5cBb4E975F19f33f51D",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 189
+   }
+  },
+  {
+   "symbol": "RCAT",
+   "name": "Red Cat Holdings, Inc.",
+   "kind": "stock",
+   "address": "0xFDE6b5d9BB419B10C23268c74e369AbFF39C0460",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x64710a70839585Af718e1B1FAEf9E7f1665F1116",
+    "fee": 10000,
+    "liquidityUsd": 2128,
+    "q1k": {
+     "tokensOut": 454.97308705,
+     "price": 2.1979,
+     "impactPct": 19.78
+    },
+    "q10k": {
+     "tokensOut": 969.931054,
+     "price": 10.31,
+     "impactPct": 461.85
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 513
+   }
+  },
+  {
+   "symbol": "RGTI",
+   "name": "Rigetti Computing",
+   "kind": "stock",
+   "address": "0x284358abc07F9359f19f4b5b4aC91901Be2597Ba",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x2A045cF1C49c61c166C036d2f06FA2D2d984f765",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": null,
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 77
+   }
+  },
+  {
+   "symbol": "VICR",
+   "name": "Vicor Corporation",
+   "kind": "stock",
+   "address": "0x6006ed4B2F94110851ff7509D97D034f0EeD9226",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 33
+   }
+  },
+  {
+   "symbol": "TSEM",
+   "name": "Tower Semiconductor",
+   "kind": "stock",
+   "address": "0x89776d4Cd68193597A2fC132cfaC1fDe36CCeA8a",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 63
+   }
+  },
+  {
+   "symbol": "GLW",
+   "name": "Corning",
+   "kind": "stock",
+   "address": "0x7c04E6A3368F2A1DE3874f0e80d2e0A1a9915da6",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.00160197201451,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 61
+   }
+  },
+  {
+   "symbol": "PANW",
+   "name": "Palo Alto Networks, Inc.",
+   "kind": "stock",
+   "address": "0xB039597eD45CBa7B6E2fb9E8BE51802969CEe5Be",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 48
+   }
+  },
+  {
+   "symbol": "LHX",
+   "name": "L3Harris Technologies, Inc.",
+   "kind": "stock",
+   "address": "0x48d60243c66437c6ac3c2495Be94747aEd5Dfe25",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0049224883235615,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 47
+   }
+  },
+  {
+   "symbol": "INTU",
+   "name": "Intuit",
+   "kind": "stock",
+   "address": "0x56d23beE5f41A7120170b0c603Dae30128e460e9",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0032269344000186,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 65
+   }
+  },
+  {
+   "symbol": "ELF",
+   "name": "e.l.f. Beauty",
+   "kind": "stock",
+   "address": "0x39EC44Bee4F6A116c6F9B8De566848a985C53C60",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 132
+   }
+  },
+  {
+   "symbol": "GDX",
+   "name": "VanEck Gold Miners ETF",
+   "kind": "etf",
+   "address": "0xBDFa7A06458Aa26b8E736E0fC87aD37C3BB8Ac2e",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "VST",
+   "name": "Vistra Corp.",
+   "kind": "stock",
+   "address": "0x561e2a49212b7cCF47f2744Ccb83e200722fADBc",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0011147387107964,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 64
+   }
+  },
+  {
+   "symbol": "CSCO",
+   "name": "Cisco Systems, Inc.",
+   "kind": "stock",
+   "address": "0xF543967EEBB6f1917992eF0E68De63ab07a5a0dA",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.002674650028132,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 104
+   }
+  },
+  {
+   "symbol": "FISV",
+   "name": "Fiserv, Inc.",
+   "kind": "stock",
+   "address": "0x9ECe29A4A2397C0a35fb5fA8EE2b9509130a98cc",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 40
+   }
+  },
+  {
+   "symbol": "CVNA",
+   "name": "Carvana Co.",
+   "kind": "stock",
+   "address": "0xa4f319104089FE321dc8093C6E707d4fE190A988",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 98
+   }
+  },
+  {
+   "symbol": "AXTI",
+   "name": "AXT Inc",
+   "kind": "stock",
+   "address": "0x141eEa040c2250eEc0314e336975e81f85f6585e",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 29
+   }
+  },
+  {
+   "symbol": "MOD",
+   "name": "Modine Manufacturing Co",
+   "kind": "stock",
+   "address": "0xc6Cbad1016b38B797610c25E1dc7D95988B1f362",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0327698547456403,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 40
+   }
+  },
+  {
+   "symbol": "INFQ",
+   "name": "Infleqtion, Inc.",
+   "kind": "stock",
+   "address": "0xB853bC83a753342a4f8320ea680b4B1E84118D21",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 43
+   }
+  },
+  {
+   "symbol": "OUST",
+   "name": "Ouster, Inc.",
+   "kind": "stock",
+   "address": "0x40E7a279850e443f582059ae5dC1c3b6563E6395",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 32
+   }
+  },
+  {
+   "symbol": "BND",
+   "name": "Vanguard Total Bond Market ETF",
+   "kind": "etf",
+   "address": "0x2F62fC9fAbb470C690f141c28340eD832bB27020",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "CEG",
+   "name": "Constellation Energy Corporation",
+   "kind": "stock",
+   "address": "0xaE517A2903E68bd929Dfd15be875F8369D53e94a",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0010501438930646,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 89
+   }
+  },
+  {
+   "symbol": "ALAB",
+   "name": "Astera Labs, Inc.",
+   "kind": "stock",
+   "address": "0x748c32c3ca24eDf31ea597Db1F3d330a7a6DA3Dc",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 55
+   }
+  },
+  {
+   "symbol": "TEM",
+   "name": "Tempus AI, Inc.",
+   "kind": "stock",
+   "address": "0xB1CC0EC7Db69Cf43539119814df40071b9d61793",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 82
+   }
+  },
+  {
+   "symbol": "BULL",
+   "name": "Webull Corporation",
+   "kind": "stock",
+   "address": "0xceF9027c7d6985b85f0BA431125073529A947A68",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 1532
+   }
+  },
+  {
+   "symbol": "UNH",
+   "name": "UnitedHealth Group Incorporated",
+   "kind": "stock",
+   "address": "0xcF364ea52787e289De6F32077834056E3E70D6A8",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0042415010397021,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 81
+   }
+  },
+  {
+   "symbol": "CLOV",
+   "name": "Clover Health Investments, Corp.",
+   "kind": "stock",
+   "address": "0x62200915e7DEab1eC7f79fb246daDbB80eACdDd0",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 255
+   }
+  },
+  {
+   "symbol": "SIMO",
+   "name": "Silicon Motion Technology Corporation ADS",
+   "kind": "stock",
+   "address": "0x77E655E37F4d913fB9540e0d541D824171a60e81",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0021440553554688,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 56
+   }
+  },
+  {
+   "symbol": "WDC",
+   "name": "Western Digital Corporation",
+   "kind": "stock",
+   "address": "0xF52597345A8Edf418bc4071b4a35112472277D3e",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0002175652505239,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 50
+   }
+  },
+  {
+   "symbol": "CLSK",
+   "name": "CleanSpark",
+   "kind": "stock",
+   "address": "0xcBB95BBF36099d34dA091dc6Fa6F49EfA257Cee3",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x810c12D3a554Bc47fd39597Fe3b3AAC4941F50eF",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": null,
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 77
+   }
+  },
+  {
+   "symbol": "POWL",
+   "name": "Powell Industries, Inc.",
+   "kind": "stock",
+   "address": "0x237c16D66590F67B886d978ACD362EAeaD8B18c7",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0003968119382738,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 40
+   }
+  },
+  {
+   "symbol": "TER",
+   "name": "Teradyne, Inc.",
+   "kind": "stock",
+   "address": "0x2778C5024D5cA2CdB0f8eAD671ffc69963AdCD9C",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.001055830010779,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 74
+   }
+  },
+  {
+   "symbol": "CLS",
+   "name": "Celestica, Inc.",
+   "kind": "stock",
+   "address": "0xBf449977089c718C004a66C554B26B94ef3Ad4De",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xaEa7d4E856a1fC2Bd23C7EA26a3433464DE0428F",
+    "fee": 10000,
+    "liquidityUsd": 1,
+    "q1k": {
+     "tokensOut": 0.00312803,
+     "price": 319690.0226,
+     "impactPct": 157328.48
+    },
+    "q10k": {
+     "tokensOut": 0.00312803,
+     "price": 3196900.226,
+     "impactPct": 1574184.84
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 40
+   }
+  },
+  {
+   "symbol": "SLS",
+   "name": "SELLAS Life Sciences Group, Inc.",
+   "kind": "stock",
+   "address": "0x285b231728c7E4333799183DF1094d775246a535",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 39
+   }
+  },
+  {
+   "symbol": "CRDO",
+   "name": "Credo Technology Group Holding Ltd Ordinary Shares",
+   "kind": "stock",
+   "address": "0x4D67253bc223e6b0e104F1084c1fb2b669dDC41b",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 39
+   }
+  },
+  {
+   "symbol": "SMH",
+   "name": "VanEck Semiconductor ETF",
+   "kind": "etf",
+   "address": "0x072f979c2CAc8e1391B0162a87Fee094bF8744a0",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 46
+   }
+  },
+  {
+   "symbol": "VRT",
+   "name": "Vertiv Holdings Co",
+   "kind": "stock",
+   "address": "0xFA78C12E6488814A0262E4e802749a4a737d5fB7",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0005267140227851,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 59
+   }
+  },
+  {
+   "symbol": "NOW",
+   "name": "ServiceNow",
+   "kind": "stock",
+   "address": "0x0C3260aF4B8f13a69c4c2dFb84fD667890CDFa14",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x00Ed6C6954EdF77FfA945696F1EACf08eDcC8d3A",
+    "fee": 10000,
+    "liquidityUsd": 1,
+    "q1k": {
+     "tokensOut": 0.00255104,
+     "price": 391997.2863,
+     "impactPct": 420791.49
+    },
+    "q10k": {
+     "tokensOut": 0.00255104,
+     "price": 3919972.8631,
+     "impactPct": 4208814.87
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 112
+   }
+  },
+  {
+   "symbol": "XLK",
+   "name": "State Street Technology Select Sector SPDR ETF",
+   "kind": "etf",
+   "address": "0x15Cd20759CE7F3285c29A319dE2D1A2e098c6f43",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.000804404520429,
+   "feed": null,
+   "v3": {
+    "pool": "0xe20463635cEEEA8E30A315FFc4D4e81c80E53147",
+    "fee": 10000,
+    "liquidityUsd": 4,
+    "q1k": {
+     "tokensOut": 0.00327485,
+     "price": 305357.5659,
+     "impactPct": 190702.41
+    },
+    "q10k": {
+     "tokensOut": 0.00327485,
+     "price": 3053575.6588,
+     "impactPct": 1907924.09
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 84
+   }
+  },
+  {
+   "symbol": "AMBA",
+   "name": "Ambarella, Inc.",
+   "kind": "stock",
+   "address": "0x99D9D8663545151603863C5AcbD6FC3218899009",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 67
+   }
+  },
+  {
+   "symbol": "JOBY",
+   "name": "Joby Aviation, Inc.",
+   "kind": "stock",
+   "address": "0xb334C5cE741B80B5B671F47F5C269Cb193fe8E24",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 58
+   }
+  },
+  {
+   "symbol": "PWR",
+   "name": "Quanta Services, Inc.",
+   "kind": "stock",
+   "address": "0x9Ab02Ead789b6903c3c44d0ED32F9c707CDF12FD",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x5CC24380A863119148723d2970aB712e4949B12c",
+    "fee": 10000,
+    "liquidityUsd": 1,
+    "q1k": {
+     "tokensOut": 0.00077236,
+     "price": 1294729.0981,
+     "impactPct": 224574.04
+    },
+    "q10k": {
+     "tokensOut": 0.00077236,
+     "price": 12947290.9813,
+     "impactPct": 2246640.41
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 30
+   }
+  },
+  {
+   "symbol": "ZS",
+   "name": "Zscaler",
+   "kind": "stock",
+   "address": "0x7dc013eB55e436f30d7ED1AFE4E36d6e45e3c3f7",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 55
+   }
+  },
+  {
+   "symbol": "SHY",
+   "name": "iShares 1-3 Year Treasury Bond ETF",
+   "kind": "etf",
+   "address": "0xBE274710Bf3d9567e1B290eF6a5F9f90ca016FD8",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0042030156475417,
+   "feed": null,
+   "v3": null,
+   "v4": {
+    "poolId": "0x768b3c7809afd191f99027866d40a43960408d39554835821b1159ea208daa2e",
+    "key": {
+     "currency0": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "currency1": "0xBE274710Bf3d9567e1B290eF6a5F9f90ca016FD8",
+     "fee": 48380,
+     "tickSpacing": 1,
+     "hooks": "0x0000000000000000000000000000000000000000"
+    },
+    "hasHooks": false,
+    "q1k": {
+     "tokensOut": 10.85932499,
+     "price": 92.0868,
+     "impactPct": 12.33
+    },
+    "q10k": {
+     "tokensOut": 69.68015885,
+     "price": 143.5129,
+     "impactPct": 75.06
+    }
+   },
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 37
+   }
+  },
+  {
+   "symbol": "SMR",
+   "name": "NuScale Power Corporation",
+   "kind": "stock",
+   "address": "0x1Eebee7F74517e0279dFb09d25B0407bEEc3FDd6",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 63
+   }
+  },
+  {
+   "symbol": "SOUN",
+   "name": "SoundHound AI, Inc",
+   "kind": "stock",
+   "address": "0x6E3Dfd9f7e1649BaA14D25cac18C94d62dB10A54",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 172
+   }
+  },
+  {
+   "symbol": "POET",
+   "name": "POET Technologies",
+   "kind": "stock",
+   "address": "0xcf6B2D875361be807EAfa57458c80f28521F9333",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 262
+   }
+  },
+  {
+   "symbol": "APP",
+   "name": "Applovin Corporation",
+   "kind": "stock",
+   "address": "0xA249BAF1063Af884807C1E1400AEf7784836917E",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 87
+   }
+  },
+  {
+   "symbol": "AEIS",
+   "name": "Advanced Energy Industries, Inc.",
+   "kind": "stock",
+   "address": "0xfAf9cb261B5FCC1f404Bb10CD39C5c6C1974E612",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 46
+   }
+  },
+  {
+   "symbol": "KTOS",
+   "name": "Kratos Defense & Security Solutions, Inc.",
+   "kind": "stock",
+   "address": "0x7FD06a4d81cCfA3F351394E144d5191874C31313",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 50
+   }
+  },
+  {
+   "symbol": "JBL",
+   "name": "Jabil Inc.",
+   "kind": "stock",
+   "address": "0xEAf2512dFC1bEAc608F8794B3793CD4E02894Aa6",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 37
+   }
+  },
+  {
+   "symbol": "BMNR",
+   "name": "BitMine Immersion Technologies",
+   "kind": "stock",
+   "address": "0x9a7842EDed60b0FE1e03eEc342C82A397c821eD0",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "ANET",
+   "name": "Arista Networks",
+   "kind": "stock",
+   "address": "0x28bABD556b60E53663B8615036479a29c2CDd1Bf",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x6369190700480aE579a331adFcDb7967255186dD",
+    "fee": 10000,
+    "liquidityUsd": 1,
+    "q1k": {
+     "tokensOut": 0.0026048,
+     "price": 383906.3137,
+     "impactPct": 217608.02
+    },
+    "q10k": {
+     "tokensOut": 0.0026048,
+     "price": 3839063.1374,
+     "impactPct": 2176980.15
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 38
+   }
+  },
+  {
+   "symbol": "CTSH",
+   "name": "Cognizant Technology Solutions Corporation Class A",
+   "kind": "stock",
+   "address": "0x63D5a3b6939a33f1e75d8Bcd85759858239600DB",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0035969759622918,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 32
+   }
+  },
+  {
+   "symbol": "PL",
+   "name": "Planet Labs PBC",
+   "kind": "stock",
+   "address": "0xAA4d64474c172010aB57719cb9951E6142a100d3",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 60
+   }
+  },
+  {
+   "symbol": "IONQ",
+   "name": "IonQ",
+   "kind": "stock",
+   "address": "0x558378E000D634A36593E338eBacdd6207640EfE",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": {
+    "address": "0x22EfeC4919baf55F360E0EDee4AbEB26DE4971eb",
+    "decimals": 8,
+    "verified": true
+   },
+   "v3": null,
+   "v4": null,
+   "morpho": {
+    "usable": false,
+    "lltv": 0.625
+   },
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 95
+   }
+  },
+  {
+   "symbol": "NVTS",
+   "name": "Navitas Semiconductor",
+   "kind": "stock",
+   "address": "0xbE6702d7b70315376dC48a3293f24f0982F86386",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 61
+   }
+  },
+  {
+   "symbol": "PATH",
+   "name": "UiPath, Inc.",
+   "kind": "stock",
+   "address": "0xfb2664f07B6Aadd29ea7a59D8859b1AeB8645cDa",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x85e93fA4a14B266643B8C9bACe0312425815E72E",
+    "fee": 10000,
+    "liquidityUsd": 11,
+    "q1k": {
+     "tokensOut": 0.05685089,
+     "price": 17589.8742,
+     "impactPct": 139613.06
+    },
+    "q10k": {
+     "tokensOut": 0.05685089,
+     "price": 175898.7424,
+     "impactPct": 1397030.6
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 58
+   }
+  },
+  {
+   "symbol": "UMC",
+   "name": "United Microelectronics",
+   "kind": "stock",
+   "address": "0x0E6e67Ba88e7b5d9B67636A215c76779B948dE79",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 72
+   }
+  },
+  {
+   "symbol": "COHR",
+   "name": "Coherent Corp.",
+   "kind": "stock",
+   "address": "0x92F9F459F1a9a5AD266b182BE7Bffd1C6c666894",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 41
+   }
+  },
+  {
+   "symbol": "GEV",
+   "name": "GE Vernova Inc.",
+   "kind": "stock",
+   "address": "0x94B8AAE43A1cCc08Aa64B7D1F29b4D920aF4a0C9",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 36
+   }
+  },
+  {
+   "symbol": "AUR",
+   "name": "Aurora Innovation, Inc.",
+   "kind": "stock",
+   "address": "0x373C06c4f7BDe527D7Dae4BA169E42b55E393CeD",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 60
+   }
+  },
+  {
+   "symbol": "NAVN",
+   "name": "Navan, Inc.",
+   "kind": "stock",
+   "address": "0xf7181b63Fdb858558A74ba96BC42732684cd7965",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 42
+   }
+  },
+  {
+   "symbol": "INOD",
+   "name": "Innodata",
+   "kind": "stock",
+   "address": "0xf1953DAB6FaD537488d5A022361FfAa8B4c95eC6",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 63
+   }
+  },
+  {
+   "symbol": "MPWR",
+   "name": "Monolithic Power Systems, Inc.",
+   "kind": "stock",
+   "address": "0x52D50D0280AD1054b43f052bD70a49a212A1b128",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0010033370411568,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 34
+   }
+  },
+  {
+   "symbol": "LUNR",
+   "name": "Intuitive Machines",
+   "kind": "stock",
+   "address": "0xa5D4968421bA94814Be3B136b15cf422101aC1a3",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 78
+   }
+  },
+  {
+   "symbol": "ABCL",
+   "name": "AbCellera Biologics Inc.",
+   "kind": "stock",
+   "address": "0x3139D77Ace0cbAA5bDfD38bD1F1911a794AF0B0e",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 48
+   }
+  },
+  {
+   "symbol": "AXON",
+   "name": "Axon Enterprise, Inc.",
+   "kind": "stock",
+   "address": "0xC27dBD474aF5181c5A8777903690D8D262D12648",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 47
+   }
+  },
+  {
+   "symbol": "EWT",
+   "name": "iShares MSCI Taiwan ETF",
+   "kind": "etf",
+   "address": "0x1c690498150252222C275A5CEd69d3A6b1f52D5E",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 41
+   }
+  },
+  {
+   "symbol": "FTNT",
+   "name": "Fortinet, Inc.",
+   "kind": "stock",
+   "address": "0x3FB8976980d486084b2eb4a404BD12e72823958f",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 57
+   }
+  },
+  {
+   "symbol": "VSAT",
+   "name": "ViaSat, Inc.",
+   "kind": "stock",
+   "address": "0x26dCbfb34FC83CAbD6990f449674efDc6097fF85",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 40
+   }
+  },
+  {
+   "symbol": "ADBE",
+   "name": "Adobe Inc.",
+   "kind": "stock",
+   "address": "0x232B8ed6377BE97813853B0Ac104c4Cda8378d1B",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xd25e11E45f42660668AcC3Db09DFE56F890F2e58",
+    "fee": 10000,
+    "liquidityUsd": 1,
+    "q1k": {
+     "tokensOut": 0.0025064,
+     "price": 398978.1095,
+     "impactPct": 169533.55
+    },
+    "q10k": {
+     "tokensOut": 0.0025064,
+     "price": 3989781.0945,
+     "impactPct": 1696235.5
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 192
+   }
+  },
+  {
+   "symbol": "XNDU",
+   "name": "Xanadu Quantum",
+   "kind": "stock",
+   "address": "0xA8eB3BCcbf2017eE7CBfb652eB51CF2E1B153289",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 58
+   }
+  },
+  {
+   "symbol": "RDW",
+   "name": "Redwire",
+   "kind": "stock",
+   "address": "0x92Ef19E82bD8fF36661DE838D5eaE7e5CEF0EfFE",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 70
+   }
+  },
+  {
+   "symbol": "UBER",
+   "name": "Uber",
+   "kind": "stock",
+   "address": "0xbd335Aa5A1693F0121A5c0Ef18A080E9958DA78b",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "OKLO",
+   "name": "Oklo Inc.",
+   "kind": "stock",
+   "address": "0x8B2f88497f15A18E9D4FFa1a8fFB8538399aE774",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 45
+   }
+  },
+  {
+   "symbol": "FLNC",
+   "name": "Fluence Energy",
+   "kind": "stock",
+   "address": "0x282e87451E10fA6679BC7D76C69BE44cD3fC777C",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 77
+   }
+  },
+  {
+   "symbol": "SOFI",
+   "name": "SoFi Technologies",
+   "kind": "stock",
+   "address": "0x98E75885157C80992A8D41b696D8c9C6Fb30A926",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0xEA9368e1c88bCe7F04D16919eB131778A0dF826a",
+    "fee": 10000,
+    "liquidityUsd": 3,
+    "q1k": {
+     "tokensOut": 0.04449723,
+     "price": 22473.3111,
+     "impactPct": 167112.14
+    },
+    "q10k": {
+     "tokensOut": 0.04449723,
+     "price": 224733.1109,
+     "impactPct": 1672021.36
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 166
+   }
+  },
+  {
+   "symbol": "DOCN",
+   "name": "DigitalOcean Holdings, Inc.",
+   "kind": "stock",
+   "address": "0xc02f12B9fe9E707079EC0d546f3050d3F6C1F8bD",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 40
+   }
+  },
+  {
+   "symbol": "WULF",
+   "name": "TeraWulf Inc.",
+   "kind": "stock",
+   "address": "0x348Be1A8663f15edDe5CDf8A96BB69078f7aB6Fd",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": {
+    "pool": "0x0c72e22D7a3EF8Bb845478e5D77aec87789dEfc6",
+    "fee": 10000,
+    "liquidityUsd": 4352,
+    "q1k": {
+     "tokensOut": 81.50831496,
+     "price": 12.2687,
+     "impactPct": 15.2
+    },
+    "q10k": {
+     "tokensOut": 268.94465337,
+     "price": 37.1824,
+     "impactPct": 249.13
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 201
+   }
+  },
+  {
+   "symbol": "TTD",
+   "name": "The Trade Desk, Inc.",
+   "kind": "stock",
+   "address": "0x0b5fb4031cae9163db10B169Ee72685F0EdC8545",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 70
+   }
+  },
+  {
+   "symbol": "HWM",
+   "name": "Howmet Aerospace Inc.",
+   "kind": "stock",
+   "address": "0xAEa445c5F3DB1a462998ccC422A875A361ee5d99",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0004735172522572,
+   "feed": null,
+   "v3": {
+    "pool": "0xdAaB22B473029a8F8F00cbe3a33dE82dBbeB6Ec9",
+    "fee": 10000,
+    "liquidityUsd": 1,
+    "q1k": {
+     "tokensOut": 0.00288848,
+     "price": 346203.0974,
+     "impactPct": 155984.46
+    },
+    "q10k": {
+     "tokensOut": 0.00288848,
+     "price": 3462030.974,
+     "impactPct": 1560744.57
+    }
+   },
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 55
+   }
+  },
+  {
+   "symbol": "CELH",
+   "name": "Celsius",
+   "kind": "stock",
+   "address": "0x8cF07C5A878945185d327aAa6e33FAa95F95e7bF",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 74
+   }
+  },
+  {
+   "symbol": "SPMO",
+   "name": "Invesco S&P 500 Momentum ETF",
+   "kind": "etf",
+   "address": "0xAd622320e520de39e72d41EF07438C3Fd3354875",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0020248837424164,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 160
+   }
+  },
+  {
+   "symbol": "AMKR",
+   "name": "Amkor Technology, Inc.",
+   "kind": "stock",
+   "address": "0xDd356AA38F40A7b7076755aC854B6FBb1F0D305B",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.000866850964062,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 39
+   }
+  },
+  {
+   "symbol": "ONTO",
+   "name": "Onto Innovation Inc.",
+   "kind": "stock",
+   "address": "0x8ff63eAeEe3fE54Ba450c4F5538064Ec5A893Aef",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 34
+   }
+  },
+  {
+   "symbol": "HII",
+   "name": "Huntington Ingalls Industries, Inc.",
+   "kind": "stock",
+   "address": "0xEB61c0Ed490A367d4E3631cCf8a74B3bfc7E775D",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0031551936854166,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 56
+   }
+  },
+  {
+   "symbol": "AVAV",
+   "name": "AeroVironment, Inc.",
+   "kind": "stock",
+   "address": "0xF6290b5e7C26502e2dA514C31509849718EA76A5",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 38
+   }
+  },
+  {
+   "symbol": "MDB",
+   "name": "MongoDB",
+   "kind": "stock",
+   "address": "0xDdf2266b79abf0B48898959B0ed6E6adf512be74",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 75
+   }
+  },
+  {
+   "symbol": "KLAC",
+   "name": "KLA Corporation",
+   "kind": "stock",
+   "address": "0x96b933C74eCB4A0926b9210cef7b743EF46be2E9",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1.0010261647322345,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 51
+   }
+  },
+  {
+   "symbol": "ZETA",
+   "name": "Zeta Global",
+   "kind": "stock",
+   "address": "0xE674C5c071821f48BB2d12CAdb83617Eff438f9e",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": null,
+    "holders": null
+   }
+  },
+  {
+   "symbol": "IBRX",
+   "name": "ImmunityBio, Inc.",
+   "kind": "stock",
+   "address": "0x7c148F74ac7445D1F28366b7FcDC6792a9Fcd0Cf",
+   "decimals": 18,
+   "tier": "listed",
+   "uiMultiplier": 1,
+   "feed": null,
+   "v3": null,
+   "v4": null,
+   "morpho": null,
+   "snapshot": {
+    "liquidityUsd": 0,
+    "volume24hUsd": 0,
+    "holders": 61
+   }
+  }
+ ]
+}

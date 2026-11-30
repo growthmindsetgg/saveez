@@ -1,0 +1,379 @@
+{
+ "_note": "Recorded 2026-11-29 from GET https://hoodscan.co/stocks-api (documented public snapshot API, no key; see https://hoodscan.co/docs). TRIMMED: 6 of 191 stocks, first 3 pools each; every other field as served.",
+ "ts": 1795965674423,
+ "listedAt": 1788929002946,
+ "rosterCarried": 191,
+ "stats": {
+  "count": 191,
+  "etfs": 16,
+  "priced": 191,
+  "marketCap": 156050001.00998342,
+  "volume24": 30698697.16,
+  "liquidity": 51204645.039999984,
+  "pools": 584,
+  "holders": 1183378,
+  "tookMs": 109978
+ },
+ "stocks": [
+  {
+   "address": "0x117cc2133c37b721f49de2a7a74833232b3b4c0c",
+   "symbol": "SPY",
+   "name": "SPDR S&P 500 ETF Trust",
+   "fullName": "SPDR S&P 500 ETF Trust • Robinhood Token",
+   "kind": "etf",
+   "icon": "https://cdn.robinhood.com/ncw_assets/logos/0x117cc2133c37b721f49de2a7a74833232b3b4c0c.png",
+   "marketCap": 22809849.43543525,
+   "holders": 63581,
+   "supply": 29806.201999999997,
+   "volume24Bs": 46499002.63926156,
+   "price": 734.059,
+   "rosterCarried": true,
+   "change24": 0.4,
+   "priceDs": 734.059,
+   "liquidity": 6030400.26,
+   "volume24": 5699263.38,
+   "poolsCount": 30,
+   "memePools": 0,
+   "poolsCapped": true,
+   "memes": 14,
+   "memeTop": {
+    "symbol": "BOW",
+    "address": "0x451b42a15100c340ca12f7c66de06fac5ea2d751",
+    "fdv": 1991603
+   },
+   "memeVolume24": 34641.83,
+   "pools": [
+    {
+     "pair": "0xfe2a80bb5618fd14984b92ca6d45bf5ba67443ddb1435e28b2e48df2fc1526cd",
+     "dex": "uniswap v4",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 734.059,
+     "liquidity": 1814677.4,
+     "volume24": 39804.95,
+     "change24": 0.4
+    },
+    {
+     "pair": "0xe5923c8a8be481ec89a2ca784a2bbfa4235de6d88f92260fd66b660c4babf907",
+     "dex": "uniswap v4",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 734.12,
+     "liquidity": 950176.07,
+     "volume24": 517728.47,
+     "change24": 0.55
+    },
+    {
+     "pair": "0x8674c1c5544f3c9563565b5d4bd5916701d90b3559b072acf7cef5b4fc5b8dcd",
+     "dex": "uniswap v4",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 734.14,
+     "liquidity": 857097.36,
+     "volume24": 60619.16,
+     "change24": 0.57
+    }
+   ]
+  },
+  {
+   "address": "0xd0601ce157db5bdc3162bbac2a2c8af5320d9eec",
+   "symbol": "NVDA",
+   "name": "NVIDIA",
+   "fullName": "NVIDIA • Robinhood Token",
+   "kind": "stock",
+   "icon": "https://cdn.robinhood.com/ncw_assets/logos/0xd0601ce157db5bdc3162bbac2a2c8af5320d9eec.png",
+   "marketCap": 17785508.576756284,
+   "holders": 136906,
+   "supply": 78589.64700000001,
+   "volume24Bs": 50700954.15810926,
+   "price": 151.54,
+   "rosterCarried": true,
+   "change24": 2.51,
+   "priceDs": 151.54,
+   "liquidity": 7192165.840000004,
+   "volume24": 11223461.21,
+   "poolsCount": 30,
+   "memePools": 0,
+   "poolsCapped": true,
+   "memes": 46,
+   "memeTop": {
+    "symbol": "AI",
+    "address": "0x2e8c31162b855a2ffa90f6f8634643ad6f111e18",
+    "fdv": 18660064
+   },
+   "memeVolume24": 187945.76514553552,
+   "pools": [
+    {
+     "pair": "0xd4eb21209c4d6093f80b5b84f5c45cc093ea14a3",
+     "dex": "uniswap v3",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 151.54,
+     "liquidity": 1878851.96,
+     "volume24": 1442142.77,
+     "change24": 2.51
+    },
+    {
+     "pair": "0x62ab521f71431f78ac374cdbadc6cda3c8916b6c",
+     "dex": "uniswap v3",
+     "quote": "WETH",
+     "quoteAddress": "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
+     "price": 151.32,
+     "liquidity": 1477251.2,
+     "volume24": 2278648.59,
+     "change24": 2.39
+    },
+    {
+     "pair": "0xc0be1cb0f674d9737c72b2a63fc542361185b807",
+     "dex": "uniswap v3",
+     "quote": "WETH",
+     "quoteAddress": "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
+     "price": 151.68,
+     "liquidity": 766624.99,
+     "volume24": 258403.83,
+     "change24": 2.66
+    }
+   ]
+  },
+  {
+   "address": "0xc9a981fee1f9dec688bb123ccdecc63d0debfc4e",
+   "symbol": "GLD",
+   "name": "SPDR Gold Shares",
+   "fullName": "SPDR Gold Shares • Robinhood Token",
+   "kind": "etf",
+   "icon": "https://cdn.robinhood.com/ncw_assets/logos/0xc9a981fee1f9dec688bb123ccdecc63d0debfc4e.png",
+   "marketCap": 9626428.657529227,
+   "holders": 26751,
+   "supply": 24097.201,
+   "volume24Bs": 14444330.903741095,
+   "price": 335.29,
+   "rosterCarried": true,
+   "change24": 0.07,
+   "priceDs": 335.29,
+   "liquidity": 2997640.9699999993,
+   "volume24": 223764.81999999998,
+   "poolsCount": 15,
+   "memePools": 14,
+   "poolsCapped": false,
+   "memes": 13,
+   "memeTop": {
+    "symbol": "GLDSTN",
+    "address": "0xfce34d21a92069100e3226638140706cf03a266e",
+    "fdv": 5881629
+   },
+   "memeVolume24": 55787.139574269,
+   "pools": [
+    {
+     "pair": "0x7a6a053eccf1446a2633e05aa6d40d09381997ec",
+     "dex": "uniswap v3",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 335.29,
+     "liquidity": 1543567.99,
+     "volume24": 6697.89,
+     "change24": 0.07
+    },
+    {
+     "pair": "0xfe281bbfa9aa658c1aa9c2ad1b0c62c4286f96c7cb1074296b54e869935a7a3a",
+     "dex": "uniswap v4",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 335.98,
+     "liquidity": 707785.04,
+     "volume24": 40527.64,
+     "change24": 0.37
+    },
+    {
+     "pair": "0xba2f1ed4ceb2169d538d1e614d847e83c5a55913",
+     "dex": "uniswap v3",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 335.89,
+     "liquidity": 289215.1,
+     "volume24": 1727.23,
+     "change24": 0.38
+    }
+   ]
+  },
+  {
+   "address": "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9",
+   "symbol": "AAPL",
+   "name": "Apple",
+   "fullName": "Apple • Robinhood Token",
+   "kind": "stock",
+   "icon": "https://cdn.robinhood.com/ncw_assets/logos/0xaf3d76f1834a1d425780943c99ea8a608f8a93f9.png",
+   "marketCap": 6101832.710887287,
+   "holders": 71689,
+   "supply": 19117.86667686,
+   "volume24Bs": 9155698.575159842,
+   "price": 360.019,
+   "rosterCarried": true,
+   "change24": 0.32,
+   "priceDs": 360.019,
+   "liquidity": 1314938.43,
+   "volume24": 705927.35,
+   "poolsCount": 20,
+   "memePools": 10,
+   "poolsCapped": true,
+   "memes": 14,
+   "memeTop": {
+    "symbol": "INU",
+    "address": "0x63ee32ac3077d1fbd8a77ebba2a6ed4b8e9c1e18",
+    "fdv": 348973
+   },
+   "memeVolume24": 8343.862703775601,
+   "pools": [
+    {
+     "pair": "0xeab0adac76db99a233ed077ca6be7a3f708baee6f98b17df69f7e1a07d1dc2e4",
+     "dex": "uniswap v4",
+     "quote": "SPY",
+     "quoteAddress": "0x117cc2133c37b721f49de2a7a74833232b3b4c0c",
+     "price": 360.019,
+     "liquidity": 368596.08,
+     "volume24": 163730.49,
+     "change24": 0.32
+    },
+    {
+     "pair": "0xc748f4671a867db48b552f6b7650bf3255e05f80f00e3f7aad1b17ccb7898fdb",
+     "dex": "uniswap v4",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 359.24,
+     "liquidity": 347801.07,
+     "volume24": 1825.04,
+     "change24": 0.13
+    },
+    {
+     "pair": "0x6a4fc50b14f6d390340bd0bd2fcdb1752852a099",
+     "dex": "metric",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 360.024,
+     "liquidity": 152143.35,
+     "volume24": 379986.24,
+     "change24": 0.45
+    }
+   ]
+  },
+  {
+   "address": "0x6330d8c3178a418788df01a47479c0ce7ccf450b",
+   "symbol": "COIN",
+   "name": "Coinbase",
+   "fullName": "Coinbase • Robinhood Token",
+   "kind": "stock",
+   "icon": "https://cdn.robinhood.com/ncw_assets/logos/0x6330d8c3178a418788df01a47479c0ce7ccf450b.png",
+   "marketCap": 1988548.710500096,
+   "holders": 27999,
+   "supply": 11063.141000000001,
+   "volume24Bs": 1109309.1033347254,
+   "price": 107.43,
+   "rosterCarried": true,
+   "change24": 0.62,
+   "priceDs": 107.43,
+   "liquidity": 1516974.0099999998,
+   "volume24": 97072.08,
+   "poolsCount": 14,
+   "memePools": 2,
+   "poolsCapped": false,
+   "memes": 9,
+   "memeTop": {
+    "symbol": "COPY",
+    "address": "0x63ee90921eac3c3f87961c17556bb3ebdf2490a9",
+    "fdv": 423122
+   },
+   "memeVolume24": 2421.9760934846004,
+   "pools": [
+    {
+     "pair": "0x6707aeac7d0e519b083219d27bb427364363183a",
+     "dex": "uniswap v3",
+     "quote": "WETH",
+     "quoteAddress": "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
+     "price": 107.43,
+     "liquidity": 727552.66,
+     "volume24": 63489.77,
+     "change24": 0.62
+    },
+    {
+     "pair": "0x007a13fa152f6dc383cad20a8eaab4e1e2538b606936eae2a424f8aa47d6db31",
+     "dex": "uniswap v4",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 107.0049,
+     "liquidity": 275578.02,
+     "volume24": 3535.69,
+     "change24": -0.42
+    },
+    {
+     "pair": "0x3a6ec0aa6c702323414d449b5f60f4b742a82ded",
+     "dex": "uniswap v3",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 107.83,
+     "liquidity": 255191.6,
+     "volume24": 22791.41,
+     "change24": 1.02
+    }
+   ]
+  },
+  {
+   "address": "0x58ffe4a942d3885baa22d7520691f611ef09e7aa",
+   "symbol": "TSM",
+   "name": "Taiwan Semiconductor Manufacturing",
+   "fullName": "Taiwan Semiconductor Manufacturing • Robinhood Token",
+   "kind": "stock",
+   "icon": "https://cdn.robinhood.com/ncw_assets/logos/0x58ffe4a942d3885baa22d7520691f611ef09e7aa.png",
+   "marketCap": 1382561.4494541392,
+   "holders": 7704,
+   "supply": 3138.8527,
+   "volume24Bs": 1226095.6553664268,
+   "price": 356.88,
+   "rosterCarried": true,
+   "change24": 0.94,
+   "priceDs": 356.88,
+   "liquidity": 407463.64,
+   "volume24": 45679.21000000001,
+   "poolsCount": 5,
+   "memePools": 5,
+   "poolsCapped": false,
+   "memes": 8,
+   "memeTop": {
+    "symbol": "旺旺",
+    "address": "0xb368a72742e9739abf0a37f63f8959cc45e215ea",
+    "fdv": 1234693.20747672
+   },
+   "memeVolume24": 118.21041702104,
+   "pools": [
+    {
+     "pair": "0x4c862e5846659b086fe73896bbb9058513417e4e6938a1be93aeb7a768fa5754",
+     "dex": "uniswap v4",
+     "quote": "SPY",
+     "quoteAddress": "0x117cc2133c37b721f49de2a7a74833232b3b4c0c",
+     "price": 356.88,
+     "liquidity": 280774.86,
+     "volume24": 42369.36,
+     "change24": 0.94
+    },
+    {
+     "pair": "0x0ba5d53d2f6255f334b7c8ead4f56b6aef5af3402c5e4d11180afd38c6b85fb1",
+     "dex": "uniswap v4",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 354.16,
+     "liquidity": 63340.53,
+     "volume24": 788.98,
+     "change24": 0.62
+    },
+    {
+     "pair": "0x07e8ea83d4c1340774c8965125e26e12bf943bf1",
+     "dex": "uniswap v3",
+     "quote": "USDG",
+     "quoteAddress": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+     "price": 353.63,
+     "liquidity": 42454.74,
+     "volume24": 888.47,
+     "change24": 0.68
+    }
+   ]
+  }
+ ]
+}

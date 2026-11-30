@@ -1,0 +1,107 @@
+{
+ "_note": "Recorded 2026-11-29 from GET https://api.robinhood.com/rhj/assets/ (205 assets, all ASSET_STATUS_ACTIVE on chain 4663, identical to the pinned list). TRIMMED to 3 assets.",
+ "assets": [
+  {
+   "id": "0x000000000000000000000000000000002e890a0884474abd86ba66b19722e827",
+   "tokenSymbol": "TSM",
+   "tokenName": "Taiwan Semiconductor Manufacturing • Robinhood Token",
+   "deployments": [
+    {
+     "contractAddress": "0x58FfE4a942d3885bAa22D7520691F611EF09e7AA",
+     "chainId": 4663,
+     "networkName": "Robinhood Chain",
+     "transporterEnabled": false,
+     "replicatorEnabled": false
+    }
+   ],
+   "currentMultiplier": "1.002728577037771211",
+   "pendingMultiplier": "",
+   "status": "ASSET_STATUS_ACTIVE",
+   "logoUrl": "https://cdn.robinhood.com/ncw_assets/logos/0x58ffe4a942d3885baa22d7520691f611ef09e7aa.png",
+   "tradingCapabilities": {
+    "market": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    },
+    "extended": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    },
+    "overnight": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    }
+   },
+   "tokenDecimals": 18,
+   "isin": "US8740391003"
+  },
+  {
+   "id": "0x00000000000000000000000000000000915f477416294f5099a5e0e09f327ce5",
+   "tokenSymbol": "NVDA",
+   "tokenName": "NVIDIA • Robinhood Token",
+   "deployments": [
+    {
+     "contractAddress": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+     "chainId": 4663,
+     "networkName": "Robinhood Chain",
+     "transporterEnabled": true,
+     "replicatorEnabled": false
+    }
+   ],
+   "currentMultiplier": "1.000775159164630595",
+   "pendingMultiplier": "",
+   "status": "ASSET_STATUS_ACTIVE",
+   "logoUrl": "https://cdn.robinhood.com/ncw_assets/logos/0xd0601ce157db5bdc3162bbac2a2c8af5320d9eec.png",
+   "tradingCapabilities": {
+    "market": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    },
+    "extended": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    },
+    "overnight": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    }
+   },
+   "tokenDecimals": 18,
+   "isin": "US67066G1040"
+  },
+  {
+   "id": "0x00000000000000000000000000000000c2425be3658540dd8e2424cbf3c5c649",
+   "tokenSymbol": "AAPL",
+   "tokenName": "Apple • Robinhood Token",
+   "deployments": [
+    {
+     "contractAddress": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+     "chainId": 4663,
+     "networkName": "Robinhood Chain",
+     "transporterEnabled": true,
+     "replicatorEnabled": false
+    }
+   ],
+   "currentMultiplier": "1.001090616965388660",
+   "pendingMultiplier": "",
+   "status": "ASSET_STATUS_ACTIVE",
+   "logoUrl": "https://cdn.robinhood.com/ncw_assets/logos/0xaf3d76f1834a1d425780943c99ea8a608f8a93f9.png",
+   "tradingCapabilities": {
+    "market": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    },
+    "extended": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    },
+    "overnight": {
+     "whole": "TRADING_STATUS_TRADABLE",
+     "fractional": "TRADING_STATUS_TRADABLE"
+    }
+   },
+   "tokenDecimals": 18,
+   "isin": "US0378331005"
+  }
+ ]
+}

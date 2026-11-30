@@ -1,0 +1,64 @@
+<article class="page" id="glossary" data-title="Glossary" data-section="Reference" data-keywords="glossary terms definitions words meaning robinhood chain usdg reg s blockscout keeper executor fork">
+  <p class="crumb">Reference</p>
+  <h1>Glossary</h1>
+  <p class="lead">The words used in SaveEZ and in these docs, in plain language.</p>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Term</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>Robinhood Chain</td><td>The blockchain network SaveEZ is built for, run by Robinhood on Arbitrum technology. Chain id 4663. Money on it is real. Gas is paid in ETH.</td></tr>
+      <tr><td>Sequencer</td><td>The computer that puts Robinhood Chain's transactions in order. It drops transactions linked to sanctioned addresses. If it stops, nobody can transact until it restarts.</td></tr>
+      <tr><td>Blockscout</td><td>Robinhood Chain's official block explorer: a website where anyone can look up an address, a transaction or a contract's source code.</td></tr>
+      <tr><td>Wallet</td><td>An app that holds your key and signs on your behalf. Whoever has the key controls the wallet.</td></tr>
+      <tr><td>Signature</td><td>Your wallet's approval of a message or transaction. Signing in costs nothing; transactions cost a small network fee (gas).</td></tr>
+      <tr><td>Gas</td><td>The small fee the network charges to process a transaction, paid in ETH.</td></tr>
+      <tr><td>USDG</td><td>Global Dollar, a digital dollar issued by Paxos. SaveEZ counts every buy, payday, loan and gift in USDG. Paxos can freeze addresses and pause the token.</td></tr>
+      <tr><td>Stock token</td><td>A Robinhood token that tracks one share of a company or an ETF, such as AAPL for Apple or SPY for the S&amp;P 500 ETF. No voting rights. The issuer can block addresses, pause the token and burn tokens from any address.</td></tr>
+      <tr><td>Reg S</td><td>A US securities rule for offers made outside the United States. Robinhood stock tokens are offered under it, so they may not be offered or sold to US persons.</td></tr>
+      <tr><td>Self-declaration</td><td>The sentence you confirm on the start page: that you are not a US person and do not live in a restricted country. Saved in your browser; a promise, not proof.</td></tr>
+      <tr><td>Issuer</td><td>The company that creates a token and holds what backs it. For the stock tokens this is Robinhood Assets (Jersey); for USDG it is Paxos.</td></tr>
+      <tr><td>Route, aggregation</td><td>A route is one way to buy a token, through a particular swap router or pool. Aggregation means comparing routes to find the best price.</td></tr>
+            <tr><td>Smart contract</td><td>A program on the blockchain that holds money and follows fixed rules.</td></tr>
+      <tr><td>Vault</td><td>Your own smart contract that holds your assets. Only your wallet can take things out.</td></tr>
+      <tr><td>Free / locked</td><td>Free assets sit in your vault. Locked assets back a loan in a Morpho market.</td></tr>
+      <tr><td>SIP</td><td>Systematic investment plan: buying a fixed amount on a schedule. In the code, a payday share is a "SIP" too.</td></tr>
+      <tr><td>Streak, XP, level, badge</td><td>Points and milestones for steady habits, worked out from your wallet's on-chain state. They have no cash value.</td></tr>
+      <tr><td>Unsigned transaction</td><td>A transaction that is fully prepared but not signed. Nothing happens until a wallet signs and sends it. The agent API only returns these.</td></tr>
+      <tr><td>MCP</td><td>Model Context Protocol: a standard way for AI assistants to call tools. SaveEZ offers an MCP endpoint at <code>/mcp</code>.</td></tr>
+      <tr><td>Payday plan</td><td>A standing choice to invest a share of every payday into chosen assets.</td></tr>
+      <tr><td>Recurring buy</td><td>A plan that buys an asset from your wallet on a schedule.</td></tr>
+      <tr><td>Treasury</td><td>The employer's USDG balance inside the Payroll contract.</td></tr>
+      <tr><td>Schedule</td><td>A repeating payroll: daily, weekly, every 2 weeks or monthly.</td></tr>
+      <tr><td>Trigger bot (keeper)</td><td>A small automated job that runs due paydays, recurring buys and gift refunds each weekday, paying only gas. Its address is fixed in SipRouter when the contracts are deployed.</td></tr>
+      <tr><td>Executor</td><td>A helper wallet you approve to run your due recurring buys. Only you, the keeper (unless you switch it off) and your executors can run them.</td></tr>
+      <tr><td>Morpho</td><td>An existing lending protocol on Robinhood Chain. SaveEZ borrows through its markets and runs no lending pool of its own.</td></tr>
+      <tr><td>Collateral</td><td>Assets you lock as a guarantee for a loan.</td></tr>
+      <tr><td>Liquidation limit (LLTV)</td><td>The share of the collateral's value that can be borrowed before liquidation, for example 62.5% for Apple.</td></tr>
+      <tr><td>Health</td><td>Your limit divided by what you owe. Above 1.00 is safe; at 1.00 the loan can be liquidated.</td></tr>
+      <tr><td>Liquidation</td><td>When a loan's health falls below 1.00, others may repay part of it and take collateral at a discount.</td></tr>
+      <tr><td>Safety cap</td><td>Your vault's own ceiling on borrowing, 50% of the limit by default, raised to 65% for High.</td></tr>
+      <tr><td>Emergency rule</td><td>An optional rule that, when a payday is claimed while a loan is close to its limit, puts the payday share into collateral.</td></tr>
+      <tr><td>Collateral basket</td><td>Locking several assets at once with one total and one limit, while each stays its own market.</td></tr>
+      <tr><td>Oracle, price feed</td><td>A contract that reports a price. SaveEZ uses Chainlink's feed for each stock token, which holds Friday's price over the weekend.</td></tr>
+      <tr><td>Steakhouse USDG vault</td><td>The outside interest vault (a Morpho Vault V2, run by a curator) where idle USDG in your vault can earn interest.</td></tr>
+      <tr><td>Slippage</td><td>How much worse a trade's price can be than expected. You choose it; recurring buys allow at most 10%, and the app's default is 1%.</td></tr>
+      <tr><td>Keeper slippage cap</td><td>The tighter price limit for buys the trigger bot runs: at most 1% below the Chainlink price after the pool fee by default, fixed at deployment, whatever your plan allows. You and your own executors keep your plan's limit.</td></tr>
+      <tr><td>Oracle paused</td><td>A flag (<code>oraclePaused()</code>) Robinhood raises on a stock token when its price feed may be wrong for a while, for example during a split. SaveEZ's recurring buys, emergency rule and gift openings of that token wait while it is on.</td></tr>
+      <tr><td>bps</td><td>Basis points: hundredths of a percent. 15 bps = 0.15%.</td></tr>
+      <tr><td>APY</td><td>Annual percentage yield: the yearly rate including compounding.</td></tr>
+      <tr><td>Adapter</td><td>A small contract that connects SaveEZ to an outside service (lending, prices, swaps, interest), so the service can be swapped.</td></tr>
+      <tr><td>Invest only</td><td>An asset you can buy and hold but not borrow against, because it has no Morpho market with real money in it.</td></tr>
+      <tr><td>Theme</td><td>A topic such as AI and chips. Themes suggest a split of assets from fixed rules.</td></tr>
+      <tr><td>Weekly report, daily note</td><td>SaveEZ's research: the Monday report for readers and the internal daily note used to build a track record.</td></tr>
+      <tr><td>View</td><td>The report's general stance on an asset: Accumulate, Hold, Reduce or Avoid new buys.</td></tr>
+      <tr><td>Fact (research)</td><td>A number or item computed by code with a source and a time, which every claim must cite.</td></tr>
+      <tr><td>Intent</td><td>The chat model's structured request, such as "buy, Apple, 20 USDG", checked against a strict schema before code builds a card.</td></tr>
+      <tr><td>Action card</td><td>What the chat shows before you sign: the action, amounts, fee and your wallet as the receiver.</td></tr>
+      <tr><td>Pre-check</td><td>A simulation of a card's transactions on Robinhood Chain before you sign.</td></tr>
+      <tr><td>Gift box</td><td>USDG held by the GiftBox contract that buys a mix of assets into the recipient's vault when opened.</td></tr>
+      <tr><td>SaveEZ ID</td><td>Your unique ID, such as EZ-7K3F9Q2M, used to find you for teams and gifts.</td></tr>
+      <tr><td>Fork, fork test</td><td>A private copy of Robinhood Chain mainnet on your own computer (made with anvil), with the real tokens and markets and no real money. SaveEZ has no hosted test network, so all testing happens on a fork.</td></tr>
+      <tr><td>Private pay</td><td>Salary paid with encrypted amounts through Fairblock confidential transfers. Switched off: Fairblock has no contract on Robinhood Chain.</td></tr>
+    </tbody>
+  </table></div>
+</article>

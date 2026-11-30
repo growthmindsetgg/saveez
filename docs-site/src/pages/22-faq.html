@@ -1,0 +1,87 @@
+<article class="page" id="faq" data-title="FAQ" data-section="Reference" data-keywords="faq questions answers help robinhood chain usdg weekend paused token us persons testnet fork audit">
+  <p class="crumb">Reference</p>
+  <h1>Frequently asked questions</h1>
+  <p class="lead">Short answers, with links to the page that explains more.</p>
+
+  <h2>What is a SIP?</h2>
+  <p>A systematic investment plan: buying a fixed amount of something on a schedule, for example $10 of an S&amp;P 500 ETF token every week. Small, regular buys smooth out the price you pay over time. See <a href="#invest">Invest</a>.</p>
+
+  <h2>Is this real money?</h2>
+  <p>Yes. SaveEZ is built for Robinhood Chain mainnet, where USDG and the stock and ETF tokens are real. There is no hosted test network and nothing is mocked. The SaveEZ contracts are not deployed yet; until they are, the app shows "Launching soon". See <a href="#networks">Mainnet and networks</a>.</p>
+
+  <h2>Is there a testnet I can try?</h2>
+  <p>No. Robinhood's own testnet has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so SaveEZ cannot run there. Developers test on a local copy (fork) of Robinhood Chain mainnet on their own computer, which costs nothing. See <a href="#getting-started">Getting started</a>.</p>
+
+  <h2>Who can use SaveEZ?</h2>
+  <p>Robinhood stock tokens are Reg S securities. They may not be offered or sold to US persons, offers are restricted in Canada, the UK and Switzerland, and Robinhood lists Cuba, Belarus, Iran, North Korea, Russia, Syria, Ukraine, South Sudan, Sudan, Myanmar and Venezuela as prohibited. SaveEZ shows a notice to visitors from those countries and asks everyone to confirm a self-declaration before starting. Neither check is proof of where you live, and you are responsible for following the rules where you are. See <a href="#security">Security, risks and limits</a>.</p>
+
+  <h2>Can SaveEZ take my money?</h2>
+  <p>No contract has an admin or owner function that can move money out of your vault. Only your wallet can withdraw, borrow or unlock. The servers hold no key that can move user funds. The contracts have not been independently audited yet, so this is the team's own claim, backed by tests. See <a href="#vault">Your vault</a>.</p>
+
+  <h2>Can Robinhood or Paxos touch what is in my vault?</h2>
+  <p>Yes, and SaveEZ cannot stop them. Robinhood Assets, the issuer of the stock tokens, can block an address, pause one token or all of them, and burn tokens from any address, including a SaveEZ vault. Paxos, the issuer of USDG, can freeze an address or pause USDG. These powers apply to every holder of their tokens.</p>
+
+  <h2>What happens if Robinhood pauses a token?</h2>
+  <p>While a token is paused it cannot move: buys, withdrawals and collateral changes for that token stop, and a recurring buy of it simply fails without taking anything. A payday that was meant to buy it pays you in USDG instead. A loan backed by it can be repaid but not topped up with that token. Other tokens keep working unless Robinhood pauses all of them. The app shows a paused token as "paused by the issuer".</p>
+  <p>Separately, Robinhood can flag a token's price feed as unreliable for a while (<code>oraclePaused()</code>, for example during a stock split). The token still moves, but SaveEZ's recurring buys, emergency rule and gift openings of it wait until the flag drops.</p>
+
+  <h2>Why did my buy wait over the weekend?</h2>
+  <p>Stock price feeds stop updating when US markets close and hold Friday's price. Recurring buys, the emergency rule and gift boxes refuse prices older than 26 hours, so they wait for Monday's first update. A buy can still run until half an interval after its slot; after that it is skipped, not caught up (for a daily plan, Sunday's buy is skipped rather than bought just before Monday's). One-time buys still work, protected by the minimum you accept.</p>
+
+  <h2>What happens if I lose my wallet?</h2>
+  <p>You lose access to your vault. There is no recovery, because nobody else holds a key to it.</p>
+
+  <h2>Do I need an employer?</h2>
+  <p>No. Most people use a Personal account: one-time or recurring buys from your own wallet into your own vault. Payroll is an extra for businesses. See <a href="#invest">Invest</a>.</p>
+
+  <h2>How does SaveEZ find the best price?</h2>
+  <p>It asks swap routers and pools on Robinhood Chain what your USDG would buy, picks the best, and checks it against the token's Chainlink price before you sign. Buying from the Markets page stays switched off until it has been tested with a small real buy. See <a href="#markets">Markets and best price</a>.</p>
+
+  <h2>Do XP and badges cost anything or pay anything?</h2>
+  <p>Neither. They are worked out from your wallet's on-chain state, reward habits rather than amounts, and have no cash value. See <a href="#gamification">Streaks, XP and badges</a>.</p>
+
+  <h2>Can my AI assistant use SaveEZ?</h2>
+  <p>Yes, through the agent API or the MCP endpoint. It can read markets and prepare transactions, but it only ever gets unsigned transactions: you sign in your own wallet. See <a href="#agents">Agents and MCP</a>.</p>
+
+  <h2>Is investing part of my salary required?</h2>
+  <p>No. The share is always optional: none, 10%, 20% or your own number, once or every payday. See <a href="#payday">Payday</a>.</p>
+
+  <h2>Why borrow instead of selling?</h2>
+  <p>Selling ends your investment (and may be a taxable event where you live). Borrowing gives you cash while you keep the assets. The trade-off is interest and the risk of liquidation if prices fall far. Only NVDA, SPY, SPCX, GOOGL and AAPL can be borrowed against. See <a href="#borrow">Borrow instead of selling</a>.</p>
+
+  <h2>Will I be forced to repay?</h2>
+  <p>No. There is no repayment schedule. The only risk is liquidation if your loan's health falls below 1.00, which the Borrow and Risk pages show before you sign.</p>
+
+  <h2>Does SaveEZ lock my new buys automatically?</h2>
+  <p>No. New buys always land free. You lock them yourself. The only automatic lock is the optional emergency rule, and only when a payday is claimed.</p>
+
+  <h2>What does it cost?</h2>
+  <p>One-time buys, gifts and withdrawals are free. Recurring buys cost 0.15%, loans 0.1% a year on top of Morpho's interest, and earning interest 0.1% a year taken from the interest. You also pay Robinhood Chain's small gas fee in ETH. See <a href="#fees">Fees</a>.</p>
+
+  <h2>Is the research investment advice?</h2>
+  <p>No. It is general research for every reader, with sources for every number and a scorecard that keeps wrong calls. It never tells a person what to buy or sell. See <a href="#research">Research</a>.</p>
+
+  <h2>Can the chat assistant spend my money?</h2>
+  <p>No. It can only prepare a card. Code builds the card, the receiver is always your own wallet, each card has a cap on the amount, and nothing happens until you confirm and sign in your wallet. See <a href="#chat">Chat assistant</a>.</p>
+
+  <h2>Why can I not sell in the app?</h2>
+  <p>The contracts can only buy today. Selling from the vault needs a sell adapter, which is not built yet. You can always withdraw a token to your wallet and sell it elsewhere.</p>
+
+  <h2>What happens to a gift nobody opens?</h2>
+  <p>After it expires (7, 30 or 90 days), anyone can trigger the refund, and the trigger bot does it on its weekday run. The USDG goes back to the sender only. See <a href="#gifts">Gift boxes</a>.</p>
+
+  <h2>Why did my recurring buy not run?</h2>
+  <p>Common reasons: it was not due yet, the price feed was older than 26 hours (weekends and holidays), your wallet did not have enough USDG that day, the approval you gave is used up, or the plan already made its last buy (plans have 1 to 520 buys and then end). The trigger bot runs on weekdays at 16:00 UTC, and you can run a due buy yourself.</p>
+
+  <h2>Why is my borrow refused?</h2>
+  <p>The Morpho markets SaveEZ uses are small and mostly borrowed already, so only a small amount is free to borrow at a time. A borrow is also refused if it would put your loan below the risk level you chose, or above your vault's safety cap. The SPCX, GOOGL and AAPL markets also stop lending while their price oracle refuses to price (for example after a very long market closure).</p>
+
+  <h2>Is SaveEZ an official Robinhood product?</h2>
+  <p>No. It is an independent app built for Robinhood Chain.</p>
+
+  <h2>Has SaveEZ been audited?</h2>
+  <p>Not independently, yet. The team reviewed the contracts, the app and the agent API itself, with AI assistance, in two rounds: a first round on the code written for Base, and a second round on the code that ships on Robinhood Chain. Of 81 findings, none let anyone into someone else's vault; 54 are fixed, 8 partly fixed, 11 accepted and 8 still open. The contracts have tests on every money path and fork tests against the real Robinhood Chain contracts. An independent audit is still recommended before real deposits. Only put in money you can afford to lose. See <a href="#security-audit">Security audit</a>.</p>
+
+  <h2>Where do developers start?</h2>
+  <p>With the repository's <code>README.md</code>, then <a href="#architecture">Architecture</a>, <a href="#contracts">Contracts and addresses</a> and <a href="#agents">Agents and MCP</a>.</p>
+</article>

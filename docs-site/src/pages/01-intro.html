@@ -1,0 +1,142 @@
+<article class="page" id="intro" data-title="What is SaveEZ" data-section="Overview" data-keywords="overview introduction about sip systematic investment plan stocks etf robinhood chain robinhood stock tokens usdg vault recurring buy who">
+  <p class="crumb">Overview</p>
+  <h1>SaveEZ: stock SIPs, made ez</h1>
+  <p class="lead">SaveEZ makes recurring investing easy for anyone. Pick tokenized stocks and ETFs on Robinhood Chain, set a small buy that repeats (a SIP, or systematic investment plan), and keep everything in a vault that only you control.</p>
+
+  <div class="note warn">
+    {{WARN}}
+    <div class="note-body">
+      <p><strong>Know what is real.</strong> SaveEZ is built for Robinhood Chain mainnet (chain id 4663), where USDG is real money and the stock tokens are Robinhood's real tokens. SaveEZ is not deployed yet: the app shows "Launching soon" until the contracts are live, and these docs list no SaveEZ contract addresses so far. There is no hosted test network; development runs on a private local copy of the chain. The contracts have not been independently audited yet. Nothing here is investment advice.</p>
+    </div>
+  </div>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>Choose what you want to own, like Apple, NVIDIA or an S&amp;P 500 fund. Choose how much, how often and how many times, for example $10 every Monday for a year. SaveEZ buys it for you on time, with a price check, and puts it in your own safe, which only your wallet can open.</p>
+    <p>Keep going and you build a streak, earn XP and unlock badges. If you ever need cash, you can borrow against some of what you hold instead of selling it. Paid by a business through SaveEZ? You can send a share of every payday straight into your plan.</p>
+  </div>
+
+  <h2>Who it is for</h2>
+  <div class="duo">
+    <div>
+      <h4>Anyone who wants to invest a little, often</h4>
+      <p>A Personal account buys once or on a schedule from your own wallet. One plan per asset, any amount from 1 USDG, weekly or every 2 or 4 weeks, for 1 to 520 buys.</p>
+    </div>
+    <div>
+      <h4>Businesses</h4>
+      <p>Fund a USDG treasury once, add your team by their SaveEZ ID or name, and pay them once or on a rhythm (daily, weekly, every 2 weeks, monthly) while the treasury has money.</p>
+    </div>
+    <div>
+      <h4>Team members</h4>
+      <p>Claim each payday to any wallet. Before claiming, send a share of it into assets, once or on every payday.</p>
+    </div>
+    <div>
+      <h4>AI agents and developers</h4>
+      <p>An agent API and an MCP endpoint return ready-to-sign transactions. They never hold keys and never send anything on their own.</p>
+    </div>
+  </div>
+
+  <div class="note">
+    {{INFO}}
+    <div class="note-body">
+      <p><strong>Who may use it.</strong> Robinhood stock tokens are securities issued by Robinhood Assets (Jersey) under Regulation S. They may not be offered to US persons, offers are restricted in Canada, the United Kingdom and Switzerland, and Robinhood lists further prohibited countries. SaveEZ asks you to confirm you are not in one of them and shows a notice based on your internet address. Those are safeguards, not proof; see <a href="#security">Security and risks</a>.</p>
+    </div>
+  </div>
+
+  <h2>How the money moves</h2>
+  <figure class="diagram">
+    <div class="diagram-frame wide">
+      <svg viewBox="0 0 640 312" width="640" role="img" aria-label="Overview. Money reaches your vault three ways: buys from your own wallet, a share of salary from an employer's Payroll treasury, and gift boxes. The rest of the salary goes to any wallet you choose. From the vault you can lock assets in a Morpho market and borrow USDG back to your wallet.">
+        <text class="d-cap" x="20" y="18">Ways in</text>
+        <rect class="d-box" x="20" y="30" width="186" height="62" rx="10"/>
+        <text class="d-t" x="113" y="56" text-anchor="middle">Employer treasury</text>
+        <text class="d-s" x="113" y="75" text-anchor="middle">Payroll contract</text>
+        <rect class="d-box" x="20" y="134" width="186" height="62" rx="10"/>
+        <text class="d-t" x="113" y="160" text-anchor="middle">Your own wallet</text>
+        <text class="d-s" x="113" y="179" text-anchor="middle">one-time buys and SIPs</text>
+        <rect class="d-box" x="20" y="236" width="186" height="62" rx="10"/>
+        <text class="d-t" x="113" y="262" text-anchor="middle">A gift box</text>
+        <text class="d-s" x="113" y="281" text-anchor="middle">GiftBox contract</text>
+
+        <rect class="d-box accent" x="292" y="118" width="150" height="94" rx="12"/>
+        <text class="d-t acc" x="367" y="150" text-anchor="middle">Your vault</text>
+        <text class="d-s" x="367" y="170" text-anchor="middle">one per person</text>
+        <text class="d-s" x="367" y="187" text-anchor="middle">only you can move it</text>
+
+        <rect class="d-box" x="470" y="30" width="154" height="62" rx="10"/>
+        <text class="d-t" x="547" y="56" text-anchor="middle">Your wallet</text>
+        <text class="d-s" x="547" y="75" text-anchor="middle">any one you choose</text>
+        <rect class="d-box soft" x="494" y="134" width="130" height="62" rx="10"/>
+        <text class="d-t" x="559" y="160" text-anchor="middle">Morpho market</text>
+        <text class="d-s" x="559" y="179" text-anchor="middle">existing lender</text>
+
+        <path class="d-e" d="M208 50H466" marker-end="url(#ah)"/>
+        <text class="d-l" x="336" y="42" text-anchor="middle">rest of the salary</text>
+        <path class="d-e acc" d="M208 76H250V140H288" marker-end="url(#ah-acc)"/>
+        <text class="d-l acc" x="256" y="100">share buys assets</text>
+        <path class="d-e acc" d="M208 165H288" marker-end="url(#ah-acc)"/>
+        <text class="d-l acc" x="248" y="158" text-anchor="middle">buys</text>
+        <path class="d-e acc" d="M208 267H250V196H288" marker-end="url(#ah-acc)"/>
+        <text class="d-l acc" x="256" y="240">opens into</text>
+        <path class="d-e" d="M444 165H490" marker-end="url(#ah)"/>
+        <text class="d-l" x="467" y="158" text-anchor="middle">lock</text>
+        <path class="d-e" d="M559 132V96" marker-end="url(#ah)"/>
+        <text class="d-l" x="566" y="118">borrow USDG</text>
+      </svg>
+    </div>
+    <figcaption><b>Three ways in, one vault.</b> Your own buys, payday shares and gifts all land in the same personal vault. Borrowing goes out to an existing Morpho market and the loan comes back to your wallet.</figcaption>
+  </figure>
+
+  <h2>What you can do</h2>
+  <div class="cards">
+    <a class="card" href="#invest"><b>Start a SIP</b><span>Buy once or on repeat from your own wallet, with themes to suggest a split.</span></a>
+    <a class="card" href="#markets"><b>Browse every Robinhood token</b><span>All 205 Robinhood stock and ETF tokens, with prices and venues compared.</span></a>
+    <a class="card" href="#vault"><b>Keep it in your vault</b><span>One vault per person, no admin, no pooled money. Idle USDG can earn.</span></a>
+    <a class="card" href="#payday"><b>Invest from payday</b><span>Businesses pay in USDG; team members send a share into assets.</span></a>
+    <a class="card" href="#borrow"><b>Borrow instead of selling</b><span>Lock NVDA, SPY, SPCX, GOOGL or AAPL and borrow USDG on Morpho.</span></a>
+    <a class="card" href="#gamification"><b>Build a streak</b><span>XP, levels and badges for steady habits, read from the chain.</span></a>
+    <a class="card" href="#gifts"><b>Send a gift box</b><span>A box of assets that opens into a friend's vault.</span></a>
+    <a class="card" href="#research"><b>Read the research</b><span>A weekly report with every number sourced.</span></a>
+    <a class="card" href="#chat"><b>Ask the assistant</b><span>Plain questions in, cards you check and sign out.</span></a>
+    <a class="card" href="#agents"><b>Plug in an agent</b><span>Agent API and MCP that return unsigned transactions.</span></a>
+    <a class="card" href="#networks"><b>Robinhood Chain</b><span>The network, its cash token and how development works.</span></a>
+    <a class="card" href="#security"><b>Know the risks</b><span>What is real, who controls the tokens, what can go wrong.</span></a>
+  </div>
+
+  <h2>How to read these docs</h2>
+  <p>Every feature page starts with a short <strong>In plain words</strong> box with no jargon. Then <strong>How it works</strong> goes into detail, often with a flow diagram, and each page ends with <strong>edge cases and limits</strong>. Status labels:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Label</th><th>What it means</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill live">Built</span></td><td>In the app and tested, including on a local copy of Robinhood Chain mainnet. Goes live when the contracts are deployed.</td></tr>
+      <tr><td><span class="pill review">New</span></td><td>Recently added. Details may still change; the linked docs have the current state.</td></tr>
+      <tr><td><span class="pill mock">Off</span></td><td>Built but switched off, usually because a partner is missing on Robinhood Chain or a check is still open.</td></tr>
+      <tr><td><span class="pill plan">Not built</span></td><td>Planned, not available yet.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Status at a glance</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Part</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>SaveEZ contracts on Robinhood Chain mainnet</td><td><span class="pill plan">Not deployed yet</span> the app shows "Launching soon"</td></tr>
+      <tr><td>One-time and recurring buys (SIPs) of 22 Robinhood stock and ETF tokens</td><td><span class="pill live">Built</span> fork-tested with every asset</td></tr>
+      <tr><td>One vault per person, interest on idle USDG (Steakhouse USDG vault)</td><td><span class="pill live">Built</span></td></tr>
+      <tr><td>Markets: all 205 Robinhood tokens, prices and venues compared</td><td><span class="pill review">New</span></td></tr>
+      <tr><td>"Buy at best price" on Markets through an outside router</td><td><span class="pill mock">Off</span> until a small real buy is tested</td></tr>
+      <tr><td>Payroll for businesses and payday shares into assets</td><td><span class="pill live">Built</span></td></tr>
+      <tr><td>Borrowing on Morpho (5 assets), collateral basket, emergency rule</td><td><span class="pill live">Built</span></td></tr>
+      <tr><td>Streaks, XP, levels and badges</td><td><span class="pill review">New</span></td></tr>
+      <tr><td>Gift boxes</td><td><span class="pill live">Built</span></td></tr>
+      <tr><td>Themes and the weekly research report</td><td><span class="pill live">Built</span> beta, free preview</td></tr>
+      <tr><td>Chat assistant with signed action cards</td><td><span class="pill live">Built</span></td></tr>
+      <tr><td>Agent API and MCP endpoint (unsigned transactions only)</td><td><span class="pill review">New</span></td></tr>
+      <tr><td>Private pay with Fairblock</td><td><span class="pill mock">Off</span> no Fairblock contract on Robinhood Chain</td></tr>
+      <tr><td>Selling from the vault, automatic rebalancing</td><td><span class="pill plan">Not built</span> withdraw to your wallet and sell elsewhere</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>What SaveEZ is not</h2>
+  <p>SaveEZ runs no lending pool and no pooled fund. It holds nobody's money: each vault belongs to its owner, and no admin function can move funds out of it. It launches no token. It is not an official Robinhood product. Stock tokens carry no voting rights, and their issuer keeps powers over them (see <a href="#security">Security and risks</a>). <a href="{{APP}}/" rel="noopener" target="_blank">Open the app</a>.</p>
+  <p><strong>Independent project.</strong> SaveEZ is independent and is not affiliated with, endorsed by or sponsored by Robinhood. Robinhood stock tokens are issued by Robinhood; SaveEZ only helps you buy and hold them in your own vault.</p>
+</article>

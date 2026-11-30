@@ -1,0 +1,132 @@
+<article class="page" id="architecture" data-title="Architecture" data-section="For developers" data-keywords="architecture stack nextjs wagmi viem vercel supabase foundry solidity adapters uniswapv3swapadapter priceguard feepush siprouter overview code map repo aggregator agent mcp network robinhood chain jurisdiction geo attestation anvil fork">
+  <p class="crumb">For developers</p>
+  <h1>Architecture</h1>
+  <p class="lead">Solidity contracts on Robinhood Chain (chain id 4663) hold and move all money. A Next.js app reads the chain, asks your wallet to sign, and runs server routes for accounts, best-price quotes, chat, research, the agent API and the trigger bot. Robinhood Chain is the only network; development runs on a local fork of it.</p>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>There are two halves. The blockchain half is a set of small programs (smart contracts) that hold the money and follow fixed rules. The website half shows you what is going on and prepares transactions, but it can never move your money by itself: your wallet has to sign.</p>
+  </div>
+
+  <h2>The pieces and how they talk</h2>
+  <figure class="diagram">
+    <div class="diagram-frame wide">
+      <svg viewBox="0 0 680 440" width="680" role="img" aria-label="Architecture. Your browser runs the Next.js app, which talks to Vercel server routes over HTTPS and asks your wallet extension to sign. The wallet sends transactions to the SaveEZ contracts on Robinhood Chain. Server routes use Supabase with the service role key, the Anthropic API for chat and research models, and public market data sources. The trigger bot runs on a Vercel cron and sends due paydays, recurring buys and gift refunds to the contracts, paying gas only. Contracts reach Morpho, USDG, Uniswap v3 pools and Chainlink feeds through adapters.">
+        <rect class="d-box accent" x="16" y="40" width="180" height="80" rx="10"/>
+        <text class="d-t acc" x="106" y="72" text-anchor="middle">Your browser</text>
+        <text class="d-s" x="106" y="91" text-anchor="middle">Next.js app, wagmi, viem</text>
+        <text class="d-s" x="106" y="107" text-anchor="middle">reads the chain directly</text>
+        <rect class="d-box" x="16" y="170" width="180" height="56" rx="10"/>
+        <text class="d-t" x="106" y="194" text-anchor="middle">Wallet extension</text>
+        <text class="d-s" x="106" y="212" text-anchor="middle">holds your key, signs</text>
+
+        <rect class="d-zone" x="246" y="16" width="238" height="236" rx="12"/>
+        <text class="d-cap" x="262" y="36">Vercel server</text>
+        <rect class="d-box" x="262" y="46" width="206" height="40" rx="8"/>
+        <text class="d-t" x="365" y="63" text-anchor="middle">API routes</text>
+        <text class="d-s" x="365" y="78" text-anchor="middle">sign-in, accounts, people, gifts</text>
+        <rect class="d-box" x="262" y="96" width="206" height="40" rx="8"/>
+        <text class="d-t" x="365" y="113" text-anchor="middle">Chat route</text>
+        <text class="d-s" x="365" y="128" text-anchor="middle">model, intents, no keys</text>
+        <rect class="d-box" x="262" y="146" width="206" height="40" rx="8"/>
+        <text class="d-t" x="365" y="163" text-anchor="middle">Research engine</text>
+        <text class="d-s" x="365" y="178" text-anchor="middle">crons: daily and Monday</text>
+        <rect class="d-box" x="262" y="196" width="206" height="40" rx="8"/>
+        <text class="d-t" x="365" y="213" text-anchor="middle">Trigger bot</text>
+        <text class="d-s" x="365" y="228" text-anchor="middle">cron, weekdays 16:00 UTC</text>
+
+        <rect class="d-box" x="530" y="40" width="134" height="64" rx="10"/>
+        <text class="d-t" x="597" y="66" text-anchor="middle">Supabase</text>
+        <text class="d-s" x="597" y="85" text-anchor="middle">optional database</text>
+        <rect class="d-box" x="530" y="118" width="134" height="56" rx="10"/>
+        <text class="d-t" x="597" y="142" text-anchor="middle">Anthropic API</text>
+        <text class="d-s" x="597" y="160" text-anchor="middle">Claude models</text>
+        <rect class="d-box" x="530" y="188" width="134" height="56" rx="10"/>
+        <text class="d-t" x="597" y="212" text-anchor="middle">Market data</text>
+        <text class="d-s" x="597" y="230" text-anchor="middle">HoodScan, FRED, GDELT</text>
+
+        <rect class="d-zone accent" x="16" y="290" width="648" height="140" rx="12"/>
+        <text class="d-cap" x="32" y="310">Robinhood Chain, chain id 4663 (a local fork for testing)</text>
+        <rect class="d-box good" x="32" y="320" width="200" height="94" rx="10"/>
+        <text class="d-t good" x="132" y="348" text-anchor="middle">SaveEZ contracts</text>
+        <text class="d-s" x="132" y="368" text-anchor="middle">Payroll, SipRouter, GiftBox,</text>
+        <text class="d-s" x="132" y="384" text-anchor="middle">VaultFactory, one vault</text>
+        <text class="d-s" x="132" y="400" text-anchor="middle">per person</text>
+        <rect class="d-box" x="256" y="320" width="150" height="94" rx="10"/>
+        <text class="d-t" x="331" y="352" text-anchor="middle">Adapters</text>
+        <text class="d-s" x="331" y="372" text-anchor="middle">lending, price,</text>
+        <text class="d-s" x="331" y="388" text-anchor="middle">interest, swap</text>
+        <text class="d-s" x="331" y="404" text-anchor="middle">and PriceGuard</text>
+        <rect class="d-box good" x="430" y="320" width="104" height="42" rx="8"/>
+        <text class="d-t good" x="482" y="346" text-anchor="middle">Morpho</text>
+        <rect class="d-box good" x="430" y="372" width="104" height="42" rx="8"/>
+        <text class="d-t good" x="482" y="398" text-anchor="middle">USDG</text>
+        <rect class="d-box" x="550" y="320" width="100" height="94" rx="10"/>
+        <text class="d-t" x="600" y="348" text-anchor="middle">Uniswap v3</text>
+        <text class="d-s" x="600" y="368" text-anchor="middle">pools and</text>
+        <text class="d-s" x="600" y="384" text-anchor="middle">Chainlink</text>
+        <text class="d-s" x="600" y="400" text-anchor="middle">price feeds</text>
+
+        <path class="d-e" d="M106 120V166" marker-end="url(#ah)"/>
+        <text class="d-l" x="112" y="148">asks to sign</text>
+        <path class="d-e acc" d="M106 226V316" marker-end="url(#ah-acc)"/>
+        <text class="d-l acc" x="112" y="272">transactions</text>
+        <path class="d-e" d="M198 66H258" marker-end="url(#ah)"/>
+        <text class="d-l" x="228" y="58" text-anchor="middle">HTTPS</text>
+        <path class="d-e" d="M470 66H526" marker-end="url(#ah)"/>
+        <text class="d-l" x="498" y="58" text-anchor="middle">server</text>
+        <path class="d-e" d="M470 116H500V146H526" marker-end="url(#ah)"/>
+        <path class="d-e" d="M470 166H500V146"/>
+        <path class="d-e" d="M470 172H512V216H526" marker-end="url(#ah)"/>
+        <path class="d-e dash" d="M365 236V270H200V316" marker-end="url(#ah)"/>
+        <text class="d-l" x="282" y="264" text-anchor="middle">runs due items, gas only</text>
+        <path class="d-e" d="M234 367H252" marker-end="url(#ah)"/>
+        <path class="d-e" d="M408 341H426" marker-end="url(#ah)"/>
+        <path class="d-e" d="M408 393H426" marker-end="url(#ah)"/>
+        <path class="d-e" d="M331 414V424H600V418" marker-end="url(#ah)"/>
+      </svg>
+    </div>
+    <figcaption><b>Only the bottom band holds money.</b> The server never has a key that can move user funds. The trigger bot's key only pays gas: it runs due paydays and gift refunds (which anyone may run) and due recurring buys (which SipRouter lets only the person, this keeper or an approved executor run). The browser reads balances straight from the chain. The agent API and best-price quotes also run on the server and, like everything there, only prepare unsigned transactions.</figcaption>
+  </figure>
+
+  <h2>Stack</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Part</th><th>Tools</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>Contracts</td><td>Solidity, OpenZeppelin v5, Foundry</td><td><code>src/</code>, tests in <code>test/</code>, scripts in <code>script/</code></td></tr>
+      <tr><td>Web app</td><td>Next.js, TypeScript, wagmi, viem, Tailwind, hosted on Vercel</td><td><code>web/</code></td></tr>
+      <tr><td>Account database (optional)</td><td>Supabase with row level security, server access only</td><td><code>supabase/schema.sql</code>, <code>web/lib/server/backend.ts</code></td></tr>
+      <tr><td>Chat</td><td>Claude via the Anthropic API, zod schemas</td><td><code>web/app/api/chat</code>, <code>web/lib/chat</code>, <code>web/components/chat</code></td></tr>
+      <tr><td>Research</td><td>Claude via the Anthropic API, public data sources</td><td><code>web/lib/research</code>, <code>web/app/api/research</code></td></tr>
+      <tr><td>Network</td><td>Robinhood Chain only. <code>NEXT_PUBLIC_NETWORK</code> may be <code>robinhood</code> or unset; any other value stops the build. <code>NEXT_PUBLIC_RPC_URL</code> picks the RPC (a loopback URL means a local fork)</td><td><code>web/lib/network.ts</code>, <code>web/next.config.ts</code></td></tr>
+      <tr><td>Best-price markets</td><td>The 205 Robinhood tokens pinned in <code>robinhood-tokens.json</code> (a copy of <code>docs/robinhood-assets.json</code>), Chainlink reference prices, KyberSwap and Velora builds, compare-only quotes, HoodScan market data</td><td><code>web/lib/server/aggregator</code>, the <code>/markets</code> page</td></tr>
+      <tr><td>Agent API and MCP</td><td>HTTP and MCP endpoints that return unsigned transactions</td><td><code>web/app/api/agent</code>, <code>web/app/mcp</code>, <code>web/lib/server/agent</code></td></tr>
+      <tr><td>Streaks, XP, badges</td><td>Pure functions over on-chain state</td><td><code>web/lib/game.ts</code></td></tr>
+      <tr><td>Who may use it</td><td>Country lists and the self-declaration text; the stored declaration; the server-side country check</td><td><code>web/lib/jurisdiction.ts</code>, <code>web/lib/attestation.ts</code>, <code>web/lib/server/geo.ts</code>, <code>/api/geo</code></td></tr>
+      <tr><td>Private pay (switched off)</td><td>Fairblock StableTrust SDK. Fairblock has no contract on Robinhood Chain, so it is off in code</td><td><code>web/lib/confidential.ts</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Design principles</h2>
+  <ul>
+    <li><strong>Adapters everywhere.</strong> Swaps, lending, prices and interest go through adapter interfaces in <code>src/adapters/</code>. <code>UniswapV3SwapAdapter</code> buys each asset from one Uniswap v3 TOKEN/USDG pool, taken from the canonical factory and fixed forever. <code>MorphoLendingAdapter</code>, one per borrowable market. <code>ChainlinkPriceAdapter</code> reads the feeds. <code>ERC4626YieldAdapter</code> puts idle USDG in the Steakhouse USDG vault.</li>
+    <li><strong>PriceGuard</strong> (<code>src/PriceGuard.sol</code>) holds the oldest price allowed per asset (26 hours), refuses a price while the token's <code>oraclePaused()</code> flag is on (failing closed), and computes the on-chain minimum, after the asset's pool fee, for recurring buys, the emergency rule and gift boxes. Its sequencer uptime check is off, because Robinhood Chain has no such feed. <code>src/libraries/FeePush.sol</code> sends fees without ever blocking the user: a failed fee transfer is kept aside for the fee wallet to claim.</li>
+    <li><strong>SipRouter v2.</strong> Each recurring plan has <code>buysLeft</code> (1 to 520) and ends by itself. <code>executePlan</code> may be called only by the user, the keeper address fixed at deployment (unless the user calls <code>setKeeperAllowed(false)</code>) or an executor the user approved with <code>setExecutor</code>. When the keeper calls it, the slippage is capped at the immutable <code>keeperMaxSlippageBps</code> (default 100 bps). A slot more than half an interval late is skipped (<code>planView.due</code>).</li>
+    <li><strong>No lending pool of our own.</strong> Loans come from existing Morpho markets.</li>
+    <li><strong>Ownerless core.</strong> Payroll, SipRouter, GiftBox, VaultFactory, PriceGuard, the vaults and the adapters have no owner. Nothing is stood in for on chain; the stand-in contracts in <code>src/mocks</code> are used only by local unit tests and are never deployed.</li>
+    <li><strong>No chain id in pages.</strong> Chain, explorer (Blockscout), RPC and the cash token (USDG) come from <code>web/lib/network.ts</code>.</li>
+    <li><strong>Agents never hold keys.</strong> Agent endpoints return unsigned transactions only. They never sign and never broadcast.</li>
+    <li><strong>The site works without servers.</strong> With no database or model keys, money features keep working; names, teams, chat and live research switch off or show labelled samples.</li>
+    <li><strong>Simulate before signing.</strong> <code>web/lib/useTx.ts</code> simulates each transaction and adds a 60% gas margin, because Morpho interest accrual makes real gas use higher than estimates.</li>
+    <li><strong>Proven on a fork.</strong> <code>test/fork/</code> runs the deploy logic on a local copy of Robinhood Chain mainnet: it buys all 22 assets through the real pools, runs recurring buys through the keeper (strangers refused), borrows and repays on the five Morpho markets, earns in the Steakhouse vault, and checks every token, pool, feed and market the script uses. <code>DeltaFixesFork</code> checks the keeper slippage cap and the <code>oraclePaused()</code> refusal on real pools and that a look-alike token is refused. An end-to-end run on a fork (real deploy script, an agent-built plan, four keeper buys, the plan ending, a stranger refused, a withdrawal) passed after the second audit round.</li>
+  </ul>
+
+  <h2>Run it locally</h2>
+  <pre><code># in PowerShell, from the project folder (with submodules checked out)
+forge test                      # local contract tests
+cd web
+npm install
+npm run dev                     # http://localhost:3000, reads Robinhood Chain mainnet
+npm test                        # web unit tests (Node 22.18 or later)</code></pre>
+  <p>Fork tests: <code>$env:FOUNDRY_PROFILE="fork"; forge test</code> (Foundry 1.8.4 or later; set <code>ROBINHOOD_RPC_URL</code> to a provider URL for long runs). To click through the app without real money, run <code>anvil --fork-url https://rpc.mainnet.chain.robinhood.com --auto-impersonate</code> and put <code>NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545</code> in <code>web/.env.local</code>. After contract changes: <code>forge build</code>, then <code>python web/scripts/gen-abis.py</code> (it writes <code>web/lib/abis.ts</code> and, once a deployment exists, copies <code>deployments/robinhood.json</code> into the app). <code>npm test</code> runs against <code>web/lib/deployments/robinhood.test.json</code> (placeholder SaveEZ addresses, real token and market addresses), set up by <code>web/lib/test-env.ts</code>. Read <code>web/AGENTS.md</code> before changing Next.js structure: this Next.js version differs from older ones.</p>
+</article>

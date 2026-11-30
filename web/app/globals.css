@@ -1,0 +1,1587 @@
+@import "tailwindcss";
+
+/*
+  SaveEZ design system: "Neon Block".
+
+  Chartreuse fields with black ink, heavy black outlines, hard offset shadows that all fall the same
+  way (down and right), chunky display type. Cobalt blue is the second colour: links and the key
+  figure on light, the whole page on dark ("cobalt night"). Every colour is a semantic token that
+  flips between light and dark, so pages never hard-code a theme.
+
+  How the theme is chosen:
+    1. By default the site follows the operating system (prefers-color-scheme).
+    2. The theme switch sets data-theme="light" or "dark" on <html> to override it.
+
+  Colour roles (use the role, not the hue):
+    canvas        page background
+    surface       cards, table containers
+    popover       tooltips, menus, inputs, the active nav pill
+    sunken        segmented tracks, skeletons, small chips
+    ink / ink-soft / muted   text, strongest to quietest (muted passes AA on canvas and surface)
+    icon-quiet    the (i) glyph and chevrons (3:1, not for text)
+    faint         quiet small text and placeholders (passes AA 4.5:1 on surface, popover, canvas and sunken)
+    cents         the dimmed cents in big money figures (large text only)
+    flame         the hot streak flame tile (same in both themes, black icon on it)
+    line / line-soft  hairlines and row dividers
+    outline       the heavy black edge of cards, buttons and inputs (black in both themes)
+    brand         chartreuse FILL: primary buttons, highlights, the gift box. Text on it is on-brand (black).
+                  Never use brand as a text colour on light surfaces: use brand-ink.
+    brand-ink     accent TEXT and links: cobalt on light, chartreuse on dark
+    cobalt        the second colour as a fill (white or chartreuse text on it passes AA)
+    grow/warn/danger (+ -soft)  status colours. Gains always carry a sign or arrow, never colour alone.
+*/
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --canvas: #f4f6ec;
+  --surface: #ffffff;
+  --popover: #ffffff;
+  --sunken: #e8ecda;
+  --ink: #0b0b0b;
+  --ink-soft: #2b2c27;
+  --muted: #565a4c;
+  --icon-quiet: #7d8170;
+  --faint: #676b5a;
+  --cents: #80846f;
+  --line: rgb(11 11 11 / 0.14);
+  --line-soft: rgb(11 11 11 / 0.08);
+  --line-strong: rgb(11 11 11 / 0.28);
+  --outline: #0b0b0b;
+  --hover: rgb(11 11 11 / 0.045);
+  --press: rgb(11 11 11 / 0.075);
+
+  --brand: #d4ff1f;
+  --brand-strong: #c3f000;
+  --brand-soft: #f1ffc2;
+  --on-brand: #0b0b0b;
+  --brand-ink: #1f3bff;
+  --cobalt: #1f3bff;
+  --cobalt-strong: #1530e0;
+  --on-cobalt: #ffffff;
+  --focus: #1f3bff;
+
+  --grow: #087a32;
+  --grow-soft: #e2f6e8;
+  --warn: #8a4f00;
+  --warn-soft: #fff1d6;
+  --warn-dot: #e09400;
+  --danger: #c81e36;
+  --danger-soft: #fde8eb;
+  --zone-danger: #f6c5cd;
+  --zone-warn: #fbe2b0;
+  --flame: #ff7a1a;
+
+  --split-1: #0b0b0b;
+  --split-2: #1f3bff;
+  --split-3: #9fd600;
+  --split-4: #c9cdb9;
+  --chart-line: #1f3bff;
+  --chart-area: rgb(31 59 255 / 0.09);
+  --chart-grid: rgb(11 11 11 / 0.07);
+
+  --logo-ring: rgb(0 0 0 / 0.1);
+  --logo-mono-bg: #0b0b0b;
+  --logo-mono-fg: #ffffff;
+  --mark-bg: #e8ecda;
+  --mark-fg: #0b0b0b;
+
+  /* Hard offset shadows, one light direction. Pressing a control pushes it into its shadow. */
+  --hard-1: 2px 2px 0 var(--outline);
+  --hard-2: 4px 4px 0 var(--outline);
+  --hard-3: 6px 6px 0 var(--outline);
+  /* Card and pop shadows carry a 1px ring too, so with the 1px border they read as a 2px outline. */
+  --shadow-card: 0 0 0 1px var(--outline), 4px 4px 0 1px var(--outline);
+  --shadow-pill: 0 0 0 1.5px var(--outline), 2.5px 2.5px 0 1.5px var(--outline);
+  --shadow-pop: 0 0 0 1px var(--outline), 5px 5px 0 1px var(--outline);
+  /* Older names, kept so every page keeps compiling. */
+  --shadow-xs: var(--shadow-pill);
+  --shadow-sm: var(--shadow-card);
+  --shadow-md: var(--shadow-pop);
+  --shadow-lg: 0 0 0 1px var(--outline), 7px 7px 0 1px var(--outline);
+  --shadow-brand: var(--hard-2);
+
+  --glass: rgb(244 246 236 / 0.94);
+  color-scheme: light;
+}
+
+/* Dark values ("cobalt night"), written twice: once for "follow the system", once for the override. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #08104a;
+    --surface: #0f1a63;
+    --popover: #16237a;
+    --sunken: #0b145a;
+    --ink: #f5f8ff;
+    --ink-soft: #d3dafb;
+    --muted: #a7b1e6;
+    --icon-quiet: #8c97d4;
+    --faint: #939ed9;
+    --cents: #8f9ad6;
+    --line: rgb(255 255 255 / 0.14);
+    --line-soft: rgb(255 255 255 / 0.08);
+    --line-strong: rgb(255 255 255 / 0.26);
+    --outline: #000000;
+    --hover: rgb(255 255 255 / 0.05);
+    --press: rgb(255 255 255 / 0.09);
+
+    --brand: #d4ff1f;
+    --brand-strong: #e2ff5c;
+    --brand-soft: #24315f;
+    --on-brand: #0b0b0b;
+    --brand-ink: #d4ff1f;
+    --cobalt: #3b56ff;
+    --cobalt-strong: #5068ff;
+    --on-cobalt: #ffffff;
+    --focus: #d4ff1f;
+
+    --grow: #5dff9a;
+    --grow-soft: #0f3a3a;
+    --warn: #ffc24d;
+    --warn-soft: #3a2f22;
+    --warn-dot: #ffc24d;
+    --danger: #ff7a8a;
+    --danger-soft: #3d1a3a;
+    --zone-danger: #5a2240;
+    --zone-warn: #4a3a20;
+
+    --split-1: #d4ff1f;
+    --split-2: #8fa2ff;
+    --split-3: #f5f8ff;
+    --split-4: #2e3b8f;
+    --chart-line: #d4ff1f;
+    --chart-area: rgb(212 255 31 / 0.12);
+    --chart-grid: rgb(255 255 255 / 0.07);
+
+    --logo-ring: rgb(255 255 255 / 0.14);
+    --logo-mono-bg: #d4ff1f;
+    --logo-mono-fg: #0b0b0b;
+    --mark-bg: #1c2a85;
+    --mark-fg: #f5f8ff;
+
+    --glass: rgb(8 16 74 / 0.92);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --canvas: #08104a;
+  --surface: #0f1a63;
+  --popover: #16237a;
+  --sunken: #0b145a;
+  --ink: #f5f8ff;
+  --ink-soft: #d3dafb;
+  --muted: #a7b1e6;
+  --icon-quiet: #8c97d4;
+  --faint: #939ed9;
+  --cents: #8f9ad6;
+  --line: rgb(255 255 255 / 0.14);
+  --line-soft: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.26);
+  --outline: #000000;
+  --hover: rgb(255 255 255 / 0.05);
+  --press: rgb(255 255 255 / 0.09);
+
+  --brand: #d4ff1f;
+  --brand-strong: #e2ff5c;
+  --brand-soft: #24315f;
+  --on-brand: #0b0b0b;
+  --brand-ink: #d4ff1f;
+  --cobalt: #3b56ff;
+  --cobalt-strong: #5068ff;
+  --on-cobalt: #ffffff;
+  --focus: #d4ff1f;
+
+  --grow: #5dff9a;
+  --grow-soft: #0f3a3a;
+  --warn: #ffc24d;
+  --warn-soft: #3a2f22;
+  --warn-dot: #ffc24d;
+  --danger: #ff7a8a;
+  --danger-soft: #3d1a3a;
+  --zone-danger: #5a2240;
+  --zone-warn: #4a3a20;
+
+  --split-1: #d4ff1f;
+  --split-2: #8fa2ff;
+  --split-3: #f5f8ff;
+  --split-4: #2e3b8f;
+  --chart-line: #d4ff1f;
+  --chart-area: rgb(212 255 31 / 0.12);
+  --chart-grid: rgb(255 255 255 / 0.07);
+
+  --logo-ring: rgb(255 255 255 / 0.14);
+  --logo-mono-bg: #d4ff1f;
+  --logo-mono-fg: #0b0b0b;
+  --mark-bg: #1c2a85;
+  --mark-fg: #f5f8ff;
+
+  --glass: rgb(8 16 74 / 0.92);
+  color-scheme: dark;
+}
+@theme inline {
+  /* Type. Display: Dela Gothic One (chunky block letters, titles and hero figures). UI: Public Sans.
+     Data: Geist Mono (addresses only). */
+  --font-sans: var(--font-public), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-display: var(--font-dela), var(--font-public), ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-popover: var(--popover);
+  --color-sunken: var(--sunken);
+  --color-icon-quiet: var(--icon-quiet);
+  --color-faint: var(--faint);
+  --color-cents: var(--cents);
+  --color-line-soft: var(--line-soft);
+  --color-hover: var(--hover);
+  --color-press: var(--press);
+  --color-focus: var(--focus);
+  --color-warn-dot: var(--warn-dot);
+  --color-zone-danger: var(--zone-danger);
+  --color-zone-warn: var(--zone-warn);
+  --color-flame: var(--flame);
+  --color-split-1: var(--split-1);
+  --color-split-2: var(--split-2);
+  --color-split-3: var(--split-3);
+  --color-split-4: var(--split-4);
+  --color-mark: var(--mark-bg);
+  --color-mark-fg: var(--mark-fg);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-cobalt: var(--cobalt);
+  --color-cobalt-strong: var(--cobalt-strong);
+  --color-on-cobalt: var(--on-cobalt);
+  --color-outline: var(--outline);
+  --color-chart-line: var(--chart-line);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-ink: var(--brand-ink);
+  /* Older name, kept so existing pages keep compiling. Means accent text. */
+  --color-brand-dark: var(--brand-ink);
+
+  --color-grow: var(--grow);
+  --color-grow-soft: var(--grow-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-pill: var(--shadow-pill);
+  --shadow-pop: var(--shadow-pop);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-brand: var(--shadow-brand);
+  --shadow-hard-1: var(--hard-1);
+  --shadow-hard-2: var(--hard-2);
+  --shadow-hard-3: var(--hard-3);
+
+  /* Motion. Enter/exit: ease-out. Moving on screen: ease-in-out. UI stays under 300ms.
+     ease-back overshoots a little: only for rare celebratory pops (badges, streak flame). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Older names, kept for existing pages. */
+  --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --animate-rise: rise 0.42s var(--ease-out) both;
+  --animate-fade: fade 0.3s ease-out both;
+  --animate-pop: pop 0.22s var(--ease-out) both;
+  --animate-shimmer: shimmer 1.4s linear infinite;
+  --animate-spin-slow: spin 0.7s linear infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.97) translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+}
+
+/*
+  Spacing: Tailwind's 4px grid. Page gutters 16px (phone) / 28px (desktop), content 1120px wide.
+  Radius: 9 to 10px for buttons and nav pills, 12px for inputs and notices, 16px for panels inside
+  a card, 18px for cards. Circles only for asset logos and avatars.
+*/
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  background: var(--canvas);
+  /* Keep room for the scrollbar from the first paint, so a page that grows past one screen after
+     loading does not shift every element sideways (Windows and Linux desktops). */
+  scrollbar-gutter: stable;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 450;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+::selection {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+/* Controls respond on press and never get their label selected on long-press. */
+button,
+a,
+[role="button"],
+summary {
+  touch-action: manipulation;
+}
+button,
+[role="button"],
+[role="tab"],
+[role="radio"],
+summary {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Base element rules sit in the base layer, so a utility class on an element always wins. */
+@layer base {
+  /* iOS zooms the page into inputs under 16px. */
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+
+  select {
+    background-color: var(--popover);
+    color: var(--ink);
+  }
+
+  input[type="range"] {
+    accent-color: var(--brand);
+  }
+
+  /* Keyboard focus is always visible: a crisp blue ring with a gap, in both themes. The outline
+     follows the element's own corner radius, so focus never changes a control's shape. */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Coloured bands: the default ring (cobalt on light, chartreuse on dark) disappears on a chartreuse
+   or cobalt field, so controls inside one get a ring that stands out from the band in both themes.
+   Black on chartreuse (17:1); white on cobalt (6.7:1 light, 5.3:1 dark; black would be 2.9:1). */
+.focus-on-brand {
+  --focus: var(--outline);
+}
+.focus-on-cobalt {
+  --focus: var(--on-cobalt);
+}
+
+/* Skip link: hidden until focused by keyboard. */
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 0.75rem;
+  z-index: 100;
+  transform: translateY(-200%);
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--canvas);
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 550;
+  transition: transform 160ms var(--ease-out);
+}
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+/* Figures: tabular digits everywhere a number lines up. */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+  "Feature" used to be a deep blue hero panel. Precision has no hero panels: it is a plain card now,
+  so older markup that still asks for it stays calm.
+*/
+.feature {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+  color: var(--ink);
+}
+
+/* Glass bars (sticky top bar, the phone action bar). */
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: saturate(160%) blur(12px);
+  backdrop-filter: saturate(160%) blur(12px);
+}
+
+/* Sections on an app page fade in once, quickly, when the page opens. */
+.stagger > * {
+  animation: var(--animate-fade);
+}
+
+/* Loading placeholder: a calm opacity pulse (composite-only), still under reduced motion. Screen
+   readers get the loading message from a label next to it (Skeleton's `label`), not from the block. */
+.skeleton {
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--sunken) 88%, var(--ink));
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  color: transparent;
+}
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* Data tables: hairline rows, opaque header, quiet hover. */
+.dtable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.dtable th {
+  height: 36px;
+  padding: 0 20px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--muted);
+  white-space: nowrap;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-soft);
+}
+.dtable td {
+  height: 56px;
+  padding: 0 20px;
+  font-size: 13px;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--line-soft);
+}
+.dtable tr:last-child td {
+  border-bottom: 0;
+}
+.dtable tbody tr {
+  transition: background-color 120ms ease;
+}
+.dtable tbody tr:hover {
+  background: var(--hover);
+}
+.dtable .r {
+  text-align: right;
+}
+
+/* Info tips: a small (i) after a label. */
+.infotip-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -5px -5px -5px -1px;
+  vertical-align: middle;
+  border-radius: 9999px;
+  color: var(--icon-quiet);
+  background: transparent;
+  cursor: help;
+  transition: color 120ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.infotip-btn:hover {
+  color: var(--ink-soft);
+}
+.infotip-btn[data-open] {
+  color: var(--ink);
+}
+.infotip-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-radius: 9999px;
+}
+@media (pointer: coarse) {
+  .infotip-btn::before {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+}
+.infotip {
+  position: fixed;
+  z-index: 60;
+  max-width: min(264px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--popover);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 450;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .infotip {
+    animation: infotip-in 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .infotip[data-side="bottom"] {
+    animation-name: infotip-in-down;
+  }
+}
+@keyframes infotip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@keyframes infotip-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+@media (forced-colors: active) {
+  .infotip {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .infotip-btn {
+    color: ButtonText;
+  }
+}
+
+/* Native <dialog> used as a bottom sheet on phones. */
+dialog.sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 32rem;
+  max-height: 88dvh;
+  border: 0;
+  padding: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  overscroll-behavior: contain;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    transform 320ms var(--ease-drawer),
+    opacity 200ms ease-out,
+    overlay 320ms allow-discrete,
+    display 320ms allow-discrete;
+}
+dialog.sheet:not([open]) {
+  opacity: 0;
+  transform: translateY(100%);
+}
+@starting-style {
+  dialog.sheet[open] {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+dialog.sheet::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+/* Small controls get a 44px touch area on touch screens without changing their look. */
+@media (pointer: coarse) {
+  .hit {
+    position: relative;
+  }
+  .hit::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* Phone pages with a sticky action bar keep the footer notices above it. */
+@media (max-width: 1023px) {
+  body:has([data-action-bar]) .site-footer {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Landing: a faint grid behind the hero. */
+.hero-grid {
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(var(--line-soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary {
+  /* Matches the 16px card (2px border inside), so its focus ring follows the card. */
+  border-radius: 14px;
+}
+
+/* Reduced motion: keep fades that explain change, drop movement. Each effect below sets its own
+   gentle fallback; this only stops smooth scrolling and long decorative loops. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  .fx-loop {
+    animation: none !important;
+  }
+}
+
+/* TradingView price charts now render inside a sandboxed iframe (components/tradingview.tsx, audit W-06);
+   their light or dark theme is passed in the frame address, not through CSS tokens. */
+
+/* ------------------------------------------------------------------------------------------------
+   Gift box (Gifts page, docs/features/CHAT-AND-GIFTS.md 2.6). Pure CSS, only transform and opacity
+   move. The page sets data-phase on .gift-stage: idle (soft bob), pending (a calm wiggle every
+   1.8s while the wallet and the transaction run), opened (only after the transaction is confirmed:
+   the box squashes, the lid pops off, light and confetti come out, the real cards rise one by one),
+   failed (the box and lid settle back). Small boxes in lists use "still" and get none of this.
+
+   Opened timeline: box squash 0 to 560ms, lid pop 110 to 730ms, burst from 170ms (each piece 760
+   to 900ms), cards from 700ms (550ms each, 110ms apart shrinking to 70ms, set inline as
+   --gift-delay), then the transaction link settles as the last card lands. About 1.6s for one
+   card, 2.0s for five.
+------------------------------------------------------------------------------------------------ */
+.gift-box {
+  position: relative;
+  width: 132px;
+  height: 120px;
+  transform-origin: 50% 100%;
+}
+/* Neon Block box: chartreuse body and lid, a 3px black edge (1.5px on the half-size list box),
+   hard offset shadows down and right, a cobalt ribbon and bow. */
+.gift-body {
+  position: absolute;
+  inset: 34px 8px 0;
+  border: 3px solid var(--outline);
+  border-radius: 14px;
+  background: var(--brand);
+  box-shadow: 5px 5px 0 var(--outline);
+}
+.gift-lid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 18px;
+  height: 26px;
+  border: 3px solid var(--outline);
+  border-radius: 10px;
+  background: var(--brand);
+  box-shadow: 4px 4px 0 var(--outline);
+  transform-origin: 50% 100%;
+}
+.gift-ribbon-v {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 20px;
+  transform: translateX(-50%);
+  background: var(--cobalt);
+  border-left: 3px solid var(--outline);
+  border-right: 3px solid var(--outline);
+}
+.gift-bow {
+  position: absolute;
+  left: 50%;
+  top: -18px;
+  width: 44px;
+  height: 22px;
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+}
+.gift-bow::before,
+.gift-bow::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  width: 20px;
+  height: 18px;
+  border: 5px solid var(--cobalt);
+  border-radius: 50% 50% 0 50%;
+  /* Black edge on both sides of the loop. */
+  box-shadow:
+    0 0 0 2.5px var(--outline),
+    inset 0 0 0 2.5px var(--outline);
+}
+.gift-bow::before {
+  left: 0;
+  transform: rotate(-20deg);
+}
+.gift-bow::after {
+  right: 0;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(20deg);
+}
+/* The open top of the box, seen once the lid is off: a flat cobalt slot with a black edge. It
+   stays as the "opened" cue. No glow: the design system uses hard edges only. */
+.gift-light {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: 30px;
+  height: 14px;
+  border: 3px solid var(--outline);
+  border-radius: 7px;
+  background: var(--cobalt);
+  opacity: 0;
+  pointer-events: none;
+}
+/* Confetti: a zero-size anchor at the box opening, each piece offset by its own --dx, --dy, --fy. */
+.gift-burst {
+  position: absolute;
+  left: 50%;
+  top: 66px;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.gift-particle {
+  --bit: var(--brand);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 4px;
+  margin: -2px -4px;
+  border-radius: 1px;
+  background: var(--bit);
+  box-shadow: 0 0 0 1px var(--outline);
+  opacity: 0;
+}
+.gift-particle[data-shape="chip"] {
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 1.5px;
+}
+.gift-particle[data-shape="dot"] {
+  width: 5px;
+  height: 5px;
+  margin: -2.5px;
+  border-radius: 50%;
+}
+.gift-particle[data-shape="spark"] {
+  width: 10px;
+  height: 10px;
+  margin: -5px;
+  background: none;
+  box-shadow: none;
+}
+.gift-particle[data-shape="spark"]::before,
+.gift-particle[data-shape="spark"]::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--bit);
+}
+.gift-particle[data-shape="spark"]::after {
+  transform: rotate(90deg);
+}
+.gift-particle[data-tone="soft"] {
+  --bit: var(--cobalt);
+}
+.gift-particle[data-tone="warn"] {
+  --bit: var(--ink);
+}
+.gift-particle[data-tone="grow"] {
+  --bit: var(--grow);
+}
+.gift-particle[data-tone="ink"] {
+  --bit: color-mix(in srgb, var(--ink-soft) 70%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gift-stage[data-phase="idle"] .gift-box {
+    animation: gift-bob 2.6s ease-in-out infinite;
+  }
+  /* Anticipation: squash, a small rock, the lid peeks and the bow pulls tight, then a rest. */
+  .gift-stage[data-phase="pending"] .gift-box {
+    animation: gift-wiggle 1.8s ease-in-out infinite;
+  }
+  .gift-stage[data-phase="pending"] .gift-lid {
+    animation: gift-lid-peek 1.8s ease-in-out infinite;
+  }
+  .gift-stage[data-phase="pending"] .gift-bow {
+    animation: gift-bow-tighten 1.8s ease-in-out infinite;
+  }
+  .gift-stage[data-phase="opened"] .gift-box {
+    animation: gift-box-pop 560ms var(--ease-out) both;
+  }
+  .gift-stage[data-phase="opened"] .gift-lid {
+    animation: gift-lid-pop 620ms var(--ease-out) 110ms both;
+  }
+  .gift-stage[data-phase="opened"] .gift-bow {
+    animation: gift-bow-follow 520ms var(--ease-out) 150ms both;
+  }
+  .gift-stage[data-phase="opened"] .gift-light {
+    animation: gift-light 900ms var(--ease-out) 150ms both;
+  }
+  .gift-stage[data-phase="opened"] .gift-particle {
+    animation: gift-burst var(--dur, 820ms) linear both;
+    animation-delay: calc(170ms + var(--delay, 0ms));
+  }
+  .gift-stage[data-phase="opened"] .gift-particle[data-shape="spark"] {
+    animation-name: gift-twinkle;
+    animation-delay: calc(220ms + var(--delay, 0ms));
+  }
+  .gift-stage[data-phase="opened"] .gift-card {
+    animation: gift-card-rise 550ms var(--ease-out) both;
+    animation-delay: var(--gift-delay, 0ms);
+  }
+  .gift-stage[data-phase="opened"] .gift-summary {
+    animation: gift-summary 450ms var(--ease-out) both;
+    animation-delay: var(--gift-delay, 0ms);
+  }
+  .gift-stage[data-phase="failed"] .gift-box {
+    animation: gift-settle 450ms var(--ease-out) both;
+  }
+  .gift-stage[data-phase="failed"] .gift-lid {
+    animation: gift-lid-settle 450ms var(--ease-out) both;
+  }
+}
+/* Reduced motion: no bob, wiggle, travel or confetti. The box breathes while pending, the lid fades,
+   the inside light comes on and the cards fade in together. */
+@media (prefers-reduced-motion: reduce) {
+  .gift-burst {
+    display: none;
+  }
+  .gift-stage[data-phase="pending"] .gift-box {
+    animation: gift-breathe 2.4s ease-in-out infinite;
+  }
+  .gift-stage[data-phase="opened"] .gift-lid {
+    animation: gift-fade-out 250ms ease-out both;
+  }
+  .gift-stage[data-phase="opened"] .gift-light {
+    animation: gift-light-soft 400ms ease-out both;
+  }
+  .gift-stage[data-phase="opened"] .gift-card,
+  .gift-stage[data-phase="opened"] .gift-summary {
+    animation: gift-fade 300ms ease-out 150ms both;
+  }
+}
+@keyframes gift-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes gift-wiggle {
+  0%,
+  44%,
+  100% {
+    transform: rotate(0deg) scale(1, 1);
+  }
+  8% {
+    transform: rotate(0deg) scale(1.03, 0.97);
+  }
+  17% {
+    transform: rotate(-2.5deg) scale(0.99, 1.02);
+  }
+  26% {
+    transform: rotate(2deg) scale(1, 1);
+  }
+  35% {
+    transform: rotate(-1deg) scale(1, 1);
+  }
+}
+@keyframes gift-lid-peek {
+  0%,
+  12%,
+  44%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  20% {
+    transform: translateY(-3px) rotate(-1.5deg);
+  }
+  30% {
+    transform: translateY(-1px) rotate(1deg);
+  }
+}
+@keyframes gift-bow-tighten {
+  0%,
+  32%,
+  100% {
+    transform: translateX(-50%) scale(1, 1);
+  }
+  8% {
+    transform: translateX(-50%) scale(0.9, 0.92);
+  }
+  20% {
+    transform: translateX(-50%) scale(1.05, 1.03);
+  }
+}
+@keyframes gift-box-pop {
+  0% {
+    transform: scale(1, 1);
+  }
+  18% {
+    transform: scale(1.05, 0.93);
+  }
+  42% {
+    transform: scale(0.98, 1.03);
+  }
+  70% {
+    transform: scale(1.01, 0.995);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+/* Pop up on a mild spring, then tilt off to the side and fade. */
+@keyframes gift-lid-pop {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.34, 1.36, 0.64, 1);
+  }
+  45% {
+    transform: translate(-4px, -36px) rotate(-8deg);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  62% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-48px, -50px) rotate(-26deg);
+    opacity: 0;
+  }
+}
+/* The bow lags the lid: squashed by the jump, then a small stretch. */
+@keyframes gift-bow-follow {
+  0% {
+    transform: translateX(-50%) scale(1, 1);
+  }
+  25% {
+    transform: translateX(-50%) scale(1.08, 0.86);
+  }
+  55% {
+    transform: translateX(-50%) scale(0.96, 1.06);
+  }
+  100% {
+    transform: translateX(-50%) scale(1, 1);
+  }
+}
+@keyframes gift-light {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+/* Two phases in one keyframe: up and out decelerating (ease-out), then falling under gravity
+   (ease-in quad on that segment only) while it fades. */
+@keyframes gift-burst {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.9);
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  12% {
+    opacity: 1;
+  }
+  45% {
+    transform: translate(calc(var(--dx, 0px) * 0.8), var(--dy, -60px)) rotate(calc(var(--rot, 0deg) * 0.55)) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx, 0px), var(--fy, 0px)) rotate(var(--rot, 0deg)) scale(0.94);
+  }
+}
+/* Sparks travel less and mostly twinkle out. */
+@keyframes gift-twinkle {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.9);
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  40% {
+    opacity: 1;
+    transform: translate(var(--dx, 0px), var(--dy, -40px)) rotate(45deg) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx, 0px), calc(var(--dy, -40px) - 6px)) rotate(90deg) scale(0.9);
+  }
+}
+@keyframes gift-card-rise {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes gift-summary {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes gift-settle {
+  0% {
+    transform: rotate(-1deg) scale(1.02, 0.98);
+  }
+  100% {
+    transform: rotate(0deg) scale(1, 1);
+  }
+}
+@keyframes gift-lid-settle {
+  0% {
+    transform: translateY(-3px);
+  }
+  60% {
+    transform: translateY(0.5px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes gift-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+@keyframes gift-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes gift-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes gift-light-soft {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The opening sheet: full height on phones (button in thumb reach), a centred panel from sm up. */
+dialog.gift-sheet {
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+dialog.gift-sheet::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+@media (min-width: 640px) {
+  dialog.gift-sheet {
+    margin: auto;
+    width: 28rem;
+    /* fit-content, not auto: a modal dialog is fixed with both insets set, so auto would stretch it. */
+    height: fit-content;
+    max-height: 90dvh;
+    border-radius: 20px;
+    box-shadow: var(--shadow-lg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.gift-sheet[open] {
+    animation: gift-sheet-in 280ms var(--ease-drawer) both;
+  }
+}
+@keyframes gift-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Chat assistant dock (components/chat). Placeholders in the dock use --muted (AA on popover in
+   both themes); --faint stays decorative only.
+------------------------------------------------------------------------------------------------ */
+
+/* Phones: the page behind the sheet is dimmed, more in dark mode so the sheet stands out. */
+.chat-backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+/* The sheet is a Neon Block panel: black edge all round (the top edge on phones). */
+.chat-sheet {
+  border-color: var(--outline);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chat-backdrop {
+    background: rgb(0 0 0 / 0.6);
+  }
+}
+:root[data-theme="dark"] .chat-backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+/* Phones: room under the page for the Ask pill, so it never covers the last lines or the footer. A
+   page with its own bottom action bar (data-action-bar) lifts the pill above that bar instead. */
+@media (max-width: 1023px) {
+  body:has(.chat-launcher) .site-footer {
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+  }
+  body:has([data-action-bar]:not([hidden])) .chat-launcher {
+    bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* The Details disclosure on a card: no default marker. */
+.chat-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* "The assistant is writing": three dots that rise in turn. Still dots when motion is reduced. */
+.typing-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--ink);
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .typing-dot {
+    animation: typing-dot 1.1s ease-in-out infinite;
+  }
+  .typing-dot:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .typing-dot:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+
+/* ------------------------------------------------------------------------------------------------
+   Neon Block layer.
+
+   Anything with a hard shadow gets a black edge, whatever border colour its classes ask for, so
+   older markup ("border border-line shadow-card") turns into the outlined block look by itself.
+------------------------------------------------------------------------------------------------ */
+.shadow-card,
+.shadow-pop,
+.shadow-lg,
+.shadow-brand {
+  border-color: var(--outline) !important;
+}
+
+/* Big money figures keep tabular digits (the display face has none), in a heavy sans. */
+.font-display.tabular-nums,
+.font-display .tabular-nums {
+  font-family: var(--font-sans);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+/* Headings in the display face: never light, tight leading, slightly tight tracking. */
+h1.font-display,
+h2.font-display,
+h3.font-display {
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 0.95;
+}
+
+/* Poster lettering: chartreuse block letters with a heavy black edge and a hard drop. */
+.block-type {
+  font-family: var(--font-display);
+  color: var(--brand);
+  -webkit-text-stroke: 0.06em var(--outline);
+  paint-order: stroke fill;
+  text-shadow: 0.06em 0.07em 0 var(--outline);
+  letter-spacing: 0.01em;
+  line-height: 0.9;
+}
+.block-type-ink {
+  font-family: var(--font-display);
+  color: var(--ink);
+  letter-spacing: 0;
+  line-height: 0.92;
+}
+.highlight {
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: 0 0 0 0.08em var(--brand);
+  border-radius: 0.12em;
+}
+
+/* Press: the control sinks into its own shadow. Hover changes colour only, never lifts. */
+.press {
+  transition-property: transform, box-shadow, background-color, color, border-color;
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-out);
+}
+.press:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 0 var(--outline);
+}
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Dotted halftone field used behind hero art and empty states. */
+.dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 16%, transparent) 1.2px, transparent 1.3px);
+  background-size: 14px 14px;
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Motion (fx). Only transform and opacity move. Durations: press 140ms, UI 200ms, enter 420ms,
+   celebration 600 to 900ms. Every effect has a reduced-motion fallback that keeps the fade.
+------------------------------------------------------------------------------------------------ */
+
+/* Entrance, staggered by --i on each child (0, 1, 2 ...); items after the fifth share its delay. */
+.fx-enter {
+  animation: fx-rise 0.46s var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 5) * 60ms);
+}
+@keyframes fx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Scroll reveal: driven by the scroll position where the browser supports it, else a plain entrance. */
+@supports (animation-timeline: view()) {
+  .fx-reveal {
+    animation: fx-rise linear both;
+    animation-timeline: view();
+    animation-range: entry 5% cover 28%;
+  }
+}
+
+/* Badge / achievement pop with a small overshoot. */
+.fx-pop {
+  animation: fx-pop 0.5s var(--ease-back) both;
+  animation-delay: calc(min(var(--i, 0), 5) * 70ms);
+}
+@keyframes fx-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.86) rotate(-4deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Gentle idle float for decorative hero pieces (never on data). */
+.fx-float {
+  animation: fx-float 5.5s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -1.3s);
+}
+@keyframes fx-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--r, 0deg));
+  }
+  50% {
+    transform: translateY(-10px) rotate(calc(var(--r, 0deg) + 2deg));
+  }
+}
+
+/* Endless ticker strip. The track holds the list twice. It stops while the pointer is over it, while
+   anything inside has focus, and for good once the pause button is pressed (data-paused on an
+   ancestor, WCAG 2.2.2). Reduced motion removes the movement altogether (see the end of the file). */
+.fx-marquee {
+  display: flex;
+  width: max-content;
+  animation: fx-marquee 38s linear infinite;
+}
+.fx-marquee-wrap:hover .fx-marquee,
+.fx-marquee-wrap:focus-within .fx-marquee,
+[data-paused] .fx-marquee {
+  animation-play-state: paused;
+}
+@keyframes fx-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Wobble for a rejected input or not-enough-balance. */
+.fx-shake {
+  animation: fx-shake 0.32s var(--ease-out);
+}
+@keyframes fx-shake {
+  20%,
+  60% {
+    transform: translateX(-4px);
+  }
+  40%,
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+/* XP / goal bars fill with scaleX, never width. */
+.fx-fill {
+  transform-origin: 0 50%;
+  transition: transform 0.6s var(--ease-out);
+}
+
+/* Floating "+25 XP". */
+.fx-float-up {
+  animation: fx-float-up 0.9s var(--ease-out) both;
+}
+@keyframes fx-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px);
+  }
+}
+
+/* Streak flame breathing. */
+.fx-flame {
+  transform-origin: 50% 90%;
+  animation: fx-flame 1.6s ease-in-out infinite;
+}
+@keyframes fx-flame {
+  0%,
+  100% {
+    transform: scale(1) rotate(-2deg);
+  }
+  50% {
+    transform: scale(1.08) rotate(2deg);
+  }
+}
+
+/* Check mark that draws itself (confirmed transaction only). */
+.fx-check-ring {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: fx-draw 0.6s var(--ease-out) forwards;
+}
+.fx-check-tick {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: fx-draw 0.4s var(--ease-out) 0.45s forwards;
+}
+@keyframes fx-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Confetti burst (components/fx/confetti.tsx). Each piece gets --x, --y, --r, --d inline. */
+.fx-confetti {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 80;
+  overflow: hidden;
+}
+.fx-confetti i {
+  position: absolute;
+  left: var(--ox, 50%);
+  top: var(--oy, 40%);
+  width: 10px;
+  height: 14px;
+  border: 1.5px solid var(--outline);
+  border-radius: 2px;
+  opacity: 0;
+  animation: fx-confetti 0.95s var(--ease-out) var(--d, 0ms) forwards;
+}
+@keyframes fx-confetti {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(0deg) scale(0.6);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--r)) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-enter,
+  .fx-reveal,
+  .fx-pop,
+  .animate-rise,
+  .animate-pop,
+  [class*="animate-[var(--animate-pop)]"],
+  [class*="animate-[var(--animate-rise)]"] {
+    animation-name: fade !important;
+    animation-timeline: auto !important;
+    animation-duration: 0.2s !important;
+  }
+  .fx-float,
+  .fx-marquee,
+  .fx-flame,
+  .fx-shake {
+    animation: none !important;
+  }
+  .fx-fill {
+    transition-duration: 0s;
+  }
+  .fx-confetti {
+    display: none;
+  }
+  .fx-check-ring,
+  .fx-check-tick {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

@@ -1,0 +1,91 @@
+<article class="page" id="contracts" data-title="Contracts and addresses" data-section="For developers" data-keywords="contracts addresses deployment robinhood chain 4663 deployrobinhood payroll siprouter giftbox vaultfactory employeevault priceguard uniswapv3swapadapter morpho market id lltv oracle usdg blockscout provenance functions keeper executor">
+  <p class="crumb">For developers</p>
+  <h1>Contracts and addresses</h1>
+  <p class="lead">The SaveEZ contracts and the Robinhood Chain contracts they use. Every address below is generated from the Robinhood Chain deployment record (<code>web/lib/deployments/robinhood.json</code>, or <code>deployments/robinhood.json</code> when present) when this site is built. The SaveEZ contracts are not deployed yet, so their rows say "Not deployed yet". The token, feed, pool and market addresses are real and were read on chain.</p>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>These are the programs SaveEZ will run on Robinhood Chain, and the existing programs it relies on: the USDG digital dollar, the Morpho lending markets, the Uniswap pools and the Chainlink price feeds. Click an address to see it on Blockscout, Robinhood Chain's official block explorer.</p>
+    <p>SaveEZ's own contracts get their addresses when the project owner deploys them. After that, their source code is meant to be verified on Blockscout, so anyone can check that what runs is what is published.</p>
+  </div>
+
+  <h2>SaveEZ contracts (no owner)</h2>
+  <!--@core-->
+  <p>Deployed by <code>script/DeployRobinhood.s.sol</code>, run by the project owner only, following <code>docs/MAINNET.md</code>. Source verification on Blockscout is planned straight after the deployment (the exact commands are in <code>docs/MAINNET.md</code> and have not been tried against this explorer yet).</p>
+
+  <h2>Existing contracts used as they are</h2>
+  <!--@external-->
+
+  <h2>Morpho markets</h2>
+  <p>SaveEZ creates no market. It uses five existing Morpho Blue markets that each lend USDG against one stock or ETF token and had at least 10,000 USDG supplied when they were checked. NVDA and SPY use oracles made by Morpho's oracle factory. SPCX, GOOGL and AAPL use a small custom oracle with no owner; the deploy script pins its exact code and checks that it reads the same Chainlink feed SaveEZ shows. The other 17 assets have only dust markets, so they are invest only.</p>
+  <!--@markets-->
+
+  <h2>What the deploy script checks first</h2>
+  <p>Before it deploys anything, <code>DeployRobinhood.s.sol</code> reads the live chain and stops with a plain error if a check fails:</p>
+  <ul>
+    <li>the chain is 4663, USDG has 6 decimals, and Morpho has the interest rate model enabled;</li>
+    <li>every token is a genuine Robinhood stock token: Robinhood's exact proxy code, Robinhood's registry in its beacon slot, and tokens in circulation (a look-alike, or a copy of the proxy, fails); every token answers <code>oraclePaused()</code>;</li>
+    <li>every pool is the Uniswap v3 factory's own <code>getPool(token, USDG, fee)</code> pool, is that pair at that fee, holds at least 10,000 USDG and has enough liquidity in range that 1,000 USDG moves its price by at most about 2%; the swap adapter derives the same pool itself, so no other pool can ever be used, and PriceGuard allows for exactly that pool's fee;</li>
+    <li>every feed is a Chainlink proxy run by Chainlink (exact proxy code, Chainlink's owner), has the exact expected description (for example <code>Robinhood AAPL / USD</code>), 8 decimals, a price and an update within the last 4 days; every token has the expected symbol and 18 decimals; no token or feed is listed twice;</li>
+    <li>every borrowable market lends USDG against that token at the expected liquidation limit and interest rate model, has at least 10,000 USDG supplied, and its oracle agrees with SaveEZ's feed within 0.5%;</li>
+    <li>the Steakhouse vault is an ERC-4626 vault whose asset is USDG.</li>
+  </ul>
+  <p>It also refuses a missing confirmation, a missing fee wallet or keeper address, a keeper that is the deployer or the fee wallet, a price age outside 10 minutes to 26 hours, a keeper slippage cap outside 25 to 300 bps (<code>KEEPER_MAX_SLIPPAGE_BPS</code>, default 100) and any fee above 20 bps. The Morpho market that takes CRWV as collateral but prices it with the CRCL feed is never used.</p>
+
+  <h2>Main functions</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Contract</th><th>Function</th><th>Who may call</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="7">Payroll</td><td><code>deposit</code>, <code>withdrawUnallocated</code>, <code>createRun</code>, <code>depositAndCreateRun</code></td><td>Employer (own treasury)</td></tr>
+      <tr><td><code>createSchedule</code>, <code>setScheduleActive</code></td><td>Employer</td></tr>
+      <tr><td><code>runSchedule</code></td><td>Anyone, once a payday is due. Pays one payday; missed past paydays are skipped, not piled up</td></tr>
+      <tr><td><code>setSipPlan</code>, <code>setSipPlanMany</code>, <code>setEmergencyRule</code></td><td>Employee</td></tr>
+      <tr><td><code>claim</code>, <code>claimMany</code> (standing plan), <code>claimWithSip</code>, <code>claimWithSipMany</code> (one time, free)</td><td>Employee, to any recipient</td></tr>
+      <tr><td><code>reclaim</code></td><td>Employer, 180 days after the run</td></tr>
+      <tr><td><code>claimFees</code></td><td>Sends fees kept aside after a failed fee transfer to the fixed fee wallet only</td></tr>
+      <tr><td rowspan="3">EmployeeVault</td><td><code>depositStock</code>, <code>depositStockAsCollateral</code>, <code>repay</code></td><td>Anyone (adds value)</td></tr>
+      <tr><td><code>addCollateral</code>, <code>removeCollateral</code>, <code>borrow</code>, <code>withdraw</code>, <code>earn</code>, <code>stopEarning</code>, <code>setBorrowCapBps</code></td><td>Vault owner only</td></tr>
+      <tr><td><code>initialize</code></td><td>Factory only, once</td></tr>
+      <tr><td>VaultFactory</td><td><code>createVault</code>, <code>predictVault</code>, <code>allStocks</code></td><td>Anyone; the vault always belongs to the given wallet</td></tr>
+      <tr><td rowspan="3">SipRouter</td><td><code>invest</code> (free), <code>setPlan</code>, <code>cancelPlan</code></td><td>The user</td></tr>
+      <tr><td><code>setExecutor</code>, <code>setKeeperAllowed</code></td><td>The user: approve a helper, or switch the SaveEZ keeper off for their own plans</td></tr>
+      <tr><td><code>executePlan(user, asset)</code></td><td>Once a buy is due, only the user, the keeper fixed at deployment (unless the user switched it off) or an executor the user approved. Anyone else is refused (<code>NotExecutor</code>)</td></tr>
+      <tr><td rowspan="4">GiftBox</td><td><code>create</code></td><td>Sender</td></tr>
+      <tr><td><code>open</code>, <code>decline</code></td><td>Recipient only (open before expiry)</td></tr>
+      <tr><td><code>revoke</code></td><td>Sender, while pending</td></tr>
+      <tr><td><code>refundExpired</code></td><td>Anyone, after expiry; pays the sender</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Key limits in code</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Limit</th><th>Value</th><th>Contract</th></tr></thead>
+    <tbody>
+      <tr><td>Fee cap</td><td>20 bps for every fee</td><td>Payroll, SipRouter, VaultFactory</td></tr>
+      <tr><td>Assets per payday plan</td><td>6</td><td>Payroll</td></tr>
+      <tr><td>People per schedule</td><td>200</td><td>Payroll</td></tr>
+      <tr><td>Unclaimed salary take-back</td><td>after 180 days, back to the treasury</td><td>Payroll</td></tr>
+      <tr><td>Emergency rule health level</td><td>above 1.0, at most 10.0; borrowable asset only; its own slippage limit, at least 0.5% and at most 10%</td><td>Payroll</td></tr>
+      <tr><td>Vault safety cap</td><td>50% of the limit by default, at most 85%</td><td>EmployeeVault</td></tr>
+      <tr><td>Recurring plan length</td><td>1 to 520 buys; the plan ends itself after the last one</td><td>SipRouter</td></tr>
+      <tr><td>Recurring buy interval</td><td>at least 1 day; first buy within 31 days</td><td>SipRouter</td></tr>
+      <tr><td>Recurring buy slippage</td><td>at most 10%, measured after the pool fee; at most the keeper slippage cap (default 1%) when the keeper runs the buy</td><td>SipRouter, PriceGuard</td></tr>
+      <tr><td>Late buys</td><td>a slot more than half an interval late is skipped; a new plan's first buy is at least one interval after the last buy</td><td>SipRouter</td></tr>
+      <tr><td>Oldest price allowed</td><td>26 hours for every asset (stock feeds hold Friday's price over the weekend, so weekend buys wait); no price at all while the token's <code>oraclePaused()</code> is on</td><td>PriceGuard (also used by GiftBox)</td></tr>
+      <tr><td>Gift legs, slippage, length</td><td>up to 6 legs, weights total 10,000, slippage at most 3%, 1 to 365 days</td><td>GiftBox</td></tr>
+    </tbody>
+  </table></div>
+  <p>There is no L2 sequencer uptime feed on Robinhood Chain, so PriceGuard is deployed with that check switched off. See <a href="#security">Security, risks and limits</a>.</p>
+
+  <h2>Assets</h2>
+  <p>The 22 Robinhood stock and ETF tokens with a Chainlink feed and a Uniswap v3 USDG pool of at least $50k (tier sip or borrow in <code>docs/robinhood-assets.json</code>). No crypto. The list is fixed forever once deployed; adding an asset means a new deployment.</p>
+  <!--@assets-->
+
+  <h2>Fixed settings</h2>
+  <!--@fees-->
+
+  <h2>Testing without real money</h2>
+  <p>There is no hosted test network for SaveEZ: Robinhood's own testnet has no Chainlink feeds, no Uniswap v3 pools and no official USDG. Everything is tested on a local copy (fork) of Robinhood Chain mainnet. The fork tests run the deploy logic itself, buy every asset, run recurring buys through the keeper, borrow and repay on each of the five markets and earn in the Steakhouse vault, all without sending anything:</p>
+  <pre><code>$env:FOUNDRY_PROFILE="fork"; forge test; $env:FOUNDRY_PROFILE=$null</code></pre>
+  <p>Set <code>ROBINHOOD_RPC_URL</code> to a provider URL if a run fails with "historical state is not available": the public RPC keeps only about 10 minutes of state. See <a href="#networks">Mainnet and networks</a>.</p>
+</article>

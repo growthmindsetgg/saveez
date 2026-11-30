@@ -1,0 +1,188 @@
+<article class="page" id="security-audit" data-title="Security audit" data-section="Trust and safety" data-keywords="security audit review findings high medium low fix status fixed partly fixed accepted open second round delta sandwich keeper slippage cap oracle paused skipped buys chat budget tradingview markets buy reference price router allowlist rate limit mcp robinhood chain issuer usdg paxos sequencer weekend custom oracle morpho jurisdiction geo attestation vpn fork end to end risks recommendations glossary">
+  <p class="crumb">Trust and safety</p>
+  <h1>Security audit</h1>
+  <p class="lead">What our two security reviews found, in plain words, what we fixed, how we tested it end to end, and what risks remain now that SaveEZ runs on Robinhood Chain. Both were internal reviews by the SaveEZ team with AI assistance: a first round on 29 November 2026 and a second round on 29 and 30 November 2026. Neither was an independent audit by an outside firm.</p>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>Nobody can take money out of your vault except you, and SaveEZ has no admin key that can move, freeze or charge it. In 81 findings over two reviews, we found no problem that changes that.</p>
+    <p>All serious problems are fixed in our code except one that is now limited: if the helper robot's key leaked, a thief could make robot-run buys a little worse, but by at most 1% per buy. Some risks are outside our control: Robinhood can freeze or remove its stock tokens, even inside your vault, and Paxos can freeze USDG. SaveEZ is not live yet. Until an outside firm has audited it, only put in money you can afford to lose.</p>
+  </div>
+
+  <div class="note">
+    {{INFO}}
+    <div class="note-body">
+      <p><strong>Full technical report</strong>The complete report, with every finding, its evidence, the tests and the fix status, is <code>docs/SECURITY-AUDIT.md</code> in the SaveEZ source code. The plain-language version this page follows is <code>docs/SECURITY-IN-PLAIN-WORDS.md</code>, and the open items, each with an owner, are in <code>docs/SECURITY-CHECKLIST.md</code>. Five detailed area reports are in <code>docs/audit/</code>: three from the first round (contracts, web app, agent API and markets) and two from the second (<code>DELTA-CONTRACTS.md</code>, <code>DELTA-WEB.md</code>). For the general picture of how SaveEZ protects you and its limits, see <a href="#security">Security, risks and limits</a>.</p>
+    </div>
+  </div>
+
+  <h2>Fix status</h2>
+  <p><strong>Last updated: 30 November 2026.</strong> This section is updated by hand as fixes land. "Fixed" means the change is made in our code and a test now proves the problem is gone. It does not mean it is live: SaveEZ has not launched yet, and some fixes only work once the owner finishes a few setup steps. Both rounds together: 54 findings in the first round and 27 in the second.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>How serious</th><th class="num">Found</th><th class="num">Fixed</th><th class="num">Partly fixed</th><th class="num">Accepted</th><th class="num">Still open</th></tr></thead>
+    <tbody>
+      <tr><td>Critical</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>High</td><td class="num">2</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>Medium</td><td class="num">10</td><td class="num">9</td><td class="num">1</td><td class="num">0</td><td class="num">0</td></tr>
+      <tr><td>Low</td><td class="num">34</td><td class="num">30</td><td class="num">3</td><td class="num">1</td><td class="num">0</td></tr>
+      <tr><td>Informational (tips, no direct risk)</td><td class="num">35</td><td class="num">13</td><td class="num">4</td><td class="num">10</td><td class="num">8</td></tr>
+      <tr><td><strong>Total</strong></td><td class="num"><strong>81</strong></td><td class="num"><strong>54</strong></td><td class="num"><strong>8</strong></td><td class="num"><strong>11</strong></td><td class="num"><strong>8</strong></td></tr>
+    </tbody>
+  </table></div>
+  <p>"Accepted" means we chose not to change the code and wrote down why. A few second-round findings repeat or follow on from first-round ones, so there are slightly fewer than 81 different problems.</p>
+
+  <h2>The short version</h2>
+  <ul>
+    <li><strong>Nobody can take money out of your vault except you.</strong> We tried twice, and none of the problems we found changes that.</li>
+    <li><strong>There are no secret admin keys.</strong> SaveEZ cannot move your money, change the fees or freeze your vault.</li>
+    <li><strong>2 High and 10 Medium problems over the two rounds.</strong> All are fixed in our code except the helper robot's key, which is now limited by the keeper slippage cap rather than removed.</li>
+    <li><strong>We tested it end to end</strong> on a private copy of Robinhood Chain, from setting SaveEZ up to taking the money out.</li>
+    <li><strong>Some risks are outside our control.</strong> Robinhood can freeze or remove its stock tokens, even inside your vault, and Paxos can freeze USDG. Stock prices stop updating at weekends, so automatic buys wait.</li>
+    <li><strong>Not everyone may use SaveEZ.</strong> These stock tokens may not be offered to people in the United States and some other countries. Our checks help but can be got around.</li>
+    <li><strong>These were our own reviews, not an outside audit.</strong> Before real money goes in, we recommend a professional audit and a reward program for people who report bugs.</li>
+  </ul>
+
+  <h2>What keeps your money safe</h2>
+  <ul>
+    <li><strong>One vault per person.</strong> Your money sits in your own vault, a small program on the blockchain that belongs to you alone. It is your own safe deposit box, not a shared pot.</li>
+    <li><strong>Only you can move it.</strong> Taking money out, borrowing, unlocking or earning interest all need your wallet's signature. We checked every function that moves money.</li>
+    <li><strong>No admin keys over funds.</strong> The contracts have no owner, no pause button, no upgrade switch and no rescue function. We cannot take your money, and neither can anyone who hacks us. The flip side: we cannot freeze things in an emergency either.</li>
+    <li><strong>Fees are capped and fixed.</strong> Written into the contracts at the start, never more than 0.2%, and never taken from your salary, your vault money or your collateral.</li>
+    <li><strong>Automatic buys stop when you said they would.</strong> Each plan has 1 to 520 buys and ends by itself. Only you, the SaveEZ helper robot (you can switch it off) or a helper wallet you choose can run it.</li>
+    <li><strong>The helper robot has a tighter price limit than you.</strong> When the robot runs your buy, it may fill at most 1% below the official price after the trading pool's own small fee, whatever your plan allows. That is the <strong>keeper slippage cap</strong>. It is like telling a friend who shops for you "never pay more than 1% over the shelf price": even someone who took over their errands could not make you overpay by more than that on one trip. You and your own helper wallets keep your plan's limit.</li>
+    <li><strong>Buys wait when Robinhood says a price may be wrong.</strong> Around events like stock splits, Robinhood raises an <strong>oracle paused</strong> flag on a stock token (an oracle is a price feed). While it is up, SaveEZ's automatic buys, payday emergency buys and gift openings of that stock wait, like a shop that stops self-checkout while the price labels are being changed.</li>
+    <li><strong>Late buys are skipped, not doubled up.</strong> A buy that cannot run on time can still run until half way to the next one. After that it is skipped, so two buys of one plan are never squeezed together.</li>
+    <li><strong>AI and agents can only prepare, never sign.</strong> The chat assistant and outside AI agents only prepare a transaction for you to check. The app rebuilds it in its own code, checks it against a list of allowed contracts and test-runs it. Your wallet signs everything.</li>
+    <li><strong>Sign-in cannot be replayed</strong>, sessions last a day, signing out ends them everywhere, and the account database only answers for the wallet that is signed in.</li>
+  </ul>
+
+  <h2>What we found in the first round</h2>
+  <p>The first round looked at the code as written for the Base network: 54 findings.</p>
+
+  <h3>High: no daily limit on the chat assistant's AI bill (W-03) <span class="pill live">Fixed</span></h3>
+  <p>Wallets are free, so someone could create many of them and keep the assistant talking all day, running up thousands of dollars a day on SaveEZ's bill. No user money was at risk. Now the server checks a total daily budget, a budget per wallet and a budget per internet address before every AI call, and answers are shorter. The owner still needs to switch on one database function and set a spending limit with the AI provider.</p>
+
+  <h3>High: "buy at best price" could not check the price for most stocks (A-01) <span class="pill live">Fixed</span></h3>
+  <p>For most tokens SaveEZ had no trusted price to compare a quote against, like a price comparison site with no idea what the item is really worth. Now SaveEZ only builds a buy when it can compare against the token's own official price feed, and refuses a price more than 2% above (or 5% below) it. The feature stays switched off until a small real purchase has been tested.</p>
+
+  <h3>Medium: big automatic buys could be squeezed by whoever triggered them (M-01) <span class="pill live">Fixed</span></h3>
+  <p>Anyone could press "run" on someone's automatic buy, so a trader could push the price up just before (a sandwich attack). Picture someone briefly raising the price of bread just as you reach the till. Now only you, the helper robot or a helper wallet you choose can run your plan. We re-ran the attack on a copy of Robinhood Chain and it was refused every time.</p>
+
+  <h3>Medium: "4 buys, then it stops" might not stop (W-01) <span class="pill live">Fixed</span></h3>
+  <p>All plans shared one spending permission, so one "until I stop" plan made every other plan keep going. Now the number of buys is recorded in the contract and the plan ends after the last one. The app only asks permission for exactly what your plans still need.</p>
+
+  <h3>Medium: the robot that runs scheduled buys could be kept busy with junk (W-02) <span class="pill live">Fixed</span></h3>
+  <p>For a few tiny fake paydays, someone could fill every slot the robot has in each run, like one person taking every ticket at the deli counter. Now jobs take turns, each owner gets a fair share, tiny amounts are skipped and failed attempts do not use up slots. The robot still sends at most 25 transactions a run, so with many users some buys may run late.</p>
+
+  <h3>Medium: a chart from another company ran on the page where you sign (W-06) <span class="pill live">Fixed</span></h3>
+  <p>The TradingView chart ran with the same powers as SaveEZ's own code. Now it sits in a sealed, sandboxed frame that cannot reach your wallet, your data or SaveEZ's pages.</p>
+
+  <h3>Medium: some small print in outside trades went unchecked (A-02) <span class="pill live">Fixed</span></h3>
+  <p>For "buy at best price", KyberSwap or Velora write the trade. A few fields went unchecked, where a hacked service could hide a fee, like checking an invoice's total but not its small print. Now every field is checked against known safe values, the trade must pass a test run, and your browser checks the exact amount and the kind of trade before your wallet opens. We could not read KyberSwap's router source code on Robinhood Chain, so the feature stays off.</p>
+
+  <h3>Medium: the list of buyable tokens came from one outside website (A-03) <span class="pill live">Fixed</span></h3>
+  <p>A wrong answer from that website could have made SaveEZ offer a fake look-alike token. Now SaveEZ keeps its own fixed list of Robinhood tokens, with addresses and price feeds read directly from the blockchain. The live list from Robinhood can only add tokens for comparison, never for buying.</p>
+
+  <h3>Medium: the "20 a minute" limit for AI agents could be dodged (A-04) <span class="pill live">Fixed</span></h3>
+  <p>One request could carry 20 questions, and we only counted the envelope. Now every question counts, an envelope carries at most 5, and the published limits are correct.</p>
+
+  <h3>The Low and Informational items</h3>
+  <p>We found 21 Low problems and fixed 19. They included a way to skip the small interest fee, a frozen fee wallet blocking repayments (now the fee is kept aside instead), plans buying twice after an edit, missed paydays piling up (now they are skipped), a loan safety rule that could quietly do nothing, a deploy script that trusted some addresses too much, paid research visible for free, week-long sign-ins, member lists anyone could read, fake "SaveEZ Support" invitations and several small problems in the AI agent service. Two are <span class="pill review">Partly fixed</span>: the "was the network just down" check is off because Robinhood Chain does not provide the signal it needs, and one web caching setting can only be confirmed once the site is live. Of the 24 Informational tips, 6 are fixed, 4 partly fixed, 8 accepted on purpose and 6 still open.</p>
+
+  <h2>What we found in the second round</h2>
+  <p>Much of the code that will actually run on Robinhood Chain was written after the first round. So we reviewed it again, without reading the first round's results first, so we would not just repeat them. We found 27 more problems: 3 Medium, 13 Low and 11 Informational. None let anyone into someone else's vault. 20 are fixed, 2 partly fixed, 3 accepted and 2 still open.</p>
+
+  <h3>Medium: automatic buys ignored Robinhood's "price may be wrong" flag (D-C-01) <span class="pill live">Fixed</span></h3>
+  <p>Around stock splits, Robinhood flags that a token's price feed may be off. SaveEZ kept using the price, so an automatic buy could go through at a bad price. Now automatic buys, payday emergency buys and gift openings of that stock wait while the flag is up. Trade-off we accepted: if Robinhood ever changed its tokens so the flag could no longer be read, those automatic buys would stay refused until SaveEZ is set up again. Withdrawals and one-time buys keep working.</p>
+
+  <h3>Medium: the helper robot's key was a single point of weakness (D-C-02) <span class="pill review">Partly fixed</span></h3>
+  <p>The robot is on for everyone by default and its address is fixed forever. If its key leaked, a thief could push a market price and run everyone's due buys at the worst price each plan allowed (up to 10%). Now the robot's buys are held to the keeper slippage cap (1% by default), and the setup script refuses to reuse the setup or fee wallet as the robot. What remains: a leaked key could still cost up to that cap on each due buy until people switch the robot off for their plans or SaveEZ is set up again. There is a written plan for that case.</p>
+
+  <h3>Medium: the country check let unknown visitors through (D-W-01) <span class="pill live">Fixed</span></h3>
+  <p>If the site could not tell which country a visitor came from (for example over Tor, or on a host that was not set up for it), it let them through. Now the live site refuses an unknown country unless the operator deliberately allows it, a host that is not set up properly refuses to prepare any purchase, and AI agents have to say that the person confirmed they may use SaveEZ.</p>
+
+  <h3>The rest, in short</h3>
+  <p>Among the Low and Informational items: a late buy could be followed by a second one seconds later (fixed: late buys are skipped after half an interval); the setup script could have accepted a convincing fake stock if an address were mistyped (fixed: it now checks the token was really issued by Robinhood and the feed is really run by Chainlink); automatic buys of stocks with a 1% trading fee often failed (fixed: the fee is allowed for); the app did not notice when Robinhood paused a token (fixed); the "buy at best price" router took a tiny 0.01% cut (fixed: now none); and the browser's last check before your wallet opens was too loose (fixed). Accepted: the borrow fee can be skipped by repaying at the lending market directly; fees to a frozen fee wallet stay stuck (users are not affected); and the SpaceX, Alphabet and Apple lending markets value collateral very slightly higher than SaveEZ does. Still open: there is no "is the network up" signal on Robinhood Chain, and KyberSwap's router source there could not be read.</p>
+
+  <h2>How we tested it for real</h2>
+  <p>After the fixes, we ran SaveEZ from start to finish on a private copy (a fork) of Robinhood Chain. A fork holds the real contracts and prices, but nothing done on it touches real money.</p>
+  <ol class="steps">
+    <li><div><p>The real setup script, the same one used on launch day, set SaveEZ up with all its checks.</p></div></li>
+    <li><div><p>An AI agent made an automatic Apple plan through SaveEZ's agent service, and it was signed.</p></div></li>
+    <li><div><p>The helper robot ran the plan's four buys, and the plan then ended by itself.</p></div></li>
+    <li><div><p>A stranger tried to run the plan and was refused.</p></div></li>
+    <li><div><p>The owner took the money out.</p></div></li>
+  </ol>
+  <p>The automatic check of the agent service passed all 110 of its 110 tests. Two things were set by hand: the run was on a Sunday, when the Apple price feed still shows Friday's price, so that price got a fresh timestamp; and the test wallet was given its USDG. This shows the pieces work together. It does not replace a first small real transaction on launch day.</p>
+
+  <h2>Moving to Robinhood Chain</h2>
+  <p>During the first review, SaveEZ moved from the Base network to Robinhood Chain. These risks come with it. Most are outside our code: we can explain them and watch for them, but not remove them.</p>
+  <ul>
+    <li><strong>Robinhood controls the stock tokens, even inside your vault.</strong> The issuer can block any address (including a SaveEZ vault), pause one stock or all of them, take tokens away from any address, and change how all 205 tokens work in one update. SaveEZ cannot stop this; the app now shows a paused token as "paused by the issuer". Today nothing is blocked or paused.</li>
+    <li><strong>USDG can be frozen.</strong> Paxos, which issues USDG, can freeze any address, pause all transfers or change the contract. A pause would stop buys, repayments and paydays until it ends.</li>
+    <li><strong>No "is the network up" signal.</strong> Robinhood Chain does not yet have the price service signal that tells contracts the network was just down. Our other protections still apply, including the keeper slippage cap, and the helper robot should skip runs when Robinhood's status page reports trouble. That last part is still to be built.</li>
+    <li><strong>Stock prices pause at weekends, so buys wait.</strong> SaveEZ refuses prices older than 26 hours for automatic buys, the loan safety rule and gift boxes, so these wait for the next trading day, or are skipped once they are too late. Prices can jump when markets reopen, which matters if you have a loan.</li>
+    <li><strong>Three lending markets use a special price program.</strong> Borrowing against SpaceX, Alphabet and Apple uses a price program the lending platform's usual factory did not create. It has no owner and cannot change, and our setup script refuses to run if it ever does. It counts a dividend adjustment twice, so it values your collateral about 0.1% higher than SaveEZ does, growing slowly; your SaveEZ borrowing limit leaves far more room than that.</li>
+    <li><strong>The lending markets are small.</strong> Only 5 of the 22 stocks can be borrowed against, and those markets were about 90% lent out. A larger loan simply fails.</li>
+    <li><strong>One trading router's code is unchecked.</strong> KyberSwap's router on Robinhood Chain is a different build and its source code could not be read. "Buy at best price" stays off until it can.</li>
+    <li><strong>Not everyone may use SaveEZ.</strong> These tokens may not be offered to people in the United States, are restricted in Canada, the UK and Switzerland, and are not allowed in Cuba, Belarus, Iran, North Korea, Russia, Syria, Ukraine, South Sudan, Sudan, Myanmar and Venezuela. You confirm you are eligible when you start, and the app asks for that before you buy, borrow or send a gift. The site checks which country your connection comes from, shows a notice, and refuses to prepare buys for those countries, or when it cannot tell where you are. AI agents must say you confirmed. Taking money out, repaying and claiming salary in cash are never blocked. What it cannot do: a VPN gets past the country check, the confirmation is your own word (or the agent's), and anyone can use the contracts directly. A lawyer still needs to review this before launch.</li>
+    <li><strong>There is no test network.</strong> We test on a private copy of the real network, so the first real transactions will be real money.</li>
+    <li><strong>The helper robot's address is fixed.</strong> If its key were lost, you could still run your own buys or choose another helper. If it leaked, the damage is limited by the keeper slippage cap and you can switch the robot off for your plans. Replacing it means setting up SaveEZ again.</li>
+  </ul>
+
+  <h2>Other risks that remain</h2>
+  <div class="note warn">
+    {{WARN}}
+    <div class="note-body">
+      <p><strong>Not an outside audit.</strong> Our own reviews can miss things. An independent firm may find problems we did not.</p>
+    </div>
+  </div>
+  <ul>
+    <li><strong>The interest vault has a manager</strong> (a curator) who chooses where its money is lent. It cannot block you from leaving, but withdrawals can fail for a while if all its money is lent out.</li>
+    <li><strong>Big buys move the price.</strong> Each stock is bought from one trading pool, and your plan stops at the limit you chose.</li>
+    <li><strong>There is no sell button yet.</strong> You can move your tokens to your own wallet and sell them elsewhere.</li>
+    <li><strong>AI can be wrong.</strong> That is why you always see and sign every transaction yourself, and a person approves each weekly report.</li>
+    <li><strong>Losing your wallet key means losing access.</strong> There is no recovery.</li>
+    <li><strong>Prices can fall.</strong> SaveEZ gives information, not investment advice.</li>
+  </ul>
+
+  <h2>What we still recommend</h2>
+  <ul>
+    <li><strong>An independent audit before real deposits.</strong></li>
+    <li><strong>A legal review</strong> of who may use SaveEZ, the confirmation wording, the country check and the terms.</li>
+    <li><strong>A bug bounty</strong>, so people who find problems report them instead of using them.</li>
+    <li><strong>Start small</strong>: invite only, small amounts. The contracts have no pause button, so limits live in the app and would not stop someone using the contracts directly.</li>
+    <li><strong>Monitoring</strong> of AI spending, the helper robot and how its buys compare with the official price, stale prices, Robinhood pausing or blocking tokens or raising the "price may be wrong" flag, Paxos freezing USDG, and unusual buys.</li>
+    <li><strong>Protected key wallets</strong>: fees go to a Safe (a shared wallet needing several approvals), and the helper robot gets its own wallet with only a little money for network fees.</li>
+    <li><strong>An incident plan</strong>: who acts, and what they can do (switch features off, stop the robot, tell people how to switch it off for their plans, explain what happened).</li>
+    <li><strong>Keep "buy at best price" off</strong> until KyberSwap's router code has been checked and a small real purchase has been tested.</li>
+  </ul>
+
+  <h2>Words used on this page</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Word</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>Vault</td><td>Your own small program on the blockchain that holds your investments. Only your wallet controls it.</td></tr>
+      <tr><td>USDG</td><td>A digital dollar issued by Paxos. SaveEZ counts everything in it.</td></tr>
+      <tr><td>Issuer</td><td>The company that creates a token and keeps special powers over it.</td></tr>
+      <tr><td>Approval</td><td>Permission you give a contract to spend up to a set amount of your USDG.</td></tr>
+      <tr><td>Oracle (price feed)</td><td>A service that reports a price to the blockchain.</td></tr>
+      <tr><td>Oracle paused</td><td>A flag Robinhood raises on a stock token when its price feed may be wrong for a while, for example during a split. SaveEZ's automatic buys of that stock wait while it is up.</td></tr>
+      <tr><td>Slippage</td><td>How much worse than the expected price you accept. 1% on $100 means as little as $99 worth.</td></tr>
+      <tr><td>Keeper slippage cap</td><td>The tighter price limit for buys the helper robot runs: at most 1% below the official price by default, whatever your plan allows.</td></tr>
+      <tr><td>Sandwich attack</td><td>A trader pushes the price up just before your trade and sells just after, keeping the difference.</td></tr>
+      <tr><td>Keeper (helper robot)</td><td>The robot that presses "run" on scheduled buys, paydays and gift refunds. It cannot move your money anywhere else.</td></tr>
+      <tr><td>Executor</td><td>A helper wallet you allow to run your automatic buys.</td></tr>
+      <tr><td>Fork</td><td>A private copy of the real blockchain, used for testing with real data and no real money.</td></tr>
+      <tr><td>Liquidation</td><td>When a loan becomes too risky, the lending market sells some of your locked assets to repay it.</td></tr>
+      <tr><td>Curator</td><td>The manager of an outside interest vault, who decides where its money is lent.</td></tr>
+      <tr><td>Reg S</td><td>A US rule under which these stock tokens are sold only outside the United States and not to US persons.</td></tr>
+      <tr><td>MCP</td><td>Model Context Protocol, a standard way for AI agents to talk to services like SaveEZ.</td></tr>
+      <tr><td>Prompt injection</td><td>Hidden instructions slipped into text an AI reads, trying to make it misbehave.</td></tr>
+      <tr><td>Safe (multisig)</td><td>A shared wallet that needs approval from several people before money moves.</td></tr>
+      <tr><td>Independent audit</td><td>A review by an outside security firm with no stake in the project.</td></tr>
+      <tr><td>Bug bounty</td><td>A reward paid to people who responsibly report security problems.</td></tr>
+    </tbody>
+  </table></div>
+  <p>More terms are in the <a href="#glossary">Glossary</a>.</p>
+</article>

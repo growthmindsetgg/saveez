@@ -1,0 +1,91 @@
+<article class="page" id="markets" data-title="Markets and best price" data-section="Features" data-keywords="markets best price aggregation aggregator robinhood stock tokens 205 registry tiers chainlink reference hoodscan uniswap v3 v4 swap routers kyberswap paraswap velora openocean lifi 0x 1inch route quote price impact slippage compare">
+  <p class="crumb">Features</p>
+  <h1>Markets and best price</h1>
+  <p class="lead">Markets lists all 205 Robinhood stock and ETF tokens on Robinhood Chain, with each token's Chainlink price, market data and the price different trading venues would give you. It can also build a checked buy at the best price, but that part is switched off for now.</p>
+  <div class="status-row"><span class="pill review">New</span><span class="pill mock">Buy at best price: off</span><span class="pill live">Compare: built</span></div>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>Buying a stock token is a bit like buying a plane ticket: the same seat can cost different amounts on different sites. SaveEZ asks several places what your money would buy, shows you the best one, and checks it against the token's official Chainlink price.</p>
+    <p>If the price is too far from that reference, or moves too much before your buy goes through, the buy is refused instead of filling at a worse price. Until a small real buy has been tested, Markets only compares; it does not buy.</p>
+  </div>
+
+  <h2>Where the data comes from</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Data</th><th>Source</th><th>Used to decide a buy?</th></tr></thead>
+    <tbody>
+      <tr><td>Token list: address, decimals, tier, price feed, pools</td><td>A pinned copy of Robinhood's token registry, read on chain (<code>robinhood-tokens.json</code>, 205 tokens). Robinhood's live registry can only add new tokens as compare only; it can never make a token buyable or change an address.</td><td>Yes, the pinned copy only</td></tr>
+      <tr><td>Reference price</td><td>The token's own verified Chainlink feed on Robinhood Chain, read on chain. It already prices one token, dividend multiplier included.</td><td>Yes</td></tr>
+      <tr><td>DEX price, liquidity, 24h volume, holders</td><td>HoodScan's public snapshot, cached for 5 minutes. Off-chain, third-party numbers, joined by contract address only.</td><td>No, display only</td></tr>
+      <tr><td>Quotes</td><td>KyberSwap and Velora (ParaSwap), which can build a buy; OpenOcean and LI.FI, and 0x and 1inch when a key is set, to compare only; direct Uniswap v3 and v4 pools, quoted on chain.</td><td>Only the checked build</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Tiers</h2>
+  <ul>
+    <li><strong>SIP assets (22).</strong> A verified Chainlink feed and a Uniswap v3 USDG pool with at least $50,000. These are the assets SaveEZ vaults hold; five of them can also be borrowed against.</li>
+    <li><strong>Buy once (48).</strong> At least $10,000 of liquidity somewhere, but no verified feed or no deep enough v3 pool. Only the ones with a verified feed could ever be bought here, because a buy without a reference price is refused.</li>
+    <li><strong>Listed (135).</strong> Information only.</li>
+  </ul>
+
+  <h2>How a best-price buy would work</h2>
+  <ol class="steps">
+    <li><div><h4>Pick a token and an amount</h4><p>Open Markets (<code>/markets</code>), search for a ticker such as AAPL and enter a USDG amount between 1 and 50,000. Each market shows its reference price, how deep it is (deep, ok, thin or none) and the price impact of bigger buys.</p></div></li>
+    <li><div><h4>SaveEZ gathers quotes</h4><p>The server asks the venues what your USDG would buy. KyberSwap is the primary builder and Velora the fallback.</p></div></li>
+    <li><div><h4>The price is checked</h4><p>The best quote is compared with the Chainlink reference. SaveEZ refuses a buy when there is no reference or it is more than 5 days old, when the price is more than 2% above it, or more than 5% below it (a sign of a wrong token or a broken pool). While the market is open the buy must land within 0.5% of the reference. While it is closed, buys are capped at 5,000 USDG and the minimum never goes below what the reference plus 2% buys.</p></div></li>
+    <li><div><h4>The build is decoded and simulated</h4><p>SaveEZ decodes the router's transaction and refuses it unless it goes to the pinned router, spends exactly your amount from USDG, sends to your own vault or your own wallet, enforces the minimum, and every other field matches values pinned from real Robinhood Chain builds. Then it test-runs the steps; no passed simulation, no steps.</p></div></li>
+    <li><div><h4>You sign two steps</h4><p>An approval for exactly your USDG amount to the router, then the swap. Your browser also refuses anything that is not "approve USDG to a pinned router, then that router".</p></div></li>
+  </ol>
+
+  <figure class="diagram">
+    <div class="diagram-frame">
+      <svg viewBox="0 0 480 330" width="480" role="img" aria-label="Best price flow. You ask for a token and an amount. The SaveEZ server asks trading venues for quotes. The best quote is checked against the token's Chainlink reference price and refused if it is too far from it. The best route becomes an exact approval and a swap with a minimum amount out, which is simulated and then signed by you.">
+        <rect class="d-box accent" x="140" y="12" width="200" height="48" rx="10"/>
+        <text class="d-t acc" x="240" y="33" text-anchor="middle">You: token + amount</text>
+        <text class="d-s" x="240" y="50" text-anchor="middle">for example 50 USDG of AAPL</text>
+        <path class="d-e" d="M240 60V82" marker-end="url(#ah)"/>
+        <rect class="d-zone" x="20" y="86" width="440" height="96" rx="12"/>
+        <text class="d-cap" x="34" y="104">Quotes gathered by the server</text>
+        <rect class="d-box" x="34" y="114" width="128" height="52" rx="8"/>
+        <text class="d-t" x="98" y="136" text-anchor="middle">KyberSwap</text>
+        <text class="d-s" x="98" y="153" text-anchor="middle">can build</text>
+        <rect class="d-box" x="176" y="114" width="128" height="52" rx="8"/>
+        <text class="d-t" x="240" y="136" text-anchor="middle">Velora</text>
+        <text class="d-s" x="240" y="153" text-anchor="middle">can build (fallback)</text>
+        <rect class="d-box soft" x="318" y="114" width="128" height="52" rx="8"/>
+        <text class="d-t" x="382" y="136" text-anchor="middle">Others, pools</text>
+        <text class="d-s" x="382" y="153" text-anchor="middle">compare only</text>
+        <path class="d-e" d="M240 182V204" marker-end="url(#ah)"/>
+        <rect class="d-box" x="110" y="208" width="260" height="44" rx="10"/>
+        <text class="d-t" x="240" y="228" text-anchor="middle">Checked against Chainlink</text>
+        <text class="d-s" x="240" y="244" text-anchor="middle">refused if 2% above or 5% below</text>
+        <path class="d-e acc" d="M240 252V274" marker-end="url(#ah-acc)"/>
+        <rect class="d-box good" x="110" y="278" width="260" height="44" rx="10"/>
+        <text class="d-t good" x="240" y="298" text-anchor="middle">Simulated, then you sign</text>
+        <text class="d-s" x="240" y="314" text-anchor="middle">exact approval + swap with a minimum</text>
+      </svg>
+    </div>
+    <figcaption><b>Comparing is free; buying is your call.</b> Quotes are read only. Nothing is bought until you sign, and the swap refuses to fill below the minimum you saw.</figcaption>
+  </figure>
+
+  <h2>Why buying is off</h2>
+  <p>The buy route stays off until the operator sets <code>NEXT_PUBLIC_MARKETS_BUY=1</code>, after a small real buy was tested. Reasons to be careful:</p>
+  <ul>
+    <li>The router checks are pinned from one recorded build per router. A real build with a different executor is refused (the buy errors rather than signs), so more builds need recording first.</li>
+    <li>The KyberSwap router on Robinhood Chain differs from its versions on other chains, and its verified source could not be read. SaveEZ checks what it sends to it, but cannot read what it does inside, and the router's own minimum check is what protects a buy when it lands.</li>
+    <li>Velora builds are requested with no partner fee, and any build that carries one is refused. Any positive slippage above Velora's quote still follows Velora's own rules; it never lowers what you receive below the minimum.</li>
+  </ul>
+  <p>Buys into your vault for the 22 SIP assets go through the Invest page instead, which uses SaveEZ's own contracts and one fixed Uniswap v3 pool per asset.</p>
+
+  <h2>For developers</h2>
+  <p>The code lives in <code>web/lib/server/aggregator</code>: <code>issuers.ts</code> and <code>robinhood-tokens.json</code> (the pinned token registry, regenerated with <code>gen-robinhood-tokens.mjs</code> from <code>docs/robinhood-assets.json</code>), <code>routers.ts</code> (quotes, building and checking swaps, the minimum output rules), <code>prices.ts</code> (Chainlink reference prices), <code>onchain.ts</code> (feeds, pool quotes and the simulation, using <code>ROBINHOOD_RPC_URL</code> when set), <code>hoodscan.ts</code> (market data) and <code>index.ts</code> (markets, search and the best-buy builder). The app reads it through <code>/api/markets</code>, and agents get the same market view through the <code>get_stock_aggregate</code> tool of the <a href="#agents">agent API</a>. Text from Robinhood's registry and other venues is cleaned and labelled as untrusted before it reaches people or agents.</p>
+
+  <h2>Edge cases and limits</h2>
+  <ul>
+    <li><strong>Quotes are a snapshot.</strong> Prices move. That is why every swap carries a minimum amount out; your own slippage setting is capped at 1%.</li>
+    <li><strong>Thin markets.</strong> Many tokens trade in small pools, and there are thousands of empty or mispriced spam pools. SaveEZ only quotes the pools pinned for each token. The depth label and price impact show how thin a market is.</li>
+    <li><strong>Market hours.</strong> Stock feeds hold Friday's price over the weekend, labelled "Market closed". The 24/7 feeds that exist for four tokens are shown for information only and never used for a buy.</li>
+    <li><strong>Who may buy.</strong> Robinhood stock tokens are not for US persons and are restricted in Canada, the UK, Switzerland and Robinhood's prohibited countries.</li>
+    <li><strong>Selling.</strong> Markets helps you buy. Selling from the vault is not built; you can withdraw a token to your wallet and sell it elsewhere.</li>
+  </ul>
+</article>

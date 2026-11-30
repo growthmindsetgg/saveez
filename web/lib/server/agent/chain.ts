@@ -1,0 +1,162 @@
+import { createPublicClient, erc20Abi, http, type ContractFunctionParameters } from "viem";
+import { factoryAbi, lendingAdapterAbi, mockFeedAbi, routerAbi, vaultAbi } from "../../abis.ts";
+import { earnFeeNow, type PositionLike } from "../../chat/buildCalls.ts";
+import { ADDR, ASSETS, EARN_FEE_BPS, STOCK_TOKEN_REGISTRY, ZERO, type Address } from "../../contracts.ts";
+// Robinhood stock tokens expose a per-token pause flag (`tokenPaused()`), and the shared registry a
+// global one (`paused()`): either stops transfers (audit D-W-02).
+import { REGISTRY_PAUSE_ABI, TOKEN_PAUSE_ABI } from "../../token-pause.ts";
+import { adapterLoanView, UI_MULTIPLIER_ABI } from "../../health-margin.ts";
+import { CHAIN, RPC_URL } from "../../network.ts";
+
+/**
+ * Server-only chain reads for the agent tools, on the network chosen in lib/network.ts (never a
+ * hard-coded chain). View calls only: nothing here can send a transaction, and there is no key.
+ */
+
+export type AgentPosition = PositionLike & { maxDebt: bigint; health?: bigint; priceUpdatedAt?: bigint };
+
+export type WalletState = {
+  wallet: Address;
+  /** The wallet's vault, if it has been created (factory.vaultOf). */
+  vault?: Address;
+  /** Where the vault will be created (factory.predictVault). */
+  predictedVault?: Address;
+  walletUsdc: bigint;
+  vaultUsdc: bigint;
+  routerAllowance: bigint;
+  /** Cash (USDG) the wallet allowed its (existing or predicted) vault to take. */
+  vaultUsdcAllowance: bigint;
+  borrowCapBps: bigint;
+  yieldAdapter?: Address;
+  earning?: { balance: bigint; principal: bigint; feeOwed: bigint };
+  positions: AgentPosition[];
+  /** SipRouter v2: true when the SaveEZ keeper may run this wallet's due buys (false when the network has no keeper). */
+  keeperAllowed?: boolean;
+};
+
+export interface ChainReader {
+  walletState(wallet: Address): Promise<WalletState>;
+  /** SipRouter.quoteAtOracle: asset units a cash (USDG) amount buys at the oracle price. */
+  quoteAtOracle(token: Address, usdc: bigint): Promise<bigint | undefined>;
+}
+
+const PER = 12;
+
+export function viemChainReader(): ChainReader {
+  const client = createPublicClient({ chain: CHAIN, transport: http(RPC_URL, { timeout: 8_000 }) });
+  return {
+    async quoteAtOracle(token, usdc) {
+      try {
+        return (await client.readContract({ address: ADDR.router, abi: routerAbi, functionName: "quoteAtOracle", args: [token, usdc] })) as bigint;
+      } catch {
+        return undefined;
+      }
+    },
+    async walletState(wallet) {
+      const head = await client.multicall({
+        contracts: [
+          { address: ADDR.factory, abi: factoryAbi, functionName: "vaultOf", args: [wallet] },
+          { address: ADDR.factory, abi: factoryAbi, functionName: "predictVault", args: [wallet] },
+        ] as unknown as readonly ContractFunctionParameters[],
+        allowFailure: true,
+      });
+      if (head[0]?.status !== "success") throw new Error("could not read the vault factory");
+      const vaultRaw = head[0].result as Address;
+      const vault = vaultRaw && vaultRaw.toLowerCase() !== ZERO ? vaultRaw : undefined;
+      const predictedVault = head[1]?.status === "success" ? (head[1].result as Address) : undefined;
+      const v = vault ?? ZERO;
+      const spenderVault = vault ?? predictedVault ?? ZERO;
+      const per = ASSETS.flatMap((a) => [
+        { address: a.feed, abi: mockFeedAbi, functionName: "latestRoundData" },
+        { address: v, abi: vaultAbi, functionName: "idleOf", args: [a.token] },
+        { address: a.token, abi: erc20Abi, functionName: "balanceOf", args: [wallet] },
+        { address: a.adapter, abi: lendingAdapterAbi, functionName: "collateralOf", args: [v] },
+        { address: a.adapter, abi: lendingAdapterAbi, functionName: "debtOf", args: [v] },
+        { address: a.adapter, abi: lendingAdapterAbi, functionName: "maxDebt", args: [v] },
+        { address: a.adapter, abi: lendingAdapterAbi, functionName: "healthFactor", args: [v] },
+        { address: a.adapter, abi: lendingAdapterAbi, functionName: "availableLiquidity" },
+        { address: ADDR.router, abi: routerAbi, functionName: "planOf", args: [wallet, a.token] },
+        { address: v, abi: vaultAbi, functionName: "borrowFeeOf", args: [a.token] },
+        { address: a.token, abi: TOKEN_PAUSE_ABI, functionName: "tokenPaused" },
+        // Last (o + 11): the dividend multiplier, for the D-C-10 health margin (lib/health-margin.ts).
+        { address: a.token, abi: UI_MULTIPLIER_ABI, functionName: "uiMultiplier" },
+      ]);
+      const tail = [
+        { address: ADDR.usdc, abi: erc20Abi, functionName: "balanceOf", args: [wallet] },
+        // Free cash in the vault: unpaid SaveEZ fees held there are not the owner's (EmployeeVault v2 idleOf).
+        { address: v, abi: vaultAbi, functionName: "idleOf", args: [ADDR.usdc] },
+        { address: ADDR.usdc, abi: erc20Abi, functionName: "allowance", args: [wallet, ADDR.router] },
+        { address: ADDR.usdc, abi: erc20Abi, functionName: "allowance", args: [wallet, spenderVault] },
+        { address: v, abi: vaultAbi, functionName: "borrowCapBps" },
+        { address: v, abi: vaultAbi, functionName: "earningBalance" },
+        { address: v, abi: vaultAbi, functionName: "earnPrincipal" },
+        { address: v, abi: vaultAbi, functionName: "earnFeeOwed" },
+        { address: v, abi: vaultAbi, functionName: "earnFeeUpdatedAt" },
+        { address: ADDR.factory, abi: factoryAbi, functionName: "yieldAdapter" },
+        { address: ADDR.router, abi: routerAbi, functionName: "keeperAllowed", args: [wallet] },
+        // Last (t + 11): the registry's global pause, when the deployment record names the registry.
+        ...(STOCK_TOKEN_REGISTRY ? [{ address: STOCK_TOKEN_REGISTRY, abi: REGISTRY_PAUSE_ABI, functionName: "paused" }] : []),
+      ];
+      const res = await client.multicall({ contracts: [...per, ...tail] as unknown as readonly ContractFunctionParameters[], allowFailure: true });
+      const get = <T>(i: number): T | undefined => (res[i]?.status === "success" ? (res[i].result as T) : undefined);
+      const has = !!vault;
+      const registryPaused = STOCK_TOKEN_REGISTRY ? get<boolean>(ASSETS.length * PER + 11) === true : false;
+      const positions: AgentPosition[] = ASSETS.map((asset, n) => {
+        const o = n * PER;
+        const round = get<readonly [bigint, bigint, bigint, bigint, bigint]>(o);
+        // SipRouter v2 planOf: stock, usdcPerBuy, interval, nextBuyAt, maxSlippageBps, buysLeft, runsDone, lastBuyAt.
+        const plan = get<readonly [Address, bigint, number, number, number, number, number, number]>(o + 8);
+        const lend = asset.borrowable && has;
+        // SPCX, GOOGL, AAPL: the adapter's numbers divided by uiMultiplier() (delta audit D-C-10).
+        const loan = adapterLoanView(asset.symbol, get<bigint>(o + 11), lend ? get<bigint>(o + 6) : undefined, lend ? (get<bigint>(o + 5) ?? 0n) : 0n);
+        return {
+          asset,
+          price: round && round[1] > 0n ? round[1] : undefined,
+          priceUpdatedAt: round?.[3],
+          idle: has ? (get<bigint>(o + 1) ?? 0n) : 0n,
+          wallet: get<bigint>(o + 2) ?? 0n,
+          collateral: lend ? (get<bigint>(o + 3) ?? 0n) : 0n,
+          debt: lend ? (get<bigint>(o + 4) ?? 0n) : 0n,
+          maxDebt: loan.maxDebt,
+          health: loan.health,
+          liquidity: asset.borrowable ? get<bigint>(o + 7) : undefined,
+          recurring:
+            plan && plan[1] > 0n
+              ? {
+                  usdcPerBuy: plan[1],
+                  interval: Number(plan[2]),
+                  nextBuyAt: Number(plan[3]),
+                  slippageBps: Number(plan[4]),
+                  buysLeft: Number(plan[5]),
+                }
+              : undefined,
+          fee: lend ? (get<bigint>(o + 9) ?? 0n) : 0n,
+          transfersPaused: get<boolean>(o + 10) === true || registryPaused,
+        };
+      });
+      const t = ASSETS.length * PER;
+      const yieldAdapter = get<Address>(t + 9);
+      const principal = has ? (get<bigint>(t + 6) ?? 0n) : 0n;
+      return {
+        wallet,
+        vault,
+        predictedVault,
+        walletUsdc: get<bigint>(t) ?? 0n,
+        vaultUsdc: has ? (get<bigint>(t + 1) ?? 0n) : 0n,
+        routerAllowance: get<bigint>(t + 2) ?? 0n,
+        vaultUsdcAllowance: spenderVault === ZERO ? 0n : (get<bigint>(t + 3) ?? 0n),
+        borrowCapBps: BigInt(has ? (get<number | bigint>(t + 4) ?? 5000) : 5000),
+        yieldAdapter: yieldAdapter && yieldAdapter.toLowerCase() !== ZERO ? yieldAdapter : undefined,
+        earning: has
+          ? {
+              balance: get<bigint>(t + 5) ?? 0n,
+              principal,
+              feeOwed: earnFeeNow(get<bigint>(t + 7) ?? 0n, principal, BigInt(get<number | bigint>(t + 8) ?? 0), EARN_FEE_BPS, Math.floor(Date.now() / 1000)),
+            }
+          : undefined,
+        positions,
+        keeperAllowed: get<boolean>(t + 10),
+      };
+    },
+  };
+}

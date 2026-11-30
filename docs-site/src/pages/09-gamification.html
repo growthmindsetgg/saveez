@@ -1,0 +1,77 @@
+<article class="page" id="gamification" data-title="Streaks, XP and badges" data-section="Features" data-keywords="gamification streak xp level badges achievements rookie saver stacker confetti habit progress">
+  <p class="crumb">Features</p>
+  <h1>Streaks, XP and badges</h1>
+  <p class="lead">Investing works best as a habit. SaveEZ gives you XP, levels and badges for steady habits, like keeping a plan running and holding a mix of assets. Everything is worked out from what is on chain for your wallet, so it always matches your real portfolio.</p>
+  <div class="status-row"><span class="pill review">New</span><span class="pill live">Levels and badges built</span><span class="pill plan">Streak count: not read on chain yet</span></div>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>Every good money habit earns points. Start a recurring buy, hold your first stock, try a mix of three assets: each one gives you XP. Enough XP moves you up a level, from Rookie to Legend, and some milestones unlock a badge.</p>
+    <p>Points reward the habit, not the size of your wallet. A $5 weekly plan earns the same as a $5,000 one. The points have no cash value and are never a reason to buy something.</p>
+  </div>
+
+  <h2>How XP adds up</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>What you do</th><th class="num">XP</th></tr></thead>
+    <tbody>
+      <tr><td>Each different asset in your vault</td><td class="num">40</td></tr>
+      <tr><td>Each recurring plan running (each SIP, plus your payday plan)</td><td class="num">60</td></tr>
+      <tr><td>Each recurring buy that has run</td><td class="num">25</td></tr>
+      <tr><td>Each step of your current streak</td><td class="num">15</td></tr>
+      <tr><td>Each badge earned</td><td class="num">50</td></tr>
+    </tbody>
+  </table></div>
+  <p>XP is recalculated from your wallet every time the app loads it, so it can go down too: if you stop a plan or empty an asset, the XP for it goes away.</p>
+
+  <h2>Levels</h2>
+  <p>Level 2 needs 100 XP in total, level 3 needs 300, level 4 needs 600, level 5 needs 1,000, and so on (each level asks for 100 more than the step before). Your title follows your level:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th class="num">Level</th><th>Title</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>Rookie</td></tr>
+      <tr><td class="num">2</td><td>Saver</td></tr>
+      <tr><td class="num">3</td><td>Stacker</td></tr>
+      <tr><td class="num">4</td><td>Builder</td></tr>
+      <tr><td class="num">5</td><td>Compounder</td></tr>
+      <tr><td class="num">6</td><td>Tycoon</td></tr>
+      <tr><td class="num">7 and up</td><td>Legend</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Badges</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Badge</th><th>How to earn it</th></tr></thead>
+    <tbody>
+      <tr><td>First stack</td><td>Hold your first asset</td></tr>
+      <tr><td>Autopilot</td><td>Start a recurring buy</td></tr>
+      <tr><td>On a roll</td><td>4 SIP buys in a row</td></tr>
+      <tr><td>Unstoppable</td><td>12 SIP buys in a row</td></tr>
+      <tr><td>Mixed bag</td><td>Hold 3 different assets</td></tr>
+      <tr><td>Triple digits</td><td>Vault worth $100</td></tr>
+      <tr><td>Four figures</td><td>Vault worth $1,000</td></tr>
+      <tr><td>Generous</td><td>Send or open a gift box</td></tr>
+      <tr><td>Lazy money</td><td>Put idle USDG to work</td></tr>
+    </tbody>
+  </table></div>
+  <p>A new badge pops up once with a small celebration. Celebrations only fire after a confirmed transaction or a real milestone, never when you press a button, and they never cover a number, a fee or a step you need to read. With reduced motion turned on in your device settings, they fade in quietly or not at all.</p>
+
+  <h2>Streaks</h2>
+  <p>A streak counts consecutive scheduled periods in which your recurring buy ran. Miss a slot (for example because your wallet had no USDG that day) and the streak starts again.</p>
+  <div class="note">
+    {{INFO}}
+    <div class="note-body">
+      <p><strong>Not counted yet.</strong> Counting runs and streaks needs the history of past recurring buys, which the app does not read from the chain yet. Until it does, the streak and run counts stay at zero rather than being guessed, and a wallet with a plan running sees "plans on autopilot" instead. The streak badges unlock once this is in.</p>
+    </div>
+  </div>
+
+  <h2>How it is worked out</h2>
+  <p>Everything comes from one wallet's on-chain state: the assets and USDG in the vault, the active plans in SipRouter and Payroll, gift boxes sent or opened, and whether idle USDG is earning. There is no extra database and no server-side score, so nobody can grant or remove points by hand. The rules are pure functions in <code>web/lib/game.ts</code>, with tests in <code>web/lib/game.test.ts</code>.</p>
+
+  <h2>Edge cases and limits</h2>
+  <ul>
+    <li><strong>Vault value includes borrowed-against assets.</strong> The value badges count what is in the vault; a loan is not subtracted. They reward what you built, not your net worth.</li>
+    <li><strong>Old gifts.</strong> The app reads the newest 200 gift boxes, so a very old gift might not count. It never overcounts.</li>
+    <li><strong>A repaid loan leaves no trace.</strong> Only an open loan is visible on chain, so repaid loans do not count toward anything.</li>
+    <li><strong>Local fork points.</strong> XP earned on a local fork comes from fork money and disappears with the fork. Only Robinhood Chain mainnet counts.</li>
+  </ul>
+</article>

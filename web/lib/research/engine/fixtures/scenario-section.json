@@ -1,0 +1,417 @@
+{
+  "note": "TEST FIXTURE ONLY: a weekly section with hand-made scenario levels (price 92,000, daily ATR 2,600), kept from an earlier sample report to test the scenario outcome rule. Not market data, never shown in the app.",
+  "section": {
+    "assetId": "TESTASSET",
+    "status": "ok",
+    "recap": [
+      {
+        "text": "Sample: Bitcoin fell over the week, driven by fund flows.",
+        "factIds": [
+          "px.1w.change",
+          "news.1"
+        ]
+      }
+    ],
+    "chart": {
+      "1d": {
+        "interval": "1d",
+        "trend": "range",
+        "support": [
+          89500,
+          86000
+        ],
+        "resistance": [
+          95500,
+          99000
+        ],
+        "positionInRange": 0.42,
+        "patterns": [
+          {
+            "id": "pat.1d.range",
+            "kind": "range",
+            "interval": "1d",
+            "direction": "neutral",
+            "confidence": "medium",
+            "invalidation": 88000,
+            "asOf": "2026-11-20T21:00:00Z",
+            "detail": "Sample pattern found by code on 1d bars"
+          }
+        ],
+        "volatility": {
+          "atrPercentile": 0.5,
+          "volPercentile": 0.5,
+          "regime": "normal"
+        },
+        "factIds": [
+          "px.1d.last",
+          "ind.1d.atr14",
+          "ind.1d.rsi14"
+        ],
+        "text": [
+          {
+            "text": "Sample: daily bars show a range structure.",
+            "factIds": [
+              "px.1d.last",
+              "ind.1d.rsi14"
+            ]
+          }
+        ]
+      },
+      "1w": {
+        "interval": "1w",
+        "trend": "range",
+        "support": [
+          84000
+        ],
+        "resistance": [
+          104000
+        ],
+        "positionInRange": 0.4,
+        "patterns": [],
+        "volatility": {
+          "atrPercentile": 0.5,
+          "volPercentile": 0.5,
+          "regime": "normal"
+        },
+        "factIds": [
+          "px.1w.change"
+        ],
+        "text": [
+          {
+            "text": "Sample: weekly bars show a range structure.",
+            "factIds": [
+              "px.1w.change"
+            ]
+          }
+        ]
+      },
+      "1mo": {
+        "interval": "1mo",
+        "trend": "higher-highs-higher-lows",
+        "support": [
+          74000
+        ],
+        "resistance": [
+          110000
+        ],
+        "positionInRange": 0.5,
+        "patterns": [],
+        "volatility": {
+          "atrPercentile": 0.5,
+          "volPercentile": 0.5,
+          "regime": "normal"
+        },
+        "factIds": [
+          "px.1d.last"
+        ],
+        "text": [
+          {
+            "text": "Sample: monthly bars show a higher highs higher lows structure.",
+            "factIds": [
+              "px.1d.last"
+            ]
+          }
+        ]
+      }
+    },
+    "market": [
+      {
+        "text": "Sample: Treasury yields and the dollar were little changed, keeping the risk mood steady.",
+        "factIds": [
+          "macro.dgs10",
+          "macro.dxy",
+          "macro.vix"
+        ]
+      }
+    ],
+    "news": [
+      {
+        "text": "Sample: spot bitcoin funds saw mixed flows during the week.",
+        "factIds": [
+          "news.1"
+        ]
+      }
+    ],
+    "weekAhead": [
+      {
+        "id": "cal.2026-11-25.gdp",
+        "date": "2026-11-25",
+        "timeUtc": "13:30",
+        "kind": "gdp",
+        "name": "Sample: GDP second estimate",
+        "assetIds": [],
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "certainty": "confirmed"
+      },
+      {
+        "id": "cal.2026-11-26.pce",
+        "date": "2026-11-26",
+        "timeUtc": "13:30",
+        "kind": "pce",
+        "name": "Sample: PCE inflation",
+        "assetIds": [],
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "certainty": "confirmed"
+      }
+    ],
+    "scenarios": {
+      "bull": {
+        "text": "Sample: price clears the nearest resistance on firm demand.",
+        "factIds": [
+          "px.1d.last"
+        ],
+        "probability": 30,
+        "levels": [
+          95500,
+          99000
+        ],
+        "trigger": "Sample: a daily close above resistance"
+      },
+      "base": {
+        "text": "Sample: price stays between support and resistance.",
+        "factIds": [
+          "ind.1d.atr14"
+        ],
+        "probability": 45,
+        "levels": [
+          89500,
+          95500
+        ],
+        "trigger": "Sample: no surprise in the week's data"
+      },
+      "bear": {
+        "text": "Sample: a weak data print pushes price below support.",
+        "factIds": [
+          "macro.dgs2",
+          "news.1"
+        ],
+        "probability": 25,
+        "levels": [
+          89500,
+          86000
+        ],
+        "trigger": "Sample: a daily close below support"
+      }
+    },
+    "view": {
+      "view": "hold",
+      "conviction": "medium",
+      "levels": {
+        "buyZone": null,
+        "invalidation": 86900,
+        "support": [
+          89500,
+          86000
+        ],
+        "resistance": [
+          95500,
+          99000
+        ],
+        "basis": "invalidation = 1 ATR (ATR14 2600) below the nearest daily support 89500"
+      },
+      "reasons": [
+        {
+          "text": "Sample: the chart and fund flows support a hold view this week.",
+          "factIds": [
+            "px.1d.last",
+            "px.1w.change"
+          ]
+        },
+        {
+          "text": "Sample: market conditions are steady.",
+          "factIds": [
+            "macro.vix"
+          ]
+        }
+      ]
+    },
+    "borrowing": {
+      "assetId": "TESTASSET",
+      "lltv": 0.86,
+      "examples": [
+        {
+          "drop": 0.1,
+          "fromLimitUse": 0.5,
+          "toLimitUse": 0.5555555555555556
+        },
+        {
+          "drop": 0.2,
+          "fromLimitUse": 0.5,
+          "toLimitUse": 0.625
+        },
+        {
+          "drop": 0.3,
+          "fromLimitUse": 0.5,
+          "toLimitUse": 0.7142857142857143
+        }
+      ],
+      "dropToLimitAtHalfUse": 0.5,
+      "text": "Bitcoin can be borrowed against up to 86% of its value. A loan at 50% of the limit (43% of the collateral value) moves to 62.5% of the limit after a 20% fall. It reaches the limit after a 50% fall. SaveEZ's optional emergency rule sends the whole next SIP share to collateral when a loan gets close to the limit."
+    },
+    "debate": {
+      "bull": [
+        {
+          "text": "Sample: trend and flows point up.",
+          "factIds": [
+            "px.1w.change"
+          ]
+        }
+      ],
+      "bear": [
+        {
+          "text": "Sample: headline risk is high this week.",
+          "factIds": [
+            "news.1"
+          ]
+        }
+      ]
+    },
+    "facts": [
+      {
+        "id": "px.1d.last",
+        "kind": "price",
+        "label": "Sample: last daily close",
+        "value": 92000,
+        "unit": "USD",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "ind.1d.atr14",
+        "kind": "indicator",
+        "label": "Sample: average true range, 14 daily bars",
+        "value": 2600,
+        "unit": "USD",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "ind.1d.rsi14",
+        "kind": "indicator",
+        "label": "Sample: RSI 14 on daily bars",
+        "value": 47,
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "px.1w.change",
+        "kind": "price",
+        "label": "Sample: change over the week",
+        "value": -0.031,
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "news.1",
+        "kind": "news",
+        "label": "Sample: spot bitcoin funds saw mixed flows during the week",
+        "value": "headline",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z",
+        "tags": [
+          "markets"
+        ],
+        "certainty": "speculation"
+      },
+      {
+        "id": "pat.1d.range",
+        "kind": "pattern",
+        "label": "Sample: range on daily bars",
+        "value": "found by code",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "macro.dgs2",
+        "kind": "macro",
+        "label": "Sample: 2-year Treasury yield",
+        "value": 3.55,
+        "unit": "%",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "macro.dgs10",
+        "kind": "macro",
+        "label": "Sample: 10-year Treasury yield",
+        "value": 4.1,
+        "unit": "%",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "macro.dfii10",
+        "kind": "macro",
+        "label": "Sample: 10-year real yield",
+        "value": 1.75,
+        "unit": "%",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "macro.dxy",
+        "kind": "macro",
+        "label": "Sample: dollar index",
+        "value": 99.2,
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "macro.vix",
+        "kind": "macro",
+        "label": "Sample: VIX",
+        "value": 17.4,
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z"
+      },
+      {
+        "id": "cal.2026-11-25.gdp",
+        "kind": "calendar",
+        "label": "Sample: GDP second estimate",
+        "value": "gdp",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z",
+        "certainty": "confirmed"
+      },
+      {
+        "id": "cal.2026-11-26.pce",
+        "kind": "calendar",
+        "label": "Sample: PCE inflation",
+        "value": "pce",
+        "source": {
+          "name": "Sample data (not real market data)"
+        },
+        "asOf": "2026-11-20T21:00:00Z",
+        "certainty": "confirmed"
+      }
+    ]
+  }
+}

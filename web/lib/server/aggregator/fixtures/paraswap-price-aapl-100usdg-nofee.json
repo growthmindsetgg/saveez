@@ -1,0 +1,109 @@
+{
+  "_note": "Recorded 2026-11-29 from GET https://api.paraswap.io/prices?...&network=4663&version=6.2&includeContractMethods=swapExactAmountIn&partner=saveez&partnerFeeBps=0 (read-only). Asking for partnerFeeBps=0 gives partnerFee 0 and no destAmountAfterFee (audit D-W-05).",
+  "priceRoute": {
+    "blockNumber": 125921154,
+    "network": 4663,
+    "srcToken": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "srcDecimals": 6,
+    "srcAmount": "100000000",
+    "destToken": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+    "destDecimals": 18,
+    "destAmount": "277497289830564297",
+    "bestRoute": [
+      {
+        "percent": 100,
+        "swaps": [
+          {
+            "srcToken": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+            "srcDecimals": 6,
+            "destToken": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+            "destDecimals": 18,
+            "swapExchanges": [
+              {
+                "exchange": "metric-v1",
+                "srcAmount": "22000000",
+                "destAmount": "61077449171197249",
+                "percent": 22,
+                "poolAddresses": [
+                  "0x53df16ab27de3ed52c8aaae8679f4db3a1aacc9e"
+                ],
+                "poolIdentifiers": [
+                  "metric-v1_0x53df16ab27de3ed52c8aaae8679f4db3a1aacc9e"
+                ],
+                "data": {
+                  "gasUSD": "0.006352",
+                  "onchainToken0": "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9",
+                  "onchainToken1": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+                  "pool": "0x53df16ab27de3ed52c8aaae8679f4db3a1aacc9e",
+                  "zeroForOne": false
+                },
+                "targetExchange": "0x3c6c4fc94f1493b9d76c5e4c4cdedb444d3cc0a2",
+                "fallback": {
+                  "exchange": "uponrh",
+                  "srcAmount": "22000000",
+                  "destAmount": "61049754412780109",
+                  "percent": 22,
+                  "poolAddresses": [
+                    "0x19d55aba3e5d2c389b7011c634725136dfdcae33"
+                  ],
+                  "poolIdentifiers": [
+                    "uponrh_0x5fc5360d0400a0fd4f2af552add042d716f1d168_0xaf3d76f1834a1d425780943c99ea8a608f8a93f9_3000_60"
+                  ],
+                  "data": {
+                    "path": [
+                      {
+                        "currentFee": "500",
+                        "fee": "3000",
+                        "tickSpacing": "60",
+                        "tokenIn": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+                        "tokenOut": "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9"
+                      }
+                    ]
+                  },
+                  "targetExchange": "0xc062b870e813fca720f1e002c234369ab3ab9415"
+                }
+              },
+              {
+                "exchange": "uniswapv3",
+                "srcAmount": "78000000",
+                "destAmount": "216419840659367048",
+                "percent": 78,
+                "poolAddresses": [
+                  "0xaae0d815ee56e4092a5e5c2911e676fea50b2d6d"
+                ],
+                "poolIdentifiers": [
+                  "uniswapv3_0x5fc5360d0400a0fd4f2af552add042d716f1d168_0xaf3d76f1834a1d425780943c99ea8a608f8a93f9_500"
+                ],
+                "data": {
+                  "gasUSD": "0.002794",
+                  "path": [
+                    {
+                      "currentFee": "500",
+                      "fee": "500",
+                      "tokenIn": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+                      "tokenOut": "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9"
+                    }
+                  ]
+                },
+                "targetExchange": "0xcaf681a66d020601342297493863e78c959e5cb2"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "gasCostUSD": "0.012635",
+    "gasCost": "379700",
+    "side": "SELL",
+    "version": "6.2",
+    "contractAddress": "0x6a000f20005980200259b80c5102003040001068",
+    "tokenTransferProxy": "0x6a000f20005980200259b80c5102003040001068",
+    "contractMethod": "swapExactAmountIn",
+    "partnerFee": 0,
+    "srcUSD": "100.00",
+    "destUSD": "99.92",
+    "partner": "saveez",
+    "maxImpactReached": false,
+    "hmac": "787ac52e5b2a4cafa39d31038335ff76678de350"
+  }
+}

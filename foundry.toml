@@ -1,0 +1,30 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+solc = "0.8.28"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+remappings = [
+    "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+    "forge-std/=lib/forge-std/src/",
+]
+fs_permissions = [{ access = "read", path = "./test/fixtures" }, { access = "read-write", path = "./deployments" }]
+# Fork tests live in test/fork and only run with the "fork" profile.
+no_match_path = "test/fork/*"
+
+# Robinhood Chain mainnet fork tests (chain 4663): the real stock tokens, Chainlink feeds, Uniswap v3 pools,
+# Morpho markets and the Steakhouse USDG vault. Read only, nothing is sent.
+#   $env:FOUNDRY_PROFILE="fork"; forge test
+[profile.fork]
+no_match_path = "test/none/*"
+match_path = "test/fork/*"
+
+[rpc_endpoints]
+# Public endpoint (rate limited, keeps only about the last 10 minutes of state). Set ROBINHOOD_RPC_URL to a
+# provider URL (for example Alchemy) for deployments; the fork tests read it too when it is set.
+robinhood = "${ROBINHOOD_RPC_URL}"
+
+[lint]
+lint_on_build = false

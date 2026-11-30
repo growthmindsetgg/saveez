@@ -1,0 +1,61 @@
+<article class="page" id="networks" data-title="Mainnet and networks" data-section="Overview" data-keywords="mainnet robinhood chain 4663 arbitrum orbit network usdg eth gas bridge rpc alchemy blockscout explorer local fork anvil NEXT_PUBLIC_NETWORK deploy">
+  <p class="crumb">Overview</p>
+  <h1>Robinhood Chain</h1>
+  <p class="lead">SaveEZ runs on Robinhood Chain mainnet (chain id 4663), the network where Robinhood's tokenized stocks and ETFs live. There is no hosted test network: development and tests run on a private local copy of mainnet.</p>
+  <div class="status-row"><span class="pill live">Fork-tested</span><span class="pill plan">SaveEZ not deployed yet</span></div>
+
+  <div class="plain">
+    {{PLAIN}}
+    <p>Robinhood Chain is a blockchain built by Robinhood on Arbitrum technology. Network fees are paid in ETH, and SaveEZ counts every buy, payday and loan in USDG, a digital dollar from Paxos. Everything there is real money.</p>
+    <p>There is only one copy of the app. Builders practise on a private copy of the real chain that runs on their own computer, where nothing they do touches anyone's money.</p>
+  </div>
+
+  <h2>The network</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Item</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Chain id</td><td>4663 (an Arbitrum Orbit chain that settles to Ethereum)</td></tr>
+      <tr><td>Gas</td><td>ETH</td></tr>
+      <tr><td>Cash token</td><td>USDG (Global Dollar by Paxos), 6 decimals, <code>0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168</code></td></tr>
+      <tr><td>Assets in SaveEZ</td><td>22 Robinhood stock and ETF tokens (18 decimals each), 5 of them can be borrowed against. See <a href="#invest">Invest</a>.</td></tr>
+      <tr><td>Public RPC</td><td><code>https://rpc.mainnet.chain.robinhood.com</code>. Official, rate limited and not meant for production traffic.</td></tr>
+      <tr><td>Production RPC</td><td>A provider such as Alchemy (Robinhood's recommendation), set in <code>NEXT_PUBLIC_RPC_URL</code> for the app.</td></tr>
+      <tr><td>Explorer</td><td>Blockscout, <code>https://robinhoodchain.blockscout.com</code></td></tr>
+      <tr><td>Ordering</td><td>First come, first served, with no public mempool and no priority gas auctions. The sequencer drops transactions linked to sanctioned addresses.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Getting ETH and USDG there</h2>
+  <p>ETH reaches Robinhood Chain through the Arbitrum bridge linked from Robinhood's docs (<a href="https://docs.robinhood.com/chain/connecting" rel="noopener" target="_blank">docs.robinhood.com/chain/connecting</a>): send ETH from Ethereum and wait several minutes for it to arrive. Once you have ETH there, USDG can be swapped for on Robinhood Chain (for example on Uniswap); check Robinhood's docs for other ways in. SaveEZ does not run a bridge or a cash exchange.</p>
+
+  <h2>Why there is no test network</h2>
+  <p>Robinhood runs a test network (chain id 46630), but it has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so SaveEZ's buying, price checks and loans cannot run on it. Instead, every test runs on a fork: a private copy of Robinhood Chain mainnet on the developer's own computer, with the real tokens, pools, feeds, Morpho markets and the Steakhouse USDG vault, and no real money.</p>
+  <ul>
+    <li><strong>Contract fork tests.</strong> They run the real deploy logic on a fork, buy every one of the 22 assets, run recurring buys through the keeper (with its slippage cap), borrow and repay on all five Morpho markets, and earn in the Steakhouse vault. An end-to-end run on a fork, from the real deploy script to an agent-built plan, four keeper buys and a withdrawal, also passed.</li>
+    <li><strong>Click-testing the app.</strong> Run <code>anvil --fork-url https://rpc.mainnet.chain.robinhood.com --auto-impersonate</code> and point the app at it with <code>NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545</code> in <code>web/.env.local</code>. The <a href="#getting-started-local-fork-tools">local fork tools</a> then give a wallet ETH, USDG and stock tokens on the fork.</li>
+  </ul>
+
+  <h2>How the app picks its network</h2>
+  <p>There is only one: <code>web/lib/network.ts</code> sets Robinhood Chain, its explorer, its default RPC and USDG in one place, and no page hard-codes a chain id or an explorer. <code>NEXT_PUBLIC_NETWORK</code> may be <code>robinhood</code> or unset. A leftover value from the old Base setup stops the build with an error, and a production build also needs <code>NEXT_PUBLIC_SITE_URL</code>. The app treats an RPC on your own machine as a local fork and only then shows the fork tools.</p>
+
+  <h2>Deployment</h2>
+  <ul>
+    <li>SaveEZ is not deployed yet. Until it is, the app shows "Launching soon", and these docs list no SaveEZ contract addresses. The real token, price feed, pool and Morpho market addresses SaveEZ will use are on <a href="#contracts">Contracts and addresses</a>.</li>
+    <li>The deploy is run by the project owner from their own machine, never by an assistant or a server. The step-by-step guide is <code>docs/MAINNET.md</code> in the repository. Before it sends anything, the deploy script checks every pool, feed and Morpho market on chain and refuses to continue if one does not match.</li>
+    <li>Fees are fixed at deployment and capped in code at 20 bps. See <a href="#fees">Fees</a>.</li>
+  </ul>
+  <div class="note warn">
+    {{WARN}}
+    <div class="note-body">
+      <p><strong>Not independently audited yet.</strong> The contracts have tests on every money path, fork tests against real Robinhood Chain contracts and two rounds of internal review, but no outside audit so far. Open items are tracked in <code>docs/SECURITY-CHECKLIST.md</code>. Only put in money you can afford to lose.</p>
+    </div>
+  </div>
+
+  <h2>Edge cases and limits</h2>
+  <ul>
+    <li><strong>No sequencer uptime feed.</strong> Chainlink publishes no feed that says whether Robinhood Chain's sequencer is up, so the contracts cannot pause buys after an outage. They rely on a 26 hour price age limit, a minimum from the Chainlink price, the keeper slippage cap and the restricted trigger instead. The keeper should also skip runs when Robinhood's status page reports trouble.</li>
+    <li><strong>Prices freeze when markets close.</strong> Stock feeds publish on trading days and hold Friday's price over weekends and holidays, so recurring buys wait for the next update.</li>
+    <li><strong>Wrong network.</strong> If your wallet is on another chain, actions stay off until you switch.</li>
+    <li><strong>Issuer rules.</strong> Robinhood stock tokens are not for US persons and are restricted in some other countries, and their issuer can block addresses, pause or burn tokens. See <a href="#security">Security</a>.</li>
+  </ul>
+</article>
