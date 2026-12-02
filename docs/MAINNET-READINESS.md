@@ -12,7 +12,7 @@ Legend: **Done** (with evidence), **Not done** (who must do it), **Owner decisio
 
 Top blockers, in order:
 
-1. **Fee decision (owner).** Fees are fixed forever at deployment. The stated model ("0.15% confidential, 0.15% recurring") does not match the code: there is no confidential fee, and the code also charges borrow and earn fees of 0.1% a year. Decide first. See `docs/REVENUE-MODEL.md`.
+1. ~~Fee decision (owner).~~ **Decided 3 December 2026: option A** (D1): 0.15% on recurring buys, private payroll free, no code change. Borrow and earn stay 0.1% a year unless set to 0 in the deploy `.env`.
 2. **No independent audit** (checklist item E). Both audit rounds are internal, AI-assisted reviews.
 3. **No written legal review** of who may use SaveEZ (item F). Robinhood stock tokens are Reg S securities.
 4. ~~Keeper chain-health skip not built~~ **Partly done 3 December** (item G): the keeper skips a run on a latest block older than 5 minutes (configurable 60 s to 30 min) or an unreadable block. Open: the status page is not read by the bot (a person watches it), and whether 5 minutes or 60 seconds is the threshold (owner or team choice).
@@ -58,7 +58,7 @@ Working tree note: `git status --short` shows an untracked `broadcast/DeployRobi
 
 | # | Decision | Status | What to decide | Evidence |
 |---|---|---|---|---|
-| D1 | Fees | **Owner decision** | `SIP_FEE_BPS` (default 15), `BORROW_FEE_BPS` (10), `EARN_FEE_BPS` (10), each 0 to 20. Whether a confidential fee is wanted (options A to E). | `docs/REVENUE-MODEL.md`; `script/DeployRobinhood.s.sol:273-279` |
+| D1 | Fees | **Decided 3 December 2026: option A** | `SIP_FEE_BPS=15` (0.15% on recurring buys and the every-payday share). Private (confidential) payroll is free: no confidential fee. One-time buys, sells, gifts and salary paid out stay free. `BORROW_FEE_BPS` and `EARN_FEE_BPS` stay at the defaults (10 each, 0.1% a year) unless the owner sets them to 0 in the deploy `.env` before deploying. No code change. | `docs/REVENUE-MODEL.md` section 5, option A; `script/DeployRobinhood.s.sol:273-279` |
 | D2 | Fee recipient | **Owner decision** | A Safe or hardware wallet that can receive USDG, never an exchange address. Fixed forever. | `docs/MAINNET.md` step 1; audit D-C-13 |
 | D3 | Keeper address | **Owner decision** | A new gas-only wallet, made before deploying. Fixed forever in SipRouter and SellRouter. | `docs/MAINNET.md` step 1; script refuses keeper = deployer or fee recipient (`script/DeployRobinhood.s.sol:301`, `:306-307`) |
 | D4 | Keeper slippage cap | **Owner decision** | `KEEPER_MAX_SLIPPAGE_BPS`, 25 to 300, default 100 (1%). Lower is safer if the key leaks; higher means fewer refused keeper buys. | `script/DeployRobinhood.s.sol:160-162`; audit D-C-02 |

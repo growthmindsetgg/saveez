@@ -91,7 +91,9 @@ Also, because of how private pay works (see `docs/FAIRBLOCK-PRIVATE-PAYROLL.md`)
 - When a team member collects and invests a share, that is a **one-time** buy, which is free. So today a private payday earns SaveEZ nothing at all.
 - Fairblock is not on Robinhood Chain (mainnet or testnet), so none of this can run yet anyway.
 
-## 5. Options for the owner (no decision taken here)
+## 5. Options for the owner
+
+**Owner decision, 3 December 2026: option A.** Keep the code as it is: 0.15% on recurring buys (and the every-payday share), private payroll free, no confidential fee. Borrow and earn stay 0.1% a year (the `.env` defaults) unless set to 0 before deploying.
 
 Fees are fixed at deployment, so any on-chain fee change must be decided and built **before** the mainnet deployment. Changing it afterwards means a new deployment and asking every person to move.
 
