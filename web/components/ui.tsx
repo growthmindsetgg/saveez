@@ -252,10 +252,10 @@ export function PageHeader({
 export type CardVariant = "flat" | "block" | "sunken" | "feature";
 
 /**
- * A card. Loudness (docs/DESIGN.md):
- * - `flat` (default): white surface, 1px hairline, no shadow. Almost every card.
- * - `block`: 2px black rim and a 4px hard shadow. The ONE hero card per screen (portfolio total,
- *   the active onboarding step). `feature` is the same thing under the audit's name.
+ * A card (DIRECTION-V3 5.4):
+ * - `flat` (default): surface, 1px hairline, radius 12, the faintest shadow. Almost every card.
+ * - `block`: "the hero card": the same plus a slightly deeper soft shadow. One per screen (portfolio
+ *   total, the active onboarding step). `feature` is the same thing under the audit's name.
  * - `sunken`: no border, sunken ground, for grouped secondary information.
  */
 export function Card({
@@ -290,12 +290,10 @@ export function Card({
       data-variant={level === "flat" ? undefined : level}
       className={cx(
         "min-w-0 rounded-lg",
-        level === "block"
-          ? "border-2 border-rim bg-surface shadow-hard-2"
-          : level === "sunken"
-            ? "bg-sunken"
-            : "border border-line bg-surface",
-        flush ? "overflow-hidden" : "p-4 sm:p-6",
+        // Satin face, shade-side bottom hairline and a two-part contact shadow (FINISH-LAYER R1); the block
+        // variant reads data-variant="block" for the deeper shadow.
+        level === "sunken" ? "bg-sunken" : "surface-card",
+        flush ? "overflow-hidden" : "p-4 sm:p-5",
         className,
       )}
     >
@@ -320,7 +318,7 @@ export function Card({
 /** The quiet text link used in card headers and table bars ("Edit plan", "Repay"). */
 export function TextLink({ children, className = "" }: { children: ReactNode; className?: string }) {
   // `hit` gives the small link text a 44px touch area on phones without changing its look.
-  return <span className={cx("hit text-caption font-semibold text-ink hover:text-brand-ink", className)}>{children}</span>;
+  return <span className={cx("hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4", className)}>{children}</span>;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -337,19 +335,44 @@ export function RealBadge({ children = "Real" }: { children?: ReactNode }) {
 }
 
 /**
- * A small status label. Sentence case, never all caps. Count badges use the default neutral tone;
- * "brand" (chartreuse) is only for a status that asks the person to act, never for a count.
+ * Testnet honesty marker (audit BR-1, DIRECTION-V3 8.4): a neutral badge with the amber dot, on cards
+ * fed by test contracts. Replaces "Test deployment"; never removed, and never a "Real" badge on testnet.
  */
-export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "brand" | "grow" | "warn" | "danger"; children: ReactNode }) {
+export function TestDataBadge({ children = "Test data" }: { children?: ReactNode }) {
+  return (
+    <Badge tone="neutral">
+      <i aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn-dot" />
+      {children}
+    </Badge>
+  );
+}
+
+/**
+ * A small status label (DIRECTION-V3 6.4): 20px pill, 12px 500, sentence case, never all caps. Count
+ * badges use the default neutral tone. "info" is cobalt on cobalt-soft; "brand" is an older name that
+ * now renders as info (chartreuse never sits on a light surface). `dot` adds a leading 6px dot for
+ * live states.
+ */
+export function Badge({
+  tone = "neutral",
+  dot = false,
+  children,
+}: {
+  tone?: "neutral" | "info" | "brand" | "grow" | "warn" | "danger";
+  dot?: boolean;
+  children: ReactNode;
+}) {
   const styles = {
-    neutral: "border-line bg-sunken text-ink-soft",
-    brand: "border-rim bg-brand text-on-brand",
-    grow: "border-current/20 bg-grow-soft text-grow",
-    warn: "border-current/20 bg-warn-soft text-warn",
-    danger: "border-current/20 bg-danger-soft text-danger",
+    neutral: "bg-sunken text-ink-soft",
+    info: "bg-cobalt-soft text-brand-ink",
+    brand: "bg-cobalt-soft text-brand-ink",
+    grow: "bg-grow-soft text-grow",
+    warn: "bg-warn-soft text-warn",
+    danger: "bg-danger-soft text-danger",
   }[tone];
   return (
-    <span className={cx("inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-sm border px-2 text-caption font-medium", styles)}>
+    <span className={cx("inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-caption font-medium", styles)}>
+      {dot && <i aria-hidden className={cx("h-1.5 w-1.5 shrink-0 rounded-full", tone === "warn" ? "bg-warn-dot" : "bg-current")} />}
       {children}
     </span>
   );
@@ -501,6 +524,93 @@ export function Stat({
   );
 }
 
+/** "▲ 4.9%" on grow-soft, "▼ 1.2%" on danger-soft, neutral on sunken for zero. Never colour alone. */
+export function DeltaPill({ value, children }: { value: number; children: ReactNode }) {
+  const up = value > 0;
+  const down = value < 0;
+  return (
+    <span
+      className={cx(
+        "inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.5 text-caption font-medium tabular-nums",
+        up ? "bg-grow-soft text-grow" : down ? "bg-danger-soft text-danger" : "bg-sunken text-ink-soft",
+      )}
+    >
+      <span aria-hidden>{up ? "▲" : down ? "▼" : "•"}</span>
+      <span className="sr-only">{up ? "Up " : down ? "Down " : ""}</span>
+      {children}
+    </span>
+  );
+}
+
+/**
+ * A KPI tile (DIRECTION-V3 6.6): a 16px quiet icon and a muted label, the figure, a muted subline that
+ * says what it compares to, and an optional delta pill. `hero` makes the figure display-1 and lets the
+ * tile span two columns in a grid.
+ */
+export function KpiTile({
+  label,
+  value,
+  sub,
+  delta,
+  icon,
+  tip,
+  hero = false,
+  material = "satin",
+  aside,
+  className = "",
+}: {
+  label: string;
+  value: ReactNode;
+  sub?: ReactNode;
+  delta?: ReactNode;
+  icon?: ReactNode;
+  tip?: ReactNode;
+  hero?: boolean;
+  /**
+   * "satin" (default): the paper card. "vault": the screen's one ink showpiece (FINISH-LAYER R5): satin
+   * metal, a static reflection window on the right and a hover sweep that never crosses a number.
+   */
+  material?: "satin" | "vault";
+  /** Content for the vault card's right side (the plan dots), inside the shine window. */
+  aside?: ReactNode;
+  className?: string;
+}) {
+  const vault = material === "vault";
+  return (
+    <section
+      className={cx(
+        "flex min-h-28 min-w-0 flex-col px-5 py-4",
+        vault ? "vault focus-on-ink" : "surface-card rounded-lg",
+        hero && "sm:col-span-2",
+        className,
+      )}
+    >
+      {vault && (
+        <span aria-hidden className="vault-shine">
+          <i />
+        </span>
+      )}
+      <div className="flex items-center gap-2 text-small font-medium text-muted">
+        {icon && (
+          <span aria-hidden className="grid h-4 w-4 shrink-0 place-items-center text-icon-quiet">
+            {icon}
+          </span>
+        )}
+        <LabelTip label={label} tip={tip} />
+      </div>
+      <div className={cx("figure mt-2 break-words text-ink", hero ? "text-display-1" : "text-title")}>{value}</div>
+      {(sub || delta) && (
+        // On the vault card the figure column keeps to the left 55%: the shine window and the plan dots own the right.
+        <div className={cx("mt-auto flex flex-wrap items-center justify-between gap-2 pt-2 text-caption text-muted", vault && "sm:max-w-[55%]")}>
+          <div className="min-w-0 flex-1">{sub}</div>
+          {delta}
+        </div>
+      )}
+      {aside && <div className="vault-aside mt-4 sm:mt-0">{aside}</div>}
+    </section>
+  );
+}
+
 /* ------------------------------------------------------------------------------------------------
    Controls
 ------------------------------------------------------------------------------------------------ */
@@ -526,7 +636,7 @@ export function FillAmount({ onFill, children, label }: { onFill: () => void; ch
       type="button"
       onClick={onFill}
       aria-label={label}
-      className="hit font-semibold text-brand-ink underline decoration-dotted underline-offset-2 transition-colors hover:decoration-solid"
+      className="hit font-medium text-brand-ink underline decoration-dotted underline-offset-2 transition-colors hover:decoration-solid"
     >
       {children}
     </button>
@@ -534,11 +644,12 @@ export function FillAmount({ onFill, children, label }: { onFill: () => void; ch
 }
 
 /**
- * Input block (Flat): a 1px functional edge (line-strong, 3:1 in both themes). Focus darkens the
- * edge to ink and shows the 2px focus ring around the whole field (suffix included). No shadow.
+ * Input block (DIRECTION-V3 6.2): a 1px functional edge (line-strong, 3:1 in both themes), radius 8.
+ * Focus turns the edge cobalt (the 3:1 indicator) with a soft 3px halo around the whole field, suffix
+ * included. No offset ring on fields.
  */
 const INPUT_SHELL =
-  "flex items-center rounded-md border border-line-strong bg-surface transition-colors duration-150 hover:border-ink-soft focus-within:border-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus";
+  "flex items-center rounded-md border border-line-strong bg-surface transition-[border-color,box-shadow] duration-150 hover:border-ink-soft focus-within:border-focus focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--focus)_18%,transparent)] has-[:focus-visible]:outline-none";
 
 /** Label row for a form control: the <label> names the control, the (i) sits beside it, outside the label. */
 export function FieldLabel({ htmlFor, label, tip, className = "" }: { htmlFor: string; label: string; tip?: ReactNode; className?: string }) {
@@ -579,9 +690,9 @@ export function Field({
           {...props}
           id={inputId}
           aria-describedby={hint ? hintId : props["aria-describedby"]}
-          className={cx("min-h-12 w-full min-w-0 rounded-md bg-transparent px-3.5 font-medium tabular-nums text-ink outline-none placeholder:font-normal placeholder:text-faint", INPUT_TEXT)}
+          className={cx("min-h-12 w-full min-w-0 rounded-md bg-transparent px-3 font-medium tabular-nums text-ink outline-none placeholder:font-normal placeholder:text-faint", INPUT_TEXT)}
         />
-        {suffix && <span className="whitespace-nowrap pr-3.5 text-small font-medium text-muted">{suffix}</span>}
+        {suffix && <span className="whitespace-nowrap pr-3 text-small text-muted">{suffix}</span>}
       </span>
       {hint && (
         <span id={hintId} className="mt-1.5 block text-caption text-muted">
@@ -648,7 +759,7 @@ export function Select({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className={cx(
-            "min-h-12 w-full min-w-0 cursor-pointer appearance-none truncate rounded-md border border-line-strong bg-surface pl-3.5 pr-9 font-medium text-ink transition-colors duration-150 hover:border-ink-soft focus-visible:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+            "min-h-12 w-full min-w-0 cursor-pointer appearance-none truncate rounded-md border border-line-strong bg-surface pl-3 pr-9 font-medium text-ink transition-[border-color,box-shadow] duration-150 hover:border-ink-soft focus-visible:border-focus focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--focus)_18%,transparent)] focus-visible:outline-none sm:min-h-10",
             INPUT_TEXT,
           )}
         >
@@ -658,8 +769,8 @@ export function Select({
             </option>
           ))}
         </select>
-        <svg aria-hidden viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink">
-          <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+        <svg aria-hidden viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-icon-quiet">
+          <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </span>
     </div>
@@ -667,18 +778,27 @@ export function Select({
 }
 
 /**
- * Selected-state tone for Segmented, PillTabs and Chip (docs/DESIGN.md "Chartreuse means act here").
- * - "ink" (default): ink fill, canvas text. Every ordinary choice: amounts, days, timeframes, filters.
- * - "brand": chartreuse fill with a black rim. Only the main mode switch of a screen.
- * - "quiet": surface fill with a hairline on the sunken track, ink text. Navigation-like switches.
+ * Selected-state tone for Segmented, PillTabs and Chip (DIRECTION-V3 6.3 and 6.4).
+ * - "ink" (default): for chips and pill tabs, the primary fill (ink on light, near-white on dark). For
+ *   Segmented, the calm surface thumb on the sunken track.
+ * - "strong": the primary fill on a Segmented too. Only the main mode switch of a screen (Once /
+ *   Recurring on Invest, Market / Limit on Sell). "brand" is the older name for it.
+ * - "quiet": the surface thumb with a hairline. Navigation-like switches.
+ * Chartreuse is never a selected state.
  */
-export type SelectTone = "ink" | "brand" | "quiet";
+export type SelectTone = "ink" | "strong" | "brand" | "quiet";
 
+const ON_PRIMARY =
+  "lacquer-hi border-transparent bg-primary text-on-primary [&_.text-muted]:text-on-primary/75 [&_.text-faint]:text-on-primary/75 [&_.text-ink-soft]:text-on-primary [&_.text-ink]:text-on-primary [&_.text-brand-ink]:text-on-primary";
+const THUMB = "border-transparent bg-thumb text-ink shadow-thumb";
 const SELECTED: Record<SelectTone, string> = {
-  ink: "border-ink bg-ink text-canvas [&_.text-muted]:text-canvas/75 [&_.text-faint]:text-canvas/75 [&_.text-ink-soft]:text-canvas [&_.text-ink]:text-canvas [&_.text-brand-ink]:text-canvas",
-  brand: "border-rim bg-brand text-on-brand [&_.text-muted]:text-on-brand/70 [&_.text-brand-ink]:text-on-brand",
-  quiet: "border-line-strong bg-surface text-ink",
+  ink: ON_PRIMARY,
+  strong: ON_PRIMARY,
+  brand: ON_PRIMARY,
+  quiet: THUMB,
 };
+/** Segmented: the default and "quiet" tones are the surface thumb; "strong" (and "brand") are primary. */
+const SEGMENT_THUMB: Record<SelectTone, string> = { ink: THUMB, quiet: THUMB, strong: ON_PRIMARY, brand: ON_PRIMARY };
 
 /** A row of mutually exclusive choices with a sliding highlight. */
 export function Segmented<T extends string>({
@@ -699,30 +819,31 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
   /** Tighter segments for many short options (chart timeframes) so labels never truncate on phones. */
   compact?: boolean;
-  /** Selected-state tone. Default "ink"; "brand" only for the main mode switch of a screen. */
+  /** Selected-state tone. Default: the surface thumb; "strong" only for the main mode switch of a screen. */
   tone?: SelectTone;
 }) {
   const index = Math.max(0, options.findIndex((o) => o.value === value));
-  const selectedText = tone === "ink" ? "text-canvas" : tone === "brand" ? "text-on-brand" : "text-ink";
+  const strong = tone === "strong" || tone === "brand";
+  const selectedText = strong ? "text-on-primary" : "text-ink";
   return (
     <div>
       {label && <span className="mb-1.5 block text-small font-medium text-ink-soft">{label}</span>}
       <div
         role="radiogroup"
         aria-label={ariaLabel ?? label}
-        className="relative grid rounded-md border border-line-strong bg-sunken p-[3px]"
+        className="relative grid rounded-md bg-sunken p-0.5"
         style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       >
-        {/* The highlight slides under the chosen option (transform only). */}
+        {/* The thumb slides under the chosen option (transform only, 180ms). */}
         <span
           aria-hidden
           className={cx(
-            "absolute inset-y-[3px] rounded-sm border transition-transform duration-200 ease-[var(--ease-in-out)] motion-reduce:transition-none",
-            SELECTED[tone],
+            "absolute inset-y-0.5 rounded-sm border transition-transform duration-[180ms] ease-in-out motion-reduce:transition-none",
+            SEGMENT_THUMB[tone],
           )}
           style={{
-            width: `calc((100% - 6px) / ${options.length})`,
-            left: "3px",
+            width: `calc((100% - 4px) / ${options.length})`,
+            left: "2px",
             transform: `translateX(${index * 100}%)`,
           }}
         />
@@ -735,7 +856,7 @@ export function Segmented<T extends string>({
             aria-label={o.ariaLabel}
             onClick={() => onChange(o.value)}
             className={cx(
-              "relative z-10 min-h-11 rounded-sm text-small font-semibold transition-colors duration-200 sm:min-h-9",
+              "relative z-10 min-h-11 rounded-sm text-small font-medium transition-colors duration-150 sm:min-h-8",
               compact ? "px-0.5 sm:px-3" : "truncate px-3",
               o.value === value ? selectedText : "text-muted hover:text-ink",
             )}
@@ -760,7 +881,7 @@ export function PillTabs<T extends string>({
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
   ariaLabel: string;
-  /** Selected-state tone. Default "ink"; "brand" only for the main mode switch of a screen. */
+  /** Selected-state tone. Default "ink" (the primary fill). */
   tone?: SelectTone;
 }) {
   return (
@@ -773,7 +894,7 @@ export function PillTabs<T extends string>({
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "press-flat min-h-11 rounded-md border px-3.5 text-small font-semibold transition-colors duration-150 sm:min-h-9",
+            "press-flat min-h-11 rounded-md border px-3 text-small font-medium transition-colors duration-150 sm:min-h-8",
             o.value === value ? SELECTED[tone] : "border-transparent text-ink-soft hover:bg-hover hover:text-ink",
           )}
         >
@@ -795,7 +916,7 @@ export function Chip({
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   active?: boolean;
   size?: "sm" | "md";
-  /** Selected-state tone. Default "ink"; "brand" only for the main choice of a screen. */
+  /** Selected-state tone. Default "ink" (the primary fill). */
   tone?: SelectTone;
 }) {
   return (
@@ -806,8 +927,8 @@ export function Chip({
       className={cx(
         // Flat: no shadow, 1px edge in every state so selecting never shifts the layout. Nested muted or
         // accent text follows the selected colours.
-        "press-flat inline-flex items-center gap-1.5 rounded-sm border font-semibold disabled:cursor-not-allowed disabled:opacity-60",
-        size === "sm" ? "min-h-11 px-2.5 text-caption sm:min-h-8" : "min-h-11 px-3 text-small sm:min-h-9",
+        "press-flat inline-flex items-center gap-1.5 rounded-full border font-medium disabled:cursor-not-allowed disabled:opacity-60",
+        size === "sm" ? "min-h-11 px-2.5 text-caption sm:min-h-7" : "min-h-11 px-3 text-small sm:min-h-8",
         active ? SELECTED[tone] : "border-line-strong bg-surface text-ink hover:bg-hover disabled:hover:bg-surface",
         className,
       )}
@@ -833,8 +954,8 @@ export function AssetIcon({ asset, icon, size = 32 }: { asset?: Asset; icon?: st
   const path = LOGO_MODE === "brand" ? ASSET_LOGOS[key] : undefined;
   const disc = ASSET_DISC[key] ?? { style: "mark" as const, mark: (asset?.name ?? key).slice(0, 1).toUpperCase() };
   const style = path ? disc.style : "mark";
-  // Logos sit in a crisp 1px edge (whole pixels only).
-  const ring = "inset 0 0 0 1px var(--outline)";
+  // Logos sit in a faint 1px inner ring (whole pixels only).
+  const ring = "inset 0 0 0 1px var(--logo-ring)";
 
   if (style === "coin" && path)
     return (
@@ -863,7 +984,7 @@ export function AssetIcon({ asset, icon, size = 32 }: { asset?: Asset; icon?: st
           className="font-sans"
           style={{
             fontSize: letters.length > 2 ? Math.round(MARK_FONT[px] * 0.8) : MARK_FONT[px],
-            fontWeight: 650,
+            fontWeight: 600,
             letterSpacing: "-0.01em",
             lineHeight: 1,
           }}
@@ -912,9 +1033,9 @@ export function SplitBar({ parts, height = 8 }: { parts: { key: string; value: n
   const total = parts.reduce((a, p) => a + p.value, 0);
   return (
     <div
-      // Flat bar: a 1px functional edge (3:1) so the lightest part keeps a visible boundary, and 2px
-      // gaps on a sunken track keep the parts apart. No black outline.
-      className="box-content flex w-full gap-[2px] overflow-hidden rounded-xs border border-line-strong bg-sunken"
+      // DIRECTION-V3 6.7.2: radius 4, 2px gaps between parts, no border. Callers put the numbers in a
+      // legend, so the lighter ramp steps never carry meaning on their own.
+      className="flex w-full gap-[2px] overflow-hidden rounded-xs"
       style={{ height }}
       role="img"
       aria-label={parts
@@ -926,7 +1047,7 @@ export function SplitBar({ parts, height = 8 }: { parts: { key: string; value: n
         parts
           .filter((p) => p.value > 0)
           .map((p) => (
-            <span key={p.key} className="h-full min-w-0" style={{ flexGrow: (p.value / total) * 100, flexBasis: 0, background: p.color }} />
+            <span key={p.key} className="h-full min-w-0" style={{ flexGrow: (p.value / total) * 100, flexBasis: 0, backgroundColor: p.color, backgroundImage: "var(--gloss-pill)" }} />
           ))
       ) : (
         <span className="h-full w-full bg-sunken" />
@@ -935,7 +1056,7 @@ export function SplitBar({ parts, height = 8 }: { parts: { key: string; value: n
   );
 }
 
-/** Greyscale ramp for split bars, so the bar stays calm next to the coloured logos. */
+/** The one-hue data ramp for split bars (split-1..4 map to data-1, 2, 3 and 5 in globals.css). */
 export const SPLIT_COLORS = ["var(--split-1)", "var(--split-2)", "var(--split-3)", "var(--split-4)"];
 /** Colour for part `i`. With `n` parts above four, the ramp blends evenly from darkest to lightest. */
 export const splitColor = (i: number, n?: number) =>
@@ -958,7 +1079,7 @@ export function HealthMeter({ health, compact = false }: { health: number | unde
   return (
     <div>
       <div
-        className="relative box-content h-2 rounded-full border border-line-strong bg-sunken"
+        className="relative h-2 rounded-full bg-sunken"
         role="meter"
         aria-label="Loan health"
         aria-valuemin={H_MIN}
@@ -970,15 +1091,15 @@ export function HealthMeter({ health, compact = false }: { health: number | unde
         <span className="absolute inset-y-0 bg-zone-warn" style={{ left: `${liq}%`, width: `${warn - liq}%` }} />
         {has && (
           <span
-            className={cx("absolute inset-y-0 rounded-full transition-colors duration-200", fill)}
+            className={cx("gloss-pill absolute inset-y-0 rounded-full transition-colors duration-200", fill)}
             style={{ left: `${warn}%`, width: `${Math.max(0, pct - warn)}%` }}
           />
         )}
-        <span className="absolute -top-[5px] h-[18px] w-0.5 bg-danger" style={{ left: `${liq}%` }} />
+        <span className="absolute -top-1 h-4 w-0.5 rounded-full bg-ink" style={{ left: `${liq}%` }} />
         {has && (
           <span
-            className="absolute -top-[7px] h-[22px] w-[6px] rounded-xs border-2 border-ink bg-surface"
-            style={{ left: `calc(${pct}% - 3px)` }}
+            className="absolute -top-0.5 h-3 w-3 rounded-full bg-surface shadow-[0_0_0_2px_var(--ink)]"
+            style={{ left: `calc(${pct}% - 6px)` }}
           />
         )}
       </div>
@@ -1260,33 +1381,36 @@ export function AddressLink({ address, label }: { address: string; label?: strin
 }
 
 /**
- * An empty state (Flat): what goes here, how it gets filled, and at most one action. A dashed
- * hairline, no halftone, no decoration. Left aligned in the app; `align="center"` for marketing.
+ * An empty state (DIRECTION-V3 6.8): no border, a 40px sunken circle with a quiet glyph, an optional
+ * 15px title, one or two muted lines and at most one action. Centred by default; `align="start"` for a
+ * left-aligned column. Never dashed borders, halftone or illustrations.
  */
 export function Empty({
   children,
   title,
   action,
-  align = "start",
+  align = "center",
 }: {
   /** One or two plain sentences. */
   children: ReactNode;
-  /** Optional headline (18px). */
+  /** Optional headline (15px). */
   title?: ReactNode;
   /** Optional single action, usually one Button or a buttonClass() link. */
   action?: ReactNode;
   align?: "start" | "center";
 }) {
+  const center = align === "center";
   return (
-    <div
-      className={cx(
-        "rounded-lg border border-dashed border-line-strong px-4 py-6 sm:px-6",
-        align === "center" ? "text-center" : "text-left",
-      )}
-    >
-      {title && <p className="mb-1 text-heading font-semibold text-ink">{title}</p>}
-      <div className="text-small text-muted">{children}</div>
-      {action && <div className={cx("mt-4 flex", align === "center" && "justify-center")}>{action}</div>}
+    <div className={cx("flex flex-col px-4 py-8 sm:px-6", center ? "items-center text-center" : "items-start text-left")}>
+      <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-sunken text-icon-quiet">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z" />
+          <path d="M4 8.5 12 13l8-4.5M12 13v7" />
+        </svg>
+      </span>
+      {title && <p className="mt-3 text-[15px] font-semibold leading-[22px] text-ink">{title}</p>}
+      <div className={cx("max-w-[44ch] text-small text-muted", title ? "mt-1" : "mt-3")}>{children}</div>
+      {action && <div className="mt-4 flex">{action}</div>}
     </div>
   );
 }

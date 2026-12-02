@@ -1,16 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo, Dela_Gothic_One, Geist_Mono, Public_Sans } from "next/font/google";
+import { Geist_Mono, Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
 import { JsonLd } from "@/components/agent/json-ld";
 import { WebMcp } from "@/components/agent/webmcp";
 import { Providers } from "@/components/providers";
 import { BRAND } from "@/lib/brand";
 
-const sans = Public_Sans({ variable: "--font-public", subsets: ["latin"] });
+// One family for the UI, headings and figures (DIRECTION-V3 4.1). Variable weight; tabular figures via tnum.
+const sans = Hanken_Grotesk({ variable: "--font-hanken", subsets: ["latin"] });
+// Addresses and IDs only.
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-const display = Dela_Gothic_One({ variable: "--font-dela", subsets: ["latin"], weight: "400" });
-// Heading face (--font-display in globals.css). Variable font with the width axis, used at wdth 115.
-const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });
 
 const DESCRIPTION = `${BRAND.name}. ${BRAND.tagline}. ${BRAND.description}`;
 
@@ -45,8 +44,8 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   colorScheme: "light dark",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f6f7f1" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0f2e" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f6f3" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0c0a" },
   ],
 };
 
@@ -55,7 +54,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${sans.variable} ${geistMono.variable} ${display.variable} ${archivo.variable} h-full antialiased`}
+      className={`${sans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full">
         <a href="#main" className="skip-link">

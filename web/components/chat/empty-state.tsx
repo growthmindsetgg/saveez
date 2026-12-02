@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useConnect } from "wagmi";
 import { Button, Chip } from "@/components/ui";
+import { ConnectButton } from "@/components/wallet/connect-button";
 import { CASH } from "@/lib/network";
 import { ChatChip, type StarterChip } from "./chips";
 
@@ -119,12 +119,12 @@ export function EmptyState({
 
       <ul className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2" aria-label="What the assistant can do">
         {TILES.map((t) => (
-          <li key={t.key} className="flex flex-col rounded-[14px] border-2 border-outline bg-sunken p-3">
+          <li key={t.key} className="flex flex-col rounded-lg border border-line bg-sunken p-3">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border-2 border-outline bg-brand text-on-brand">{t.icon}</span>
-              <span className="text-[13px] font-bold text-ink">{t.title}</span>
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-sm bg-thumb text-ink shadow-thumb">{t.icon}</span>
+              <span className="text-[13px] font-semibold text-ink">{t.title}</span>
               {lockLabel && (
-                <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-muted">
+                <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-muted">
                   <svg aria-hidden width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="square">
                     <rect x="5" y="11" width="14" height="10" rx="1.5" />
                     <path d="M8 11V8a4 4 0 0 1 8 0v3" />
@@ -174,15 +174,15 @@ function Gate({ mode }: { mode: EmptyMode }) {
   if (mode.kind === "signed_out") return <ConnectBox />;
   if (mode.kind === "view_only")
     return (
-      <div className="space-y-2.5 rounded-[14px] border-2 border-outline bg-popover p-3">
+      <div className="space-y-2.5 rounded-lg border border-line bg-popover p-3">
         <p className="text-[13px] text-ink">Read-only view: connect your own wallet to chat.</p>
-        <ConnectButton />
+        <ConnectButton size="sm" />
       </div>
     );
   if (mode.kind === "no_database")
-    return <p className="rounded-[14px] border-2 border-outline bg-popover p-3 text-[13px] text-muted">The assistant needs the account database, which is not connected on this site.</p>;
+    return <p className="rounded-lg border border-line bg-popover p-3 text-[13px] text-muted">The assistant needs the account database, which is not connected on this site.</p>;
   return (
-    <div className="space-y-2.5 rounded-[14px] border-2 border-outline bg-popover p-3">
+    <div className="space-y-2.5 rounded-lg border border-line bg-popover p-3">
       <p className="text-[13px] leading-relaxed text-ink">Sign in once with your wallet so the assistant can read your own balances.</p>
       <Button size="sm" disabled={mode.busy} onClick={mode.onSignIn}>
         Sign in (1 free signature, no transaction)
@@ -194,22 +194,10 @@ function Gate({ mode }: { mode: EmptyMode }) {
 
 function ConnectBox() {
   return (
-    <div className="space-y-2.5 rounded-[14px] border-2 border-outline bg-popover p-3">
+    <div className="space-y-2.5 rounded-lg border border-line bg-popover p-3">
       <p className="text-[13px] text-ink">Connect your wallet to chat about your own balances and loans.</p>
-      <ConnectButton />
+      {/* The shared wallet picker (every discovered wallet, last used first, plain connect errors). */}
+      <ConnectButton size="sm" />
     </div>
-  );
-}
-
-function ConnectButton() {
-  const { connectors, connect, isPending } = useConnect();
-  const first = connectors[0];
-  return (
-    <>
-      <Button size="sm" disabled={isPending || !first} onClick={() => first && connect({ connector: first })}>
-        {isPending ? "Connecting..." : "Connect wallet"}
-      </Button>
-      {!first && <p className="text-xs text-danger">No wallet found. Install a browser wallet such as Coinbase Wallet or MetaMask.</p>}
-    </>
   );
 }

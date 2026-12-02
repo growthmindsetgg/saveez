@@ -29,6 +29,12 @@ export type CardReads = {
   gift?: BuildContext["gift"];
   /** Sell, limit sell and cancel cards: SellRouter and PriceGuard reads (lib/chat/usePlan.ts). */
   sell?: BuildContext["sell"];
+  /** Borrow, lock and rebalance cards: each borrowable token's oraclePaused() flag. */
+  oraclePaused?: BuildContext["oraclePaused"];
+  /** Borrow cards: each borrowable token's allowance to the vault (lock from the wallet). */
+  assetAllowances?: BuildContext["assetAllowances"];
+  /** False when the balances could not be read (audit C-03): every card is refused. */
+  balancesKnown?: boolean;
 };
 
 /**
@@ -55,5 +61,8 @@ export function makeCard(intent: Intent, p: PortfolioForCard, me: Address, reads
     recipient: reads.recipient,
     gift: reads.gift,
     sell: reads.sell,
+    oraclePaused: reads.oraclePaused,
+    assetAllowances: reads.assetAllowances,
+    balancesKnown: reads.balancesKnown,
   });
 }

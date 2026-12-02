@@ -220,7 +220,7 @@ ${nav}
   <main class="content" id="main" tabindex="-1">
 ${pages.map((p) => p.html).join("\n\n")}
     <footer class="site-foot">
-      <p>SaveEZ is an independent app built for Robinhood Chain. It is not an official Robinhood site. ${deployed ? "Its contracts are deployed on Robinhood Chain mainnet." : "Its contracts are not deployed yet, so the SaveEZ contract addresses here say so."} There is no hosted test network.</p>
+      <p>SaveEZ is an independent app built for Robinhood Chain. It is not an official Robinhood site. ${deployed ? "Its contracts are deployed on Robinhood Chain mainnet." : "Its contracts are not deployed on mainnet yet, so the SaveEZ mainnet contract addresses here say so."} A test version runs on Robinhood Chain testnet with test money that has no value.</p>
       <p>Nothing here is investment advice. The contracts have not been independently audited yet. Robinhood stock tokens are Reg S securities: they may not be offered to US persons and are restricted in Canada, the UK, Switzerland and other countries.</p>
     </footer>
   </main>

@@ -198,7 +198,7 @@ export const SUMMARY_ROLE = `STEP: summary editor. From the finished asset secti
 - "marketSummaryLines": 2 or 3 lines on the general market mood this week, from the market facts.
 - "developments": 1 to 4 market-wide developments, each citing market facts.
 - "ranking": the asset ids of the sections in the order you would rank them as general allocation ideas this week, most constructive first.
-- "ideas": one entry per asset id in the ranking with 1 or 2 reasons, how much the idea depends on past and current market conditions ("dependsOn"), and the main risk ("mainRisk"). Cite the fact ids shown with each section, written exactly as shown (for example "mAAPL:px.1d.last").
+- "ideas": one entry per asset id in the ranking with 1 or 2 reasons, how much the idea depends on past and current market conditions ("dependsOn"), and the main risk ("mainRisk"). Cite the fact ids shown with each section, written exactly as shown (for example "AAPL:px.1d.last").
 - "splitWhy": one sentence each for a cautious and a growth-minded example split. Code computes the split shares from the views and each asset's risk bucket; you only explain it in general terms, never as an order for a specific person.
 - "wrongAbout": write this last, once the views above are final. "What could we be wrong about?": the 2 or 3 things most likely to make this week's views wrong, across the whole report, most important first. Each is one plain sentence, cites the fact ids it rests on (written exactly as shown) and lists the asset ids it affects in "assetIds". Name the risk to the view, not an action: no advice to anyone.`;
 

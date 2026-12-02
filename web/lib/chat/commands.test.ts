@@ -47,10 +47,12 @@ test("amounts: 1$, $1, 1, 1.5$ and 1,000$ are USDG; 0, -1 and 7 decimals are ref
     assert.deepEqual(intentOf(parse(`/stop-earning ${t}`)).params, { usdc: want }, t);
   errorOf(parse("/earn 0"), /above zero/);
   errorOf(parse("/earn 0.00"), /above zero/);
-  errorOf(parse("/earn -1"), new RegExp(`positive numbers in ${C}`));
+  errorOf(parse("/earn -1"), /above zero/);
   errorOf(parse("/earn 1.1234567"), new RegExp(`${C} has at most 6 decimals`));
   errorOf(parse("/earn $1$"), /positive/);
-  errorOf(parse("/earn 1,00$"), /positive/);
+  // Red audit R2-A03: a comma that is not a thousands group says why.
+  errorOf(parse("/earn 1,00$"), /Use a dot for decimals/);
+  errorOf(parse("/earn 0,5"), /Use a dot for decimals/);
 });
 
 test("amounts: percents 1 to 100 and all only where the command takes them", () => {

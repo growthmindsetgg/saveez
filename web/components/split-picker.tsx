@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { AssetIcon, Chip, Field, cx } from "@/components/ui";
 import type { Asset } from "@/lib/contracts";
+import { readPercent } from "@/lib/money-input";
 import { MAX_SPLIT_ASSETS, nudgeWeight, toggleAsset, weightsOf, type Split } from "@/lib/split";
 
 /** Share presets. No hints and nothing pre-selected beyond what the caller passes (audit PY-1). */
@@ -30,15 +31,25 @@ export function SplitPicker({
   onChange,
   assets,
   label = "Invest part of this pay? (optional)",
+  onBadShare,
 }: {
   value: Split;
   onChange: (s: Split) => void;
   assets: Asset[];
   label?: string;
+  /** Called with true while the custom share is typed wrongly ("12,5"), so the page can keep the invest claim off. */
+  onBadShare?: (bad: boolean) => void;
 }) {
   const labelId = useId();
   const [customOpen, setCustomOpen] = useState(false);
   const custom = customOpen || !SHARES.some((s) => s.pct === value.pct);
+  // The custom share is kept as the text typed, so "12." and "12.5" can be typed (audit P-11). The text only
+  // gives way when the page changes the share itself (for example "claim it all as cash").
+  const [customText, setCustomText] = useState(value.pct ? String(value.pct) : "");
+  const typedPct = readPercent(customText);
+  const textInSync = typedPct !== undefined ? typedPct === value.pct : value.pct === 0;
+  const shownText = textInSync ? customText : value.pct ? String(value.pct) : "";
+  const customBad = custom && textInSync && customText.trim() !== "" && typedPct === undefined;
   const [adjust, setAdjust] = useState(!!value.weights);
   const weights = weightsOf(value);
   const chosen = value.symbols.map((s) => assets.find((a) => a.symbol === s)).filter((a): a is Asset => !!a);
@@ -56,6 +67,8 @@ export function SplitPicker({
               active={!custom && value.pct === s.pct}
               onClick={() => {
                 setCustomOpen(false);
+                onBadShare?.(false);
+                setCustomText("");
                 onChange({ ...value, pct: s.pct });
               }}
             >
@@ -72,15 +85,27 @@ export function SplitPicker({
                 inputMode="decimal"
                 placeholder="15"
                 suffix="%"
-                value={value.pct ? String(value.pct) : ""}
+                autoComplete="off"
+                value={shownText}
+                aria-invalid={customBad || undefined}
                 onChange={(e) => {
-                  const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                  onChange({ ...value, pct });
+                  const text = e.target.value;
+                  setCustomText(text);
+                  // Typing "10" on the way to "10.5" lands on a preset: the field must stay open.
+                  setCustomOpen(true);
+                  onBadShare?.(text.trim() !== "" && readPercent(text) === undefined);
+                  // A wrong entry counts as none, so a stale share is never claimed under a wrong-looking field.
+                  onChange({ ...value, pct: readPercent(text) ?? 0 });
                 }}
               />
             </div>
           )}
         </div>
+        {customBad && (
+          <p role="alert" className="mt-2 text-caption font-medium text-danger">
+            {customText.includes(",") ? "Use a dot for decimals, like 12.5." : "Enter a share from 0 to 100, with up to 2 decimals."}
+          </p>
+        )}
         {value.pct === 0 && <p className="mt-2 text-caption text-muted">All of it is paid to you as cash.</p>}
       </div>
 
@@ -133,7 +158,7 @@ export function SplitPicker({
                 {chosen.length > 1 && (
                   <button
                     type="button"
-                    className="min-h-11 text-caption font-semibold text-ink underline underline-offset-4 transition-colors hover:text-brand-ink sm:min-h-9"
+                    className="min-h-11 text-caption font-medium text-brand-ink underline-offset-4 hover:underline sm:min-h-9"
                     onClick={() => {
                       if (adjust) onChange({ ...value, weights: undefined });
                       setAdjust(!adjust);

@@ -518,8 +518,38 @@ export type OrderScanDeps = {
   page(offset: number, limit: number, blockNumber: bigint): Promise<OpenOrder[]>;
   /** SellRouter.canFill(id) for each id at that block; undefined for a read that failed. */
   canFill(ids: bigint[], blockNumber: bigint): Promise<(FillState | undefined)[]>;
+  /**
+   * Optional (audit S-02/S-03): the free balance each fillable order sells from, at that block (vault:
+   * EmployeeVault.idleOf of the owner's vault; wallet: balanceOf), keyed by fundingKey. A key left out
+   * or undefined is unknown, and those orders are left to the simulation. canFill checks each order on
+   * its own; this read lets the scan drop the orders that only fit one at a time, before any send.
+   */
+  free?(orders: readonly OpenOrder[], blockNumber: bigint): Promise<Map<string, bigint | undefined>>;
   skip(why: string): void;
 };
+
+/** One owner's free balance of one stock in one place: "owner:stock:source", all lower case. */
+export const fundingKey = (o: Pick<OpenOrder, "owner" | "stock" | "source">) => `${String(o.owner).toLowerCase()}:${String(o.stock).toLowerCase()}:${Number(o.source)}`;
+
+/**
+ * Of the orders canFill says are fillable, the ones the owner's free balance cannot fund together,
+ * oldest first per owner, stock and place (each passed canFill alone, so each fits alone). Filling them
+ * would only end in a reverted simulation once the earlier fill landed, using a step and an owner slot.
+ */
+export function overcommitted(orders: readonly OpenOrder[], free: Map<string, bigint | undefined>): Set<string> {
+  const out = new Set<string>();
+  const used = new Map<string, bigint>();
+  const sorted = [...orders].sort((a, b) => (Number(a.createdAt) !== Number(b.createdAt) ? Number(a.createdAt) - Number(b.createdAt) : a.id < b.id ? -1 : 1));
+  for (const o of sorted) {
+    const k = fundingKey(o);
+    const have = free.get(k);
+    if (have === undefined) continue;
+    const next = (used.get(k) ?? 0n) + o.amount;
+    if (next > have) out.add(o.id.toString());
+    else used.set(k, next);
+  }
+  return out;
+}
 
 export type OrderScan = {
   /** Fill targets for executeRun (kind "order-fill", id = order id, owner = order owner). */
@@ -545,7 +575,7 @@ export async function scanSellOrders(deps: OrderScanDeps, offset: number): Promi
   const n = Number(await deps.count(block.number));
   const start = Number.isInteger(offset) && offset >= 0 && offset < n ? offset : 0;
   const end = Math.min(n, start + MAX_ORDERS_SCANNED_PER_RUN);
-  const fills: Target[] = [];
+  const fillable: OpenOrder[] = [];
   const expired: bigint[] = [];
   let checked = 0;
   for (let at = start; at < end; at += ORDER_PAGE) {
@@ -558,10 +588,25 @@ export async function scanSellOrders(deps: OrderScanDeps, offset: number): Promi
     );
     orders.forEach((o, i) => {
       const d = orderDecision(o, checks[i], block.timestamp);
-      if (d === "fill") fills.push({ kind: "order-fill", id: String(o.id), owner: String(o.owner).toLowerCase(), dueAt: Number(o.createdAt) });
+      if (d === "fill") fillable.push(o);
       else if (d === "expire") expired.push(o.id);
       else deps.skip(`order-${d}`);
     });
+  }
+  // Orders that each fit alone but not together (same owner, stock and place): keep the oldest that fit.
+  // A failed balance read keeps every order (the simulation before each send still decides).
+  let drop = new Set<string>();
+  if (deps.free && fillable.length > 0) {
+    try {
+      drop = overcommitted(fillable, await deps.free(fillable, block.number));
+    } catch {
+      drop = new Set();
+    }
+  }
+  const fills: Target[] = [];
+  for (const o of fillable) {
+    if (drop.has(o.id.toString())) deps.skip("order-no-balance-together");
+    else fills.push({ kind: "order-fill", id: String(o.id), owner: String(o.owner).toLowerCase(), dueAt: Number(o.createdAt) });
   }
   return { fills, expired, checked, nextOffset: end >= n ? 0 : end, blockNumber: block.number };
 }

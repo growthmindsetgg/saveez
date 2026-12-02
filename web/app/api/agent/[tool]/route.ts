@@ -1,4 +1,5 @@
 import { NETWORK_INFO, siteFor } from "@/lib/server/agent/env";
+import { logAgentPrepare } from "@/lib/server/points/prepares";
 import { agentJson, preflight, readBody, tooMany } from "@/lib/server/agent/http";
 import { AGENT_RULES } from "@/lib/server/agent/limit";
 import { queryArgs } from "@/lib/server/agent/rest";
@@ -35,6 +36,7 @@ function statusOf(r: ToolResult): number {
       return 404;
     case "chain_unavailable":
     case "market_unavailable":
+    case "not_available":
       return 503;
     default:
       return 422;
@@ -53,6 +55,8 @@ async function run(tool: ToolName, args: unknown, request: Request, cors: boolea
   try {
     // The country is only needed by prepare_* (runTool ignores it for read tools).
     result = await runTool(tool, args, agentDeps(), { site: siteFor(request.url), geo: TOOL_META[tool].readOnly ? undefined : geoCheck(request.headers) });
+    // Points: records a successful prepare for the agent track (never throws, never delays the answer).
+    logAgentPrepare(result, { surface: "rest", tool });
   } catch {
     return agentJson({ ok: false, network: NETWORK_INFO, code: "refused", error: "The tool failed. Try again." }, 500, { cors });
   }

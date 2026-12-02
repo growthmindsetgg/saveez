@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { TvFrame, type WidgetState } from "@/components/tradingview";
-import { Badge, Button, RealBadge, Segmented, Skeleton, cx } from "@/components/ui";
+import { Badge, Button, RealBadge, Segmented, Skeleton, TestDataBadge, cx } from "@/components/ui";
 import { DEFAULT_TIMEFRAME, NO_PUBLIC_CHART, TIMEFRAMES, tvEmbedUrl, tvSymbol, type ChartStyle } from "@/lib/charts";
 import type { Asset } from "@/lib/contracts";
 import { fmtPrice } from "@/lib/format";
@@ -60,7 +60,7 @@ const feedWords = (asset: Asset) =>
  * never runs in this page (audit W-06). Looked up by the real ticker, so testnet tokens (tAAPL) show
  * the AAPL chart.
  *
- * Testnet honesty (audit BR-1): never a "Real" badge there. It says "Test deployment", that the chart is
+ * Testnet honesty (audit BR-1): never a "Real" badge there. It says "Test data" (TestDataBadge), that the chart is
  * the listed share and not the test feed, and shows the test feed price (`testnetPrice`) next to it.
  */
 export function PriceChart({ asset, testnetPrice }: { asset: Asset; testnetPrice?: bigint }) {
@@ -119,7 +119,7 @@ export function PriceChart({ asset, testnetPrice }: { asset: Asset; testnetPrice
           </h3>
           {IS_TESTNET ? (
             <>
-              <Badge tone="warn">Test deployment</Badge>
+              <TestDataBadge />
               <Badge>Listed share price, not the test feed</Badge>
             </>
           ) : (
@@ -158,17 +158,28 @@ export function PriceChart({ asset, testnetPrice }: { asset: Asset; testnetPrice
 
       <div className="relative mt-4 h-60 w-full overflow-hidden rounded-md sm:h-80" style={{ touchAction: "pan-y" }}>
         {state === "error" ? (
-          <div className="grid h-full place-items-center rounded-md border border-dashed border-line-strong px-4 text-center text-small text-muted">
-            <div>
-              <p>Chart unavailable right now. Buying still works.</p>
-              <Button className="mt-3" size="sm" variant="ghost" onClick={() => setRetry((r) => r + 1)}>
-                Try again
-              </Button>
-            </div>
+          // The chart frame did not load (TradingView unreachable from this network, or blocked): a calm,
+          // designed state instead of a blank box. Prices for buying come from the feed, not from here.
+          <div className="flex h-full flex-col items-center justify-center rounded-md bg-sunken px-6 text-center">
+            <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-surface text-icon-quiet shadow-xs">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3.5 16.5 9 11l4 4 7.5-7.5M3.5 20.5h17" />
+              </svg>
+            </span>
+            <p className="mt-3 text-[15px] font-semibold leading-[22px] text-ink">Chart unavailable right now</p>
+            <p className="mt-1 max-w-[40ch] text-small text-muted">The price chart could not load. Buying still works: every buy is checked against the on-chain price feed.</p>
+            <Button className="mt-4" size="sm" variant="secondary" onClick={() => setRetry((r) => r + 1)}>
+              Try again
+            </Button>
           </div>
         ) : (
           <>
-            {state !== "ready" && <Skeleton className="absolute inset-0 h-full w-full rounded-md" />}
+            {state !== "ready" && (
+              <div className="absolute inset-0">
+                <Skeleton className="h-full w-full rounded-md" />
+                <span className="absolute inset-0 grid place-items-center text-small text-muted">Loading chart…</span>
+              </div>
+            )}
             {src && (
               <TvFrame
                 key={`${src}#${retry}`}

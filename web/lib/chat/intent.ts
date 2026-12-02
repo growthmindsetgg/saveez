@@ -43,7 +43,7 @@ export const assetOrCashSchema = z.union([z.literal(CASH_SYMBOL), assetSchema]);
 export const assetOrUsdcSchema = assetOrCashSchema;
 
 /** A plain decimal number as text, up to 18 decimals. Text, not a float, so 0.1 stays 0.1. */
-const decimal = z.string().regex(/^\d{1,9}(\.\d{1,18})?$/, "a plain decimal number");
+const decimal = z.string().regex(/^\d{1,9}(\.\d{1,18})?$/, "a plain decimal number like 0.5 (use a dot for decimals; commas only separate thousands)");
 /** A cash (USDG) amount: up to 6 decimals, above zero, no cap (repay and stop earning only lower risk). */
 export const anyUsdcSchema = z
   .string()
@@ -99,10 +99,36 @@ export const limitSellSchema = z.strictObject({
 export const cancelOrderSchema = z.strictObject({ asset: z.union([assetSchema, z.literal("all")]) });
 /** Withdraw an asset, or idle cash in the vault (CASH_SYMBOL, "USDG"), to the connected wallet. */
 export const withdrawSchema = z.strictObject({ ...assetAmount, asset: assetOrCashSchema });
-export const borrowSchema = z.strictObject({ asset: assetSchema, usdc: usdcSchema, risk: z.enum(["low", "mid", "high"]) });
-/** Lock free assets in the vault as collateral, or unlock locked ones (same amount forms as sell). */
-export const lockSchema = z.strictObject(assetAmount);
+/**
+ * Borrow cash (USDG) against locked collateral (docs/BORROW-BASKET.md). `asset` is one stock, or
+ * "all_collateral" (the default when the person names none): one amount split across every locked stock
+ * so each loan has the same safety, in one signature. `lock_free_stock` true locks just enough free stock
+ * in the same step when the locked collateral is not enough: only when the person asked for it, never
+ * implied (new buys are never locked automatically).
+ */
+export const borrowSchema = z.strictObject({
+  asset: z.union([assetSchema, z.literal("all_collateral")]),
+  usdc: usdcSchema,
+  risk: z.enum(["low", "mid", "high"]),
+  lock_free_stock: z.boolean().optional(),
+});
+/**
+ * Lock free assets in the vault as collateral (same amount forms as sell): one asset, or "weakest" (the
+ * stock whose loan is weakest), plus up to 4 more in `more` to lock several in one signature.
+ */
+export const lockSchema = z.strictObject({
+  ...assetAmount,
+  asset: z.union([assetSchema, z.literal("weakest")]),
+  more: z.array(z.strictObject(assetAmount)).max(4).optional(),
+});
+/** Unlock locked collateral back to free in the vault, as far as the loan allows. */
 export const unlockSchema = z.strictObject(assetAmount);
+/**
+ * Move debt from the weakest loan to the loans with room, in one signature: borrow on the others to the
+ * person's own wallet, then repay the weakest. `usdc` is how much to move (optional: sized to even out
+ * the loans). It contains a borrow, so it is NOT an exit and is checked like a borrow.
+ */
+export const rebalanceSchema = z.strictObject({ usdc: usdcSchema.optional() });
 export const repaySchema = z.strictObject({
   /** One loan, or every loan split the way the Borrow page splits it. */
   asset: z.union([assetSchema, z.literal("every_loan")]),
@@ -159,6 +185,7 @@ export const ACTION_SCHEMAS = {
   repay: repaySchema,
   lock: lockSchema,
   unlock: unlockSchema,
+  rebalance: rebalanceSchema,
   gift: giftSchema,
   earn: earnSchema,
   stop_earning: stopEarningSchema,
@@ -194,7 +221,10 @@ const CASH_SUFFIX = new RegExp(`\\s*(?:${CASH_SYMBOL}|usd)$`, "i");
 /** An amount the way people and models write it: "$1,000.50 USDG" -> "1000.50". Anything else is left alone. */
 export function normalizeAmount(v: unknown): unknown {
   if (typeof v !== "string") return v;
-  return v.trim().replace(CASH_SUFFIX, "").trim().replace(/^\$\s*/, "").replace(/,/g, "");
+  const t = v.trim().replace(CASH_SUFFIX, "").trim().replace(/^\$\s*/, "");
+  // Red audit R2-A03: commas are removed only as thousands groups ("1,000.50"). "0,5" is left as it is, so the
+  // schema refuses it (never read as 5), with the reason amountProblem gives.
+  return /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(t) ? t.replace(/,/g, "") : t;
 }
 
 /**
@@ -216,6 +246,8 @@ function normalize(input: unknown): unknown {
   const out: Record<string, unknown> = { ...(input as Record<string, unknown>) };
   for (const k of ["usdc", "amount", "price"]) if (k in out) out[k] = normalizeAmount(out[k]);
   if ("asset" in out) out.asset = normalizeAsset(out.asset);
+  // Several assets at once (lock): each entry is normalized the same way.
+  if (Array.isArray(out.more)) out.more = out.more.map((x) => normalize(x));
   return out;
 }
 

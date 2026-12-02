@@ -22,7 +22,7 @@ const info = (pos: PositionLike[] = positions(), over: Partial<InfoContext> = {}
   ...over,
 });
 const nvda = (c: BuildContext) => c.positions.find((p) => p.asset.symbol === "NVDA")!;
-const accepts = (c: BuildContext, units: bigint, risk: "low" | "mid" | "high") => buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: usdcText(units), risk } }, c).ok;
+const accepts = (c: BuildContext, units: bigint, risk: "low" | "mid" | "high") => buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: usdcText(units), risk, lock_free_stock: true } }, c).ok;
 
 test("maxBorrowAt: nothing without collateral, a price, or for an invest-only asset", () => {
   const c = ctx();
@@ -60,7 +60,8 @@ test("maxBorrowAt: a debt above the level leaves nothing at that level", () => {
 
 test("maxBorrowAt: limited by market liquidity and by the card cap", () => {
   const thin = ctx({ positions: positions({ NVDA: { idle: shares(1), liquidity: usd(4.239) } }) });
-  assert.equal(maxBorrowAt(nvda(thin), thin, "high"), usd(4.23));
+  // The market's cash less the 2% buffer (4.239 x 0.98 = 4.154), to the cent.
+  assert.equal(maxBorrowAt(nvda(thin), thin, "high"), usd(4.15));
   const rich = ctx({ positions: positions({ NVDA: { idle: shares(100) } }) });
   assert.equal(maxBorrowAt(nvda(rich), rich, "mid"), CARD_CAP_UNITS);
   assert.equal(accepts(rich, CARD_CAP_UNITS, "mid"), true);
@@ -73,7 +74,7 @@ test("maxBorrowAt: High raises a lower vault cap to 65%, Mid stays inside the va
   // With a 30% cap, Mid is held to the cap (same as Low); High raises the cap.
   assert.equal(mid, maxBorrowAt(nvda(low), low, "low"));
   assert.ok(high > mid * 2n, `${high} ${mid}`);
-  const plan = buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: usdcText(high), risk: "high" } }, low);
+  const plan = buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: usdcText(high), risk: "high", lock_free_stock: true } }, low);
   assert.ok(plan.ok);
   assert.ok(plan.rows.some((r) => r.label === "Vault safety cap"));
 });
@@ -133,8 +134,9 @@ test("borrowMaxView: three levels with exact chips, or notes and a reason", () =
   for (const l of v.levels) {
     const max = maxBorrowAt(nvda(c), c, l.risk);
     assert.equal(l.max, `${usdcText(max).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} ${C}`);
-    assert.equal(l.chip!.label, `Borrow ${usdcText(max)} ${C} at ${l.risk[0].toUpperCase()}${l.risk.slice(1)} risk`);
-    assert.equal(l.chip!.text, `/borrow $NVDA ${usdcText(max)}$ ${l.risk}`);
+    // Nothing is locked yet, so every chip says it locks free stock, and carries "lock".
+    assert.equal(l.chip!.label, `Lock and borrow ${usdcText(max)} ${C} at ${l.risk[0].toUpperCase()}${l.risk.slice(1)} risk`);
+    assert.equal(l.chip!.text, `/borrow $NVDA ${usdcText(max)}$ ${l.risk} lock`);
     const r = parseCommand(l.chip!.text, { held: [] });
     assert.ok(r && r.kind === "intent");
     assert.equal(buildPlan(r.intent, c).ok, true, l.risk);

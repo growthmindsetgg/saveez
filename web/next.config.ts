@@ -31,6 +31,12 @@ const nextConfig: NextConfig = {
   // The production build type-checks app code only. Unit tests (some read docs/ outside web/) are
   // type-checked by `npx tsc --noEmit -p .` and run by `npm test`.
   typescript: { tsconfigPath: "tsconfig.build.json" },
+  // The footer's build id (lib/build-id.ts, red audit R2-A11): Vercel's commit or deployment id, also
+  // for CLI deploys where the NEXT_PUBLIC_VERCEL_* copies are not exposed. Ids only, nothing secret.
+  env: {
+    NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "",
+    NEXT_PUBLIC_BUILD_DEPLOYMENT: process.env.VERCEL_DEPLOYMENT_ID ?? "",
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

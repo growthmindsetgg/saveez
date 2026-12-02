@@ -3,10 +3,10 @@
 import { PaydayLog, PayNow, PrivateBalancePanel, PrivatePaySoon } from "@/components/private-payday";
 import { PRIVATE_PAY_AVAILABLE, addPrivateRecord, fmt6, usePrivateRecords } from "@/lib/confidential";
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { refreshAll } from "@/lib/refresh";
-import { isAddress, type ContractFunctionParameters } from "viem";
-import { useReadContracts } from "wagmi";
+import { getAbiItem, isAddress, type ContractFunctionParameters } from "viem";
+import { usePublicClient, useReadContracts } from "wagmi";
 import { useViewer } from "@/components/providers";
 import {
   Badge,
@@ -19,9 +19,9 @@ import {
   LabelTip,
   Money,
   Notice,
+  KpiTile,
   PageHeader,
   ReviewPanel,
-  Row,
   Segmented,
   Select,
   Spinner,
@@ -31,10 +31,16 @@ import {
 } from "@/components/ui";
 import { BusinessFacts, BusinessForm } from "@/components/business/business-form";
 import { BusinessChecklist } from "@/components/business/checklist";
+import { NETWORK_NAME } from "@/lib/network";
+import { SignedOutNotice } from "@/components/wallet/signed-out-notice";
+import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
 import { businessChecklist, draftFrom, draftProblems, draftToInput, rhythmSeconds, type BusinessDraft, type ChecklistStep, type SaveState } from "@/lib/business";
 import { payrollAbi } from "@/lib/abis";
-import { ADDR, CASH, MIN_SCHEDULE_INTERVAL, type Address } from "@/lib/contracts";
-import { fmtUsdc, intervalLabel, parseUsdc, shortAddr, until } from "@/lib/format";
+import { ADDR, CASH, MIN_SCHEDULE_INTERVAL, ZERO, type Address } from "@/lib/contracts";
+import { findLogs } from "@/lib/chain-logs";
+import { fmtUsdc, intervalLabel, shortAddr, until, usdcInput } from "@/lib/format";
+import { readMoney } from "@/lib/money-input";
+import { WEEKDAY_NOTE, everyPhrase as everyPhraseOf, sameTeam, scheduleName, scheduleProblem } from "@/lib/payroll-checks";
 import {
   saveBusiness,
   searchPeople,
@@ -50,49 +56,83 @@ import {
 import { usePortfolio } from "@/lib/usePortfolio";
 import { useTx, type Call } from "@/lib/useTx";
 import { BRAND } from "@/lib/brand";
+import { SegmentedMeter } from "@/components/charts/segmented-meter";
 
 /** A team member being typed. With the database, `picked` is the person chosen from search. */
 type MemberDraft = { wallet: string; name: string; role: string; salary: string; picked?: Person; paste: boolean };
 const EMPTY_MEMBER: MemberDraft = { wallet: "", name: "", role: "", salary: "", paste: false };
 
+/** A salary field as units: 0n for empty or wrong text (never negative, never NaN), so no maths below can throw. */
+const salaryUnits = (text: string) => readMoney(text).value;
+
 const INTERVALS = [
   ...(MIN_SCHEDULE_INTERVAL <= 60 ? [{ value: "60", label: "Every minute (local fork)" }] : []),
-  { value: "86400", label: "Daily" },
+  // The keeper pays on weekdays only and a missed slot is skipped, so the label says weekdays (audit P-07).
+  { value: "86400", label: "Weekdays (weekend paydays are skipped)" },
   { value: "604800", label: "Weekly" },
   { value: "1209600", label: "Every 2 weeks" },
   { value: "2592000", label: "Monthly (30 days)" },
 ];
 
-/** The one chartreuse button on the page (DESIGN.md 2): the next checklist step, then a due payday, then paying. */
+/** The one primary button on the page (DIRECTION-V3 6.1): the next checklist step, then a due payday, then paying. */
 type Primary = ChecklistStep["id"] | "run-due";
+
+/** The 16px quiet line icon at the top of a KPI tile. */
+function TileGlyph({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
 
 /** Whole paydays a balance covers (rounded down, audit PY-5). */
 const paydaysCovered = (balance: bigint, perPayday: bigint) => (perPayday > 0n ? balance / perPayday : 0n);
 const paydayWord = (n: bigint) => (n === 1n ? "payday" : "paydays");
 
-/** "every week", "every 30 days": how often a schedule pays, for sentences. */
-function everyPhrase(seconds: number) {
-  if (seconds === 86400) return "every day";
-  if (seconds === 604800) return "every week";
-  if (seconds === 2592000) return "every 30 days";
-  return intervalLabel(seconds).toLowerCase();
-}
+/** "every weekday", "every week", "every 30 days": how often a schedule pays, for sentences. */
+const everyPhrase = (seconds: number) => everyPhraseOf(seconds, intervalLabel);
 
-/** This wallet's one-off paydays (the latest 20 runs on the Payroll contract), newest first. */
+const RUN_CREATED = getAbiItem({ abi: payrollAbi, name: "RunCreated" });
+
+/**
+ * Every payday this employer created, newest first (audit P-08). The runs are found by their RunCreated logs,
+ * filtered by the indexed employer, so other businesses' runs never push this list out. If the log search is
+ * refused by the node, it falls back to the latest 20 runs on the contract and says the list is partial.
+ */
 function useMyRuns(employer?: string) {
+  const client = usePublicClient();
   const count = useReadContracts({
     contracts: [{ address: ADDR.payroll, abi: payrollAbi, functionName: "runCount" }],
     query: { refetchInterval: 10_000 },
   });
   const total = Number((count.data?.[0]?.result as bigint | undefined) ?? 0n);
-  const ids = Array.from({ length: Math.min(total, 20) }, (_, i) => BigInt(total - i));
+  const logs = useQuery({
+    queryKey: ["employer-runs", employer?.toLowerCase(), total],
+    enabled: !!client && !!employer && ADDR.payroll !== ZERO && total > 0,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+    // Bounded block windows from the deployment block, cached (lib/chain-logs.ts): the public RPC refuses "earliest".
+    queryFn: async () => {
+      const r = await findLogs(client!, { address: ADDR.payroll, event: RUN_CREATED, args: { employer }, key: `runs:${employer!.toLowerCase()}` });
+      return { ids: r.logs.map((l) => l.args.runId).filter((id): id is bigint => typeof id === "bigint"), complete: r.complete };
+    },
+  });
+  // If the search stopped early, the latest 20 runs on the contract are added so the newest paydays are never missing.
+  const partial = logs.data !== undefined && !logs.data.complete;
+  const recent = Array.from({ length: Math.min(total, 20) }, (_, i) => BigInt(total - i));
+  const ids = [...new Set([...(logs.data?.ids ?? []), ...(partial ? recent : [])].map(String))]
+    .map(BigInt)
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+    .slice(0, 50);
   const runs = useReadContracts({
     contracts: ids.map((id) => ({ address: ADDR.payroll, abi: payrollAbi, functionName: "runs", args: [id] })) as unknown as readonly ContractFunctionParameters[],
     query: { enabled: ids.length > 0, refetchInterval: 10_000 },
   });
-  return ids
+  const list = ids
     .map((id, i) => ({ id, run: runs.data?.[i]?.result as readonly [string, bigint, bigint, bigint] | undefined }))
     .filter((x) => x.run && employer && x.run[0].toLowerCase() === employer.toLowerCase());
+  return { runs: list, partial };
 }
 
 /** The registration or edit form, mounted only while open (so it starts from the saved profile). */
@@ -132,7 +172,7 @@ function EditBusiness({
       <p className="-mt-2 mb-4 max-w-[60ch] text-small text-muted">Tell us about your business. Your team sees this name on every payday.</p>
       <BusinessForm draft={draft} onChange={setDraft} showAll={showAll} disabled={state.kind === "saving"} />
       <div className="mt-6 flex flex-wrap items-center gap-2">
-        <Button variant={primary ? "primary" : "ink"} disabled={state.kind === "saving"} onClick={save}>
+        <Button variant={primary ? "primary" : "secondary"} disabled={state.kind === "saving"} onClick={save}>
           {state.kind === "saving" ? (
             <>
               <Spinner /> Saving…
@@ -171,7 +211,7 @@ function BusinessHeader({ canAct, editing, setEditing, primary }: { canAct: bool
 
   if (editing)
     return (
-      <div id="business-profile" className="scroll-mt-20">
+      <div id="business-profile" className="scroll-mt-28">
         <EditBusiness
           business={business}
           address={account.address}
@@ -206,13 +246,13 @@ function BusinessHeader({ canAct, editing, setEditing, primary }: { canAct: bool
 
   if (!business)
     return (
-      <section id="business-profile" className="scroll-mt-20 rounded-lg border border-line bg-surface p-4 sm:p-6">
+      <section id="business-profile" className="scroll-mt-28 rounded-lg border border-line bg-surface p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 max-w-[60ch]">
             <h2 className="text-subhead font-semibold text-ink">Register your business</h2>
             <p className="mt-1 text-small text-muted">A name, country and short description. Your team sees the name instead of a wallet address. No documents needed.</p>
           </div>
-          <Button variant={primary ? "primary" : "ink"} disabled={!canAct} onClick={() => setEditing(true)}>
+          <Button variant={primary ? "primary" : "secondary"} disabled={!canAct} onClick={() => setEditing(true)}>
             Register business
           </Button>
         </div>
@@ -221,7 +261,7 @@ function BusinessHeader({ canAct, editing, setEditing, primary }: { canAct: bool
     );
 
   return (
-    <section id="business-profile" className="min-w-0 scroll-mt-20 rounded-lg border border-line bg-surface p-4 sm:p-6">
+    <section id="business-profile" className="min-w-0 scroll-mt-28 rounded-lg border border-line bg-surface p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="text-caption font-medium text-muted">Your business</div>
@@ -346,6 +386,8 @@ export default function EmployerPage() {
   const viewer = useViewer();
   const me = viewer.address;
   const p = usePortfolio(me);
+  const ready = p.ready;
+  const publicClient = usePublicClient();
   // One transaction status per card that sends (DESIGN.md 7).
   const fundTx = useTx();
   const payTx = useTx();
@@ -368,12 +410,15 @@ export default function EmployerPage() {
   const [mode, setMode] = useState<"recurring" | "once">("recurring");
   const [interval, setIntervalValue] = useState<string>();
   const [now, setNow] = useState(0);
-  const myRuns = useMyRuns(me);
+  const { runs: myRuns, partial: runsPartial } = useMyRuns(me);
+  /** "Withdraw all" asks first when schedules are running (they would miss their paydays), and reports a failed read. */
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const [withdrawNote, setWithdrawNote] = useState<string>();
   const paidRecords = usePrivateRecords(me).filter((r) => r.kind === "paid");
   const business = account.business;
   // The pay rhythm chosen at registration pre-selects the schedule rhythm until the owner picks one here.
   const rhythm = interval ?? String(rhythmSeconds(business?.payRhythm));
-  const rhythmWord = intervalLabel(Number(rhythm)).toLowerCase();
+  const rhythmWord = scheduleName(Number(rhythm), intervalLabel).toLowerCase();
   // With the database people are found by search (ID, name or wallet); without it, by wallet address.
   const pasting = !useDatabase || draft.paste;
 
@@ -384,11 +429,14 @@ export default function EmployerPage() {
     return () => clearInterval(id);
   }, []);
 
-  const payable = team.filter((m) => isAddress(m.wallet) && parseUsdc(m.salary) > 0n);
-  const total = payable.reduce((a, m) => a + parseUsdc(m.salary), 0n);
+  const payable = team.filter((m) => isAddress(m.wallet) && salaryUnits(m.salary) > 0n);
+  const total = payable.reduce((a, m) => a + salaryUnits(m.salary), 0n);
   const employees = payable.map((m) => m.wallet as Address);
-  const amounts = payable.map((m) => parseUsdc(m.salary));
-  const treasury = parseUsdc(treasuryAmt);
+  const amounts = payable.map((m) => salaryUnits(m.salary));
+  const treasuryIn = readMoney(treasuryAmt);
+  const treasury = treasuryIn.value;
+  const treasuryOver = ready && treasury > p.walletUsdc;
+  const problem = scheduleProblem(payable.length, total);
   const committed = p.schedulesIRun.filter((s) => s.active).reduce((a, s) => a + s.total, 0n);
   const days = useLastDays(14);
 
@@ -398,7 +446,9 @@ export default function EmployerPage() {
     if (!wallet) return setTeamError(pasting ? "Paste their wallet address." : "Find the person first, or paste a wallet address instead.");
     if (!isAddress(wallet)) return setTeamError("That is not a valid wallet address.");
     if (!draft.name.trim()) return setTeamError("Enter a name.");
-    if (parseUsdc(draft.salary) === 0n) return setTeamError("Enter a salary above zero.");
+    const salary = readMoney(draft.salary);
+    if (salary.error) return setTeamError(salary.error);
+    if (salary.value === 0n) return setTeamError("Enter a salary above zero.");
     setAdding(true);
     try {
       await save({ wallet, name: draft.name, role: draft.role, salary: draft.salary });
@@ -414,7 +464,9 @@ export default function EmployerPage() {
     if (!editing) return;
     setEditError(undefined);
     if (!editing.name.trim()) return setEditError("Enter a name.");
-    if (parseUsdc(editing.salary) === 0n) return setEditError("Enter a salary above zero.");
+    const salary = readMoney(editing.salary);
+    if (salary.error) return setEditError(salary.error);
+    if (salary.value === 0n) return setEditError("Enter a salary above zero.");
     try {
       await update(editing.wallet, { name: editing.name, role: editing.role, salary: editing.salary });
       setEditing(undefined);
@@ -436,6 +488,8 @@ export default function EmployerPage() {
 
   /** Move cash from the wallet into the treasury, reported by the card that asked (`t`). */
   async function fundWith(t: ReturnType<typeof useTx>, amount: bigint) {
+    // Never a deposit of nothing, a negative or more than the wallet holds, and never before the balances are read.
+    if (!ready || amount <= 0n || amount > p.walletUsdc) return false;
     const calls: Call[] = [
       ...(await t.withApproval(ADDR.cash, ADDR.payroll, amount, `Allow ${BRAND.name} to take the ${CASH.symbol}`)),
       { label: "Fund the treasury", address: ADDR.payroll, abi: payrollAbi, functionName: "deposit", args: [amount] },
@@ -444,32 +498,55 @@ export default function EmployerPage() {
   }
 
   async function fundFromField() {
+    if (treasuryIn.error) return;
     const ok = await fundWith(fundTx, treasury);
     if (ok) setTreasuryAmt("");
   }
 
-  const withdrawAll = () =>
-    fundTx.run(
-      [{ label: "Withdraw the treasury", address: ADDR.payroll, abi: payrollAbi, functionName: "withdrawUnallocated", args: [p.employerBalance] }],
+  /**
+   * Takes the whole treasury back. The balance is read again right before sending, so a payday the keeper paid in
+   * between never makes the call revert (audit P-09). With schedules running, it asks first (see the card).
+   */
+  async function withdrawAll() {
+    setWithdrawNote(undefined);
+    setConfirmWithdraw(false);
+    let balance: bigint;
+    try {
+      balance = (await publicClient!.readContract({ address: ADDR.payroll, abi: payrollAbi, functionName: "employerBalance", args: [me as Address] })) as bigint;
+    } catch {
+      setWithdrawNote("Could not read your treasury balance. Try again in a moment.");
+      return;
+    }
+    if (balance === 0n) {
+      setWithdrawNote("The treasury is empty now, so there is nothing to withdraw.");
+      return;
+    }
+    await fundTx.run(
+      [{ label: "Withdraw the treasury", address: ADDR.payroll, abi: payrollAbi, functionName: "withdrawUnallocated", args: [balance] }],
       "Treasury returned to your wallet.",
     );
+  }
 
   /** One-off payday through the Payroll contract for these people, paid only from the treasury. */
   async function payMembers(list: { wallet: string; salary: string; name?: string }[], payday = Date.now()) {
     const who = list.map((m) => m.wallet as Address);
-    const how = list.map((m) => parseUsdc(m.salary));
+    const how = list.map((m) => salaryUnits(m.salary));
     const calls: Call[] = [{ label: "Pay the team now", address: ADDR.payroll, abi: payrollAbi, functionName: "createRun", args: [who, how] }];
     const result = await payTx.run(calls, "Payday created. Your team can claim now.");
     if (result) {
       const hash = typeof result === "string" ? result : undefined;
       for (const m of list)
-        addPrivateRecord(me, { at: Date.now(), kind: "paid", who: m.wallet, name: m.name, amount: fmt6(parseUsdc(m.salary)), tx: hash, payday, private: false });
+        addPrivateRecord(me, { at: Date.now(), kind: "paid", who: m.wallet, name: m.name, amount: fmt6(salaryUnits(m.salary)), tx: hash, payday, private: false });
     }
     return result;
   }
 
-  const startSchedule = () =>
-    payTx.run(
+  // A schedule that already pays these same people the same amounts: a second one would pay everyone twice (audit P-10).
+  const duplicateRunning = p.schedulesIRun.filter((x) => x.active && sameTeam(x, { employees, amounts }));
+
+  function startSchedule() {
+    if (problem || !ready) return;
+    return payTx.run(
       [
         {
           label: "Start the recurring payroll",
@@ -481,6 +558,7 @@ export default function EmployerPage() {
       ],
       "Recurring payroll started. The first payday is due today.",
     );
+  }
 
   // Payroll v2 (audit L-04): one call pays exactly one payday, then the schedule moves to its next
   // future date. Missed paydays are skipped, not paid in a burst; back pay is a separate one-off run.
@@ -511,14 +589,15 @@ export default function EmployerPage() {
       registered: !!business,
       treasury: p.employerBalance,
       teamSize: team.length,
-      paydays: myRuns.length + p.schedulesIRun.length,
+      // A partial history can miss runs: paydays paid from this browser then count too, so a first payday is never asked for twice.
+      paydays: myRuns.length + p.schedulesIRun.length + (runsPartial ? paidRecords.length : 0),
       perPayday: total > 0n ? fmtUsdc(total) : undefined,
     },
     CASH.symbol,
   );
   const firstDue = p.schedulesIRun.find((s) => isDue(s) && !shortOf(s));
   const primary: Primary = !checklist.complete && checklist.next ? checklist.next : firstDue ? "run-due" : "pay";
-  const variantFor = (step: Primary, other: ButtonVariant = "ink"): ButtonVariant => (primary === step ? "primary" : other);
+  const variantFor = (step: Primary, other: ButtonVariant = "secondary"): ButtonVariant => (primary === step ? "primary" : other);
 
   const go = (id: ChecklistStep["id"]) => {
     if (id === "register") setEditingProfile(true);
@@ -534,12 +613,24 @@ export default function EmployerPage() {
 
   const coverForTeam = paydaysCovered(p.employerBalance, total);
   const coverForSchedules = paydaysCovered(p.employerBalance, committed);
+  // Coverage meter (DIRECTION-V3 6.7.6): one segment per payday up to 12, warn at 1, danger at 0.
+  const perPayday = committed > 0n ? committed : total;
+  const covered = committed > 0n ? coverForSchedules : coverForTeam;
+  const coverText =
+    committed > 0n
+      ? `Covers ${coverForSchedules} more ${paydayWord(coverForSchedules)} of your active schedules (${fmtUsdc(committed)} ${CASH.symbol} each).`
+      : total > 0n
+        ? `Covers ${coverForTeam} ${paydayWord(coverForTeam)} for your team (${fmtUsdc(total)} ${CASH.symbol} each).`
+        : "Add your team to see how many paydays it covers.";
+  const nextPeople = new Set(activeSchedules.filter((s) => Number(s.nextPayAt) === nextPayAt).flatMap((s) => s.employees.map((e) => e.toLowerCase()))).size;
+  const nextAmount = activeSchedules.filter((s) => Number(s.nextPayAt) === nextPayAt).reduce((a, s) => a + s.total, 0n);
 
   return (
     <>
       <PageHeader title="Payroll" lead="Fund a treasury only you control, add your team, and pay them in one step or on a schedule." />
 
-      {!me && <Notice>Connect a wallet to run payroll.</Notice>}
+      <SignedOutNotice>Connect a wallet to run payroll.</SignedOutNotice>
+      <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
 
       {me && <BusinessHeader canAct={viewer.canAct} editing={editingProfile} setEditing={setEditingProfile} primary={primary === "register"} />}
 
@@ -555,21 +646,57 @@ export default function EmployerPage() {
         </Notice>
       )}
 
+      {/* KPI row (DIRECTION-V3 6.7.6): treasury with its coverage meter, the next payday, the team. */}
+      {me && (
+        <section aria-label="Payroll summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiTile
+            className="sm:col-span-2"
+            material="vault"
+            label="Treasury"
+            tip="Pay, once or on a schedule, is paid only from here. Only this wallet can withdraw unused money, any time."
+            icon={<TileGlyph d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />}
+            value={
+              <>
+                <Money value={p.employerBalance} prefix="" dimCents static /> <span className="text-subhead text-muted">{CASH.symbol}</span>
+              </>
+            }
+            sub={
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                {perPayday > 0n && (
+                  <SegmentedMeter
+                    value={Number(covered > 12n ? 12n : covered)}
+                    max={12}
+                    segments={12}
+                    tone={covered === 0n ? "danger" : covered === 1n ? "warn" : "data"}
+                    label={`Covers ${covered} ${paydayWord(covered)}`}
+                  />
+                )}
+                <span className={covered === 0n && perPayday > 0n ? "text-danger" : covered === 1n ? "text-warn" : ""}>{coverText}</span>
+              </span>
+            }
+          />
+          <KpiTile
+            label="Next payday"
+            tip="The next date one of your active schedules pays out, and what it pays."
+            icon={<TileGlyph d="M5 5.5h14v14H5zM5 9.5h14M9 3.5v4M15 3.5v4" />}
+            value={nextPayAt > 0 ? (now > 0 ? (nextPayAt <= now ? "Due now" : until(nextPayAt, now)) : "…") : "-"}
+            sub={nextPayAt > 0 ? `${fmtUsdc(nextAmount)} ${CASH.symbol} to ${nextPeople} ${nextPeople === 1 ? "person" : "people"}` : "No schedule running"}
+          />
+          <KpiTile
+            label="Team"
+            tip="People you can pay. Invited people can be paid now; check-ins show once they accept."
+            icon={<TileGlyph d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c.8-3.2 3-5 6-5s5.2 1.8 6 5M16 4.5a3.5 3.5 0 0 1 0 6.5M18 15c1.6.6 2.6 2.2 3 5" />}
+            value={team.length}
+            sub={total > 0n ? `${fmtUsdc(total)} ${CASH.symbol} per payday${pending > 0 ? `, ${pending} invited` : ""}` : "Add people to pay them"}
+          />
+        </section>
+      )}
+
       {/* Treasury */}
-      <div id="treasury" className="scroll-mt-20">
-        <Card>
-          <div className="text-caption font-medium text-muted">
-            <LabelTip label="Treasury" tip="Pay, once or on a schedule, is paid only from here. Only this wallet can withdraw unused money, any time." />
-          </div>
-          <div className="figure mt-1 break-words text-display-2 text-ink">
-            <Money value={me ? p.employerBalance : 0n} prefix="" dimCents static /> <span className="text-subhead text-muted">{CASH.symbol}</span>
-          </div>
-          <p className="mt-1 text-caption text-muted">
-            {committed > 0n
-              ? `Covers ${coverForSchedules} more ${paydayWord(coverForSchedules)} of your active schedules (${fmtUsdc(committed)} ${CASH.symbol} each).`
-              : total > 0n
-                ? `Covers ${coverForTeam} ${paydayWord(coverForTeam)} for your team (${fmtUsdc(total)} ${CASH.symbol} each).`
-                : "Add your team to see how many paydays it covers."}
+      <div id="treasury" className="scroll-mt-28">
+        <Card title="Fund the treasury" tip="Pay, once or on a schedule, is paid only from here. Only this wallet can withdraw unused money, any time.">
+          <p className="-mt-2 text-caption text-muted">
+            The treasury holds <span className="figure text-ink">{fmtUsdc(me ? p.employerBalance : 0n)} {CASH.symbol}</span>. {coverText}
           </p>
 
           {treasuryShortfall > 0n && (
@@ -580,7 +707,7 @@ export default function EmployerPage() {
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={!viewer.canAct || busy || treasuryShortfall > p.walletUsdc}
+                disabled={!viewer.canAct || !ready || busy || treasuryShortfall > p.walletUsdc}
                 onClick={() => fundWith(fundTx, treasuryShortfall)}
               >
                 Add {fmtUsdc(treasuryShortfall)} {CASH.symbol}
@@ -596,23 +723,30 @@ export default function EmployerPage() {
               suffix={CASH.symbol}
               value={treasuryAmt}
               onChange={(e) => setTreasuryAmt(e.target.value)}
+              aria-invalid={!!treasuryIn.error || treasuryOver || undefined}
               hint={
+                treasuryIn.error ? (
+                  <span role="alert" className="font-medium text-danger">
+                    {treasuryIn.error}
+                  </span>
+                ) : (
                 <>
                   Wallet{" "}
-                  <FillAmount onFill={() => setTreasuryAmt(fmtUsdc(p.walletUsdc).replace(/,/g, ""))} label="Use your whole wallet balance">
-                    {fmtUsdc(p.walletUsdc)}
+                  <FillAmount onFill={() => setTreasuryAmt(usdcInput(p.walletUsdc))} label="Use your whole wallet balance">
+                    {ready ? fmtUsdc(p.walletUsdc) : "…"}
                   </FillAmount>{" "}
                   {CASH.symbol}
                   {total > 0n && (
                     <>
                       {" "}
                       · One payday{" "}
-                      <FillAmount onFill={() => setTreasuryAmt(fmtUsdc(total).replace(/,/g, ""))} label="Use the cost of one payday">
+                      <FillAmount onFill={() => setTreasuryAmt(usdcInput(total))} label="Use the cost of one payday">
                         {fmtUsdc(total)}
                       </FillAmount>
                     </>
                   )}
                 </>
+                )
               }
             />
           </div>
@@ -620,20 +754,49 @@ export default function EmployerPage() {
             <ReviewPanel
               className="mt-4"
               items={[
-                { label: "From your wallet", value: `${fmtUsdc(treasury)} ${CASH.symbol}`, tone: treasury > p.walletUsdc ? "danger" : undefined, hint: treasury > p.walletUsdc ? "More than your wallet holds" : undefined },
+                { label: "From your wallet", value: `${fmtUsdc(treasury)} ${CASH.symbol}`, tone: treasuryOver ? "danger" : undefined, hint: treasuryOver ? "More than your wallet holds" : undefined },
                 { label: "Treasury after", value: `${fmtUsdc(p.employerBalance + treasury)} ${CASH.symbol}`, emphasis: true },
                 { label: "Fee", value: "None" },
               ]}
             />
           )}
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant={variantFor("fund")} disabled={!viewer.canAct || treasury === 0n || treasury > p.walletUsdc || busy} onClick={fundFromField}>
-              Fund treasury
+            <Button
+              variant={variantFor("fund")}
+              disabled={!viewer.canAct || !ready || !!treasuryIn.error || treasury === 0n || treasuryOver || busy}
+              onClick={fundFromField}
+            >
+              {me && viewer.canAct && !ready ? "Loading your balances…" : treasuryIn.error ? "Fix the amount" : "Fund treasury"}
             </Button>
-            <Button variant="secondary" disabled={!viewer.canAct || p.employerBalance === 0n || busy} onClick={withdrawAll}>
+            <Button
+              variant="secondary"
+              disabled={!viewer.canAct || !ready || p.employerBalance === 0n || busy}
+              onClick={() => (activeSchedules.length > 0 ? setConfirmWithdraw(true) : withdrawAll())}
+            >
               Withdraw all
             </Button>
           </div>
+          {confirmWithdraw && (
+            <div role="alertdialog" aria-label="Withdraw the whole treasury?" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-sunken px-3.5 py-3">
+              <p className="max-w-[60ch] text-small text-ink">
+                You have {activeSchedules.length} {activeSchedules.length === 1 ? "schedule" : "schedules"} running. With an empty treasury their next paydays are
+                skipped, not paid later. Withdraw the whole treasury anyway?
+              </p>
+              <div className="flex gap-2">
+                <Button size="sm" variant="danger" onClick={withdrawAll} autoFocus>
+                  Withdraw all
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmWithdraw(false)}>
+                  Keep it
+                </Button>
+              </div>
+            </div>
+          )}
+          {withdrawNote && (
+            <p role="alert" className="mt-3 text-small text-danger">
+              {withdrawNote}
+            </p>
+          )}
           <TxStatus state={fundTx.state} />
           {PRIVATE_PAY_AVAILABLE && (
             <div className="mt-6 border-t border-line pt-6">
@@ -644,7 +807,7 @@ export default function EmployerPage() {
       </div>
 
       {/* Team */}
-      <div id="team" className="scroll-mt-20">
+      <div id="team" className="scroll-mt-28">
         <Card flush>
           <div className="flex min-h-13 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 sm:px-6">
             <h2 className="flex items-center gap-2 text-subhead font-semibold text-ink">
@@ -664,7 +827,7 @@ export default function EmployerPage() {
             </div>
           </div>
 
-          {teamLoadError ? (
+          {teamLoadError && team.length === 0 ? (
             <div className="p-4 sm:p-6">
               <Notice tone="danger">{teamLoadError}</Notice>
             </div>
@@ -675,6 +838,13 @@ export default function EmployerPage() {
               </Empty>
             </div>
           ) : (
+            <>
+            {/* People saved on this device only keep showing, with the reason; the list is never hidden by an error. */}
+            {teamLoadError && (
+              <div className="px-4 pt-4 sm:px-6">
+                <Notice tone="warn">{teamLoadError}</Notice>
+              </div>
+            )}
             <ul className="divide-y divide-line">
               {team.map((m) =>
                 editing?.wallet === m.wallet ? (
@@ -689,10 +859,12 @@ export default function EmployerPage() {
                         suffix={CASH.symbol}
                         value={editing.salary}
                         onChange={(e) => setEditing({ ...editing, salary: e.target.value })}
+                        aria-invalid={!!readMoney(editing.salary).error || undefined}
+                        hint={readMoney(editing.salary).error ? <span className="font-medium text-danger">{readMoney(editing.salary).error}</span> : undefined}
                       />
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="ink" onClick={saveEdit}>
+                      <Button size="sm" variant="secondary" onClick={saveEdit}>
                         Save
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => setEditing(undefined)}>
@@ -712,6 +884,9 @@ export default function EmployerPage() {
                         <div className="flex flex-wrap items-center gap-2 text-small font-medium text-ink">
                           <span className="truncate">{m.name}</span>
                           {names.nameOf(m.wallet) && <span className="font-normal text-muted">@{names.nameOf(m.wallet)}</span>}
+                          {(m as TeamMember).notSaved && (
+                            <Badge tone="warn">Not saved to your account</Badge>
+                          )}
                           {m.status ? (
                             <Badge tone={m.status === "accepted" ? "grow" : "neutral"}>{m.status === "accepted" ? "Accepted" : "Invited"}</Badge>
                           ) : (
@@ -722,10 +897,11 @@ export default function EmployerPage() {
                           {m.role ? `${m.role} · ` : ""}
                           <span className="font-mono">{names.idOf(m.wallet) ?? shortAddr(m.wallet)}</span>
                         </div>
+                        {(m as TeamMember).notSaved && <div className="text-caption text-warn">{teamLoadError ?? "Saved on this device only. It could not be added to your account."}</div>}
                       </div>
                       <div className="text-right">
                         <div className="figure text-small text-ink">
-                          {fmtUsdc(parseUsdc(m.salary))} <span className="text-muted">{CASH.symbol}</span>
+                          {fmtUsdc(salaryUnits(m.salary))} <span className="text-muted">{CASH.symbol}</span>
                         </div>
                         <div className="text-caption text-muted">per payday</div>
                       </div>
@@ -767,6 +943,7 @@ export default function EmployerPage() {
                 ),
               )}
             </ul>
+            </>
           )}
 
           <div className="space-y-4 border-t border-line p-4 sm:p-6">
@@ -812,6 +989,8 @@ export default function EmployerPage() {
                 suffix={CASH.symbol}
                 value={draft.salary}
                 onChange={(e) => setDraft({ ...draft, salary: e.target.value })}
+                aria-invalid={!!readMoney(draft.salary).error || undefined}
+                hint={readMoney(draft.salary).error ? <span className="font-medium text-danger">{readMoney(draft.salary).error}</span> : undefined}
               />
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -832,7 +1011,7 @@ export default function EmployerPage() {
       </div>
 
       {/* Pay */}
-      <div id="pay" className="scroll-mt-20">
+      <div id="pay" className="scroll-mt-28">
         <Card title="Pay your team">
           <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
             <Segmented
@@ -853,6 +1032,7 @@ export default function EmployerPage() {
                   { label: "People paid", value: payable.length === 0 ? "Add your team first" : String(payable.length) },
                   { label: "Each payday costs", value: `${fmtUsdc(total)} ${CASH.symbol}`, emphasis: true },
                   { label: "First payday", value: `Today, then ${everyPhrase(Number(rhythm))}`, hint: "Due as soon as the schedule starts" },
+                  ...(Number(rhythm) === 86_400 ? [{ label: "Weekends", value: "Skipped", hint: "The keeper pays on weekdays. A weekend payday is not paid later." }] : []),
                   {
                     label: "Your treasury covers",
                     value: total > 0n ? `${coverForTeam} ${paydayWord(coverForTeam)}` : "Add your team first",
@@ -864,12 +1044,23 @@ export default function EmployerPage() {
               {total > 0n && total < 1_000_000n && (
                 <p className="text-caption font-medium text-warn">Paydays under 1 {CASH.symbol} in total are not paid automatically. You can still press Pay now.</p>
               )}
+              {duplicateRunning.length > 0 && (
+                <Notice tone="warn">
+                  You already have {duplicateRunning.length === 1 ? "a schedule" : `${duplicateRunning.length} schedules`} running that pays these same people the same amounts. Starting another pays
+                  everyone twice on each payday. Pause the old one first, or change the team.
+                </Notice>
+              )}
+              {problem && payable.length > 0 && (
+                <p role="alert" className="text-caption font-medium text-danger">
+                  {problem}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Button size="lg" variant={variantFor("pay")} disabled={!viewer.canAct || payable.length === 0 || busy} onClick={startSchedule}>
-                  Start paying {everyPhrase(Number(rhythm))}
+                <Button size="lg" variant={variantFor("pay")} disabled={!viewer.canAct || !ready || !!problem || busy} onClick={startSchedule}>
+                  {duplicateRunning.length > 0 ? "Start another schedule anyway" : `Start paying ${everyPhrase(Number(rhythm))}`}
                 </Button>
                 <span className="inline-flex items-center gap-1 text-caption text-muted">
-                  {payable.length === 0 ? "Add your team first." : "Paid automatically, weekdays 16:00 UTC."}
+                  {payable.length === 0 ? "Add your team first." : Number(rhythm) === 86_400 ? WEEKDAY_NOTE : "Paid automatically, weekdays 16:00 UTC."}
                   <InfoTip label="Automatic paydays">
                     Our keeper pays each due payday once the treasury covers it. You can also press Pay now. Your team then claims their pay.
                   </InfoTip>
@@ -906,7 +1097,7 @@ export default function EmployerPage() {
                 <li key={s.id.toString()} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-small font-medium text-ink">
-                      {intervalLabel(s.interval)} · {s.employees.length} {s.employees.length === 1 ? "person" : "people"} ·{" "}
+                      {scheduleName(s.interval, intervalLabel)} · {s.employees.length} {s.employees.length === 1 ? "person" : "people"} ·{" "}
                       <span className="figure">
                         {fmtUsdc(s.total)} {CASH.symbol}
                       </span>
@@ -987,15 +1178,43 @@ export default function EmployerPage() {
 
       {/* History: one-off paydays on chain and the paydays paid from this browser, hidden while empty (PY-2). */}
       {me && (myRuns.length > 0 || paidRecords.length > 0) && (
-        <Card title="History" tip="Pay unclaimed for 180 days can be taken back into the treasury.">
+        <Card title="History" tip="Pay nobody claimed for 180 days can be taken back by this wallet from the Payroll contract. A button for it is not in the app yet.">
           <div className="space-y-6">
+            {runsPartial && myRuns.length > 0 && (
+              <p className="text-caption text-muted">The network would not search the whole history, so older paydays may be missing here. The newest are shown.</p>
+            )}
             {myRuns.length > 0 && (
-              <div>
-                {myRuns.map(({ id, run }) => (
-                  <Row key={id.toString()} label={`Payday #${id} · ${new Date(Number(run![1]) * 1000).toLocaleString()}`}>
-                    {fmtUsdc(run![3])} of {fmtUsdc(run![2])} {CASH.symbol} claimed
-                  </Row>
-                ))}
+              <div className="-mx-4 overflow-x-auto sm:-mx-5">
+                <table className="dtable">
+                  <thead>
+                    <tr>
+                      <th scope="col">Payday</th>
+                      <th scope="col">Date</th>
+                      <th scope="col" className="r">
+                        Claimed
+                      </th>
+                      <th scope="col" className="r">
+                        Paid out
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {myRuns.map(({ id, run }) => (
+                      <tr key={id.toString()}>
+                        <td className="font-medium text-ink">#{id.toString()}</td>
+                        <td className="text-muted">{new Date(Number(run![1]) * 1000).toLocaleString()}</td>
+                        <td className="r">
+                          <span className="figure text-ink">{fmtUsdc(run![3])}</span>
+                        </td>
+                        <td className="r">
+                          <span className="figure text-ink">
+                            {fmtUsdc(run![2])} {CASH.symbol}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
             <PaydayLog address={me} bare />

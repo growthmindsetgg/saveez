@@ -1,7 +1,6 @@
 import { erc20Abi } from "viem";
 import { vaultAbi } from "../abis.ts";
 import {
-  HIGH_CAP_BPS,
   KEEPER_NOTE,
   LEVELS,
   MAX_BUY_SLIPPAGE_BPS,
@@ -11,24 +10,23 @@ import {
   PLAN_END_NOTE,
   PLAN_SLIPPAGE_BPS,
   approvalIfNeeded,
-  borrowCalls,
   cancelPlanCalls,
   createVaultCall,
   investCall,
   isUnlimited,
   lastBuyDue,
-  legOf,
-  lockCalls,
-  minOutAfterSlippage,
   oneTimeBuyApproval,
   planSetupCalls,
   plansOf,
-  repayApprovalAmount,
+  raiseCapCall,
   repayCalls,
   validBuyCount,
   withdrawCall,
 } from "../actions.ts";
-import { splitRepay } from "../basket.ts";
+import { addValue, healthOf, liquidationCost, loanReduction, splitRebalance, splitRepay, summarize, type Leg } from "../basket.ts";
+import { basketLeg, basketOf, borrowPartCalls, legStatus, liquidationPrice, lockPartCalls, maxBorrowOf, planBorrow, rebalanceCalls, repayAllApproval, type Basket, type BorrowPos } from "../borrow-legs.ts";
+import { isPoolFee, minOutAfterPoolFee } from "../pool-fee.ts";
+import { withdrawLimit } from "../withdraw-limit.ts";
 import { vaultBatch } from "../batch.ts";
 import { BRAND } from "../brand.ts";
 import { ADDR, ASSETS, BORROW_FEE_BPS, EARN_FEE_BPS, GIFT_BOX, MAX_UINT, SELL_ROUTER, SIP_FEE_BPS, ZERO, type Address, type Asset } from "../contracts.ts";
@@ -41,9 +39,11 @@ import {
   LIMIT_NOTE,
   MARKET_CLOSED_NOTE,
   MAX_OPEN_ORDERS,
+  keeperSkips,
   SELL_SWITCH_ON_NOTE,
   accountOf,
   cancelOrdersCalls,
+  expireOrdersCall,
   expiresAtFor,
   isExpired,
   limitOrderCalls,
@@ -51,6 +51,7 @@ import {
   limitUsdcOut,
   limitVsPriceBps,
   marketSellCalls,
+  ordersLeftShort,
   vsPriceLabel,
   walletOrderNeed,
   type OpenOrder,
@@ -85,7 +86,12 @@ export const SEND_CAP_LABEL = `${fmtUsdc(SEND_CAP_UNITS, 0)} ${CASH.symbol}`;
 /** Before SellRouter is deployed on this network: selling from chat (and anywhere) opens at launch. */
 export const SELLING_NOT_LIVE = `Selling opens once ${BRAND.name}'s sell contract is live on ${NETWORK_NAME}. Until then you can withdraw an asset to your wallet.`;
 
-export type PositionLike = Pick<Position, "asset" | "price" | "idle" | "wallet" | "collateral" | "debt" | "fee" | "liquidity" | "transfersPaused" | "recurring">;
+export type PositionLike = Pick<Position, "asset" | "price" | "idle" | "wallet" | "collateral" | "debt" | "fee" | "liquidity" | "transfersPaused" | "recurring"> & {
+  /** Lending adapter's liquidation limit with the D-C-10 margin (0 or undefined while unknown): the borrow basket's one health source. */
+  maxDebt?: bigint;
+  /** When the feed price was last updated (unix seconds): older than 26 hours is the weekend Mid cap. */
+  priceUpdatedAt?: bigint;
+};
 
 /** Who a gift or send goes to, resolved in the browser (lib/chat/usePlan.ts). */
 export type RecipientInfo =
@@ -120,8 +126,8 @@ export type BuildContext = {
    * there is no sell desk on Robinhood Chain. It stays optional so older callers compile.
    */
   assetAllowance: { toVault: bigint; toDesk?: bigint };
-  /** On-chain reads: SipRouter.quoteAtOracle for a buy. */
-  quotes: { oracleOut?: bigint };
+  /** On-chain reads: SipRouter.quoteAtOracle for a buy, and PriceGuard.poolFeeOf (millionths) for its minimum. */
+  quotes: { oracleOut?: bigint; poolFee?: number };
   nowSec: number;
   /** Idle cash (USDG) in the vault (not earning). */
   vaultUsdc?: bigint;
@@ -135,6 +141,15 @@ export type BuildContext = {
   gift?: { allowance: bigint; surprise?: MixLeg[]; researchReady?: boolean };
   /** Selling reads (SellRouter, PriceGuard) for sell, limit_sell and cancel_order. */
   sell?: SellContext;
+  /** Each borrowable token's oraclePaused() flag, keyed by lower-case token address (borrow, lock, rebalance). Missing: unknown. */
+  oraclePaused?: Record<string, boolean>;
+  /** Each borrowable token's allowance to the vault, keyed by lower-case token (multi-asset lock from the wallet). Missing: 0. */
+  assetAllowances?: Record<string, bigint>;
+  /**
+   * False when the balances could not be read (an RPC outage, audit C-03): every card is refused rather
+   * than built on balances that read as zero. Undefined counts as known (older callers, tests).
+   */
+  balancesKnown?: boolean;
 };
 
 /** What a sell, limit sell or cancel card needs from the chain (lib/chat/usePlan.ts reads it). */
@@ -339,7 +354,11 @@ function buy(params: { asset: string; usdc: string }, ctx: BuildContext): BuildR
   if (usdc > ctx.walletUsdc) return refuse(`Your wallet has ${usd(ctx.walletUsdc)}, less than ${usd(usdc)}.`);
   const quote = ctx.quotes.oracleOut;
   if (!quote || quote <= 0n) return refuse(`There is no oracle price for ${a.name} right now. Try again later.`);
-  const minOut = minOutAfterSlippage(quote, MAX_BUY_SLIPPAGE_BPS);
+  // Audit C-01: the minimum counts the exchange pool's fee, as PriceGuard does (1% pools would never fill otherwise).
+  const poolFee = ctx.quotes.poolFee;
+  if (!isPoolFee(poolFee)) return refuse(`Could not read the exchange fee for ${a.name} just now. Try again in a moment.`);
+  const minOut = minOutAfterPoolFee(quote, poolFee, MAX_BUY_SLIPPAGE_BPS);
+  const afterFee = (quote * (1_000_000n - BigInt(poolFee))) / 1_000_000n;
   // Recurring plans spend the same router allowance, so a one-time buy approves exactly what the plans
   // still need plus this buy (lib/actions.ts oneTimeBuyApproval), never just the buy amount.
   const plans = plansOf(ctx.positions);
@@ -355,8 +374,8 @@ function buy(params: { asset: string; usdc: string }, ctx: BuildContext): BuildR
       destination: ownVault(ctx),
       rows: [
         { label: "You buy", value: `${dollars(usdc)} of ${a.name} at ${dollars(price)} each` },
-        { label: "You get about", value: amt(quote, a) },
-        { label: "At least", value: `${amt(minOut, a)} (${fmtPct(MAX_BUY_SLIPPAGE_BPS)} slippage floor)` },
+        { label: "You get about", value: `${amt(afterFee, a)} after the exchange's ${fmtPct(BigInt(poolFee) / 100n)} pool fee` },
+        { label: "At least", value: `${amt(minOut, a)} (${fmtPct(MAX_BUY_SLIPPAGE_BPS)} slippage floor, after the pool fee)` },
         { label: "Paid from", value: `${usd(usdc)} in your wallet` },
       ],
       fee: "None: one-time buys are free.",
@@ -466,26 +485,21 @@ export function usdcText(units: bigint): string {
 
 /**
  * The largest cash (USDG) amount, to the cent and at most one card, that a borrow card against this asset at
- * `risk` accepts right now: the level's share of the liquidation limit (capped by the vault's own cap;
- * High raises the cap to 65% as borrow() does), a 1% buffer for interest, what the market can lend, and
- * the card cap. The same borrow() below decides. 0 when none does (no price, nothing held, invest only).
+ * `risk` accepts right now (lib/borrow-legs.ts maxBorrowOf: the level's share of the liquidation limit, the
+ * 1% headroom, the weekend Mid cap, what the market can lend). `withFree` counts the asset's free stock too,
+ * which the card then locks only when the person asks for it (lock_free_stock). The same borrow() below
+ * decides. 0 when none does (no price, nothing held, invest only, price paused).
  */
-export function maxBorrowAt(pos: PositionLike, ctx: BuildContext, risk: "low" | "mid" | "high"): bigint {
+export function maxBorrowAt(pos: PositionLike, ctx: BuildContext, risk: "low" | "mid" | "high", withFree = true): bigint {
   const a = pos.asset;
   if (!a.borrowable || !pos.price) return 0n;
-  const levelBps = LEVELS.find((l) => l.key === risk)!.pct * 100n;
-  let limitBps = levelBps < ctx.borrowCapBps ? levelBps : ctx.borrowCapBps;
-  if (risk === "high" && ctx.borrowCapBps < HIGH_CAP_BPS) limitBps = HIGH_CAP_BPS;
-  const held = pos.collateral + (pos.transfersPaused ? 0n : pos.idle + pos.wallet);
-  const maxDebt = (((assetValue(held, pos.price, a.decimals) * a.lltv) / WAD) * limitBps) / 10_000n;
-  const room = (maxDebt * 100n) / 101n;
-  let usdc = room > pos.debt ? room - pos.debt : 0n;
+  const b = basketOf(basketPositions({ ...ctx, positions: [pos] }), ctx.nowSec);
+  let usdc = maxBorrowOf(b, ctx.borrowCapBps, risk, withFree);
   if (usdc > CARD_CAP_UNITS) usdc = CARD_CAP_UNITS;
-  if (pos.liquidity !== undefined && usdc > pos.liquidity) usdc = pos.liquidity;
   usdc = (usdc / 10_000n) * 10_000n;
   // Rounding of the collateral can make the estimate a hair too high: step down until borrow() accepts it.
   for (let i = 0; i < 8 && usdc >= 10_000n; i++) {
-    if (borrow({ asset: a.symbol, usdc: usdcText(usdc), risk }, ctx).ok) return usdc;
+    if (borrow({ asset: a.symbol, usdc: usdcText(usdc), risk, lock_free_stock: withFree }, { ...ctx, positions: [pos] }).ok) return usdc;
     usdc = ((usdc * 98n) / 100n / 10_000n) * 10_000n;
   }
   return 0n;
@@ -577,8 +591,12 @@ function sellBasics(asset: string, from: SellAccount, ctx: BuildContext): { a: A
 
 const allowanceOf = (sell: SellContext, token: Address) => sell.walletAllowances[token.toLowerCase()] ?? 0n;
 
-/** Rows and notes about the steps before a sale: the vault switch, or the exact wallet approval. */
-function prereqLines(a: Asset, amount: bigint, from: SellAccount, sell: SellContext): { rows: Row[]; notes: string[] } {
+/**
+ * Rows and notes about the steps before a sale: the vault switch, or the exact wallet approval. `fundedAfter`
+ * says whether tokens remain to fund the other open wallet orders (audit S-06): only then does the note say
+ * they can still fill.
+ */
+function prereqLines(a: Asset, amount: bigint, from: SellAccount, sell: SellContext, fundedAfter = true): { rows: Row[]; notes: string[] } {
   if (from === "vault") {
     return sell.vaultSellOn
       ? { rows: [], notes: [] }
@@ -588,7 +606,17 @@ function prereqLines(a: Asset, amount: bigint, from: SellAccount, sell: SellCont
   if (allowanceOf(sell, a.token) >= need) return { rows: [], notes: [] };
   return {
     rows: [{ label: "Wallet approval", value: `Set to exactly ${amt(need, a)} for ${BRAND.name}'s sell contract` }],
-    notes: need > amount ? ["The wallet approval covers this sale plus your other open wallet orders, so they can still fill."] : [],
+    notes: need > amount && fundedAfter ? ["The approval also covers your other open wallet orders, so they can still fill."] : [],
+  };
+}
+
+/** Audit S-01/S-06: the warning when a sale (or a new order filling first) leaves open orders unable to fill. */
+function shortLines(left: readonly OpenOrder[], a: Asset, from: SellAccount): { rows: Row[]; notes: string[] } {
+  if (left.length === 0) return { rows: [], notes: [] };
+  const n = left.length;
+  return {
+    rows: [{ label: "Open orders", value: `${n} ${n === 1 ? "order" : "orders"} for ${a.symbol} from ${PLACE[from]} can no longer fill after this` }],
+    notes: [`This leaves ${n === 1 ? "an open order" : `${n} open orders`} for ${a.symbol} unable to fill: there would not be enough ${a.symbol} left. You can cancel ${n === 1 ? "it" : "them"} with "cancel my ${a.symbol} orders".`],
   };
 }
 
@@ -612,7 +640,10 @@ function sell(params: SellParams, ctx: BuildContext): BuildResult {
     { asset: a, amount, slippageBps: DEFAULT_SELL_SLIPPAGE_BPS, minUsdcOut: min, source: from, proceedsTo: cashTo },
     { source: from, vault: ctx.vault, vaultSellOn: s.vaultSellOn, walletAllowance: allowanceOf(s, a.token), openOrders: s.openOrders },
   );
-  const pre = prereqLines(a, amount, from, s);
+  const free = from === "vault" ? pos.idle : pos.wallet;
+  const left = ordersLeftShort(s.openOrders, a.token, from, free - amount, ctx.nowSec);
+  const short = shortLines(left, a, from);
+  const pre = prereqLines(a, amount, from, s, left.length === 0);
   const offer = from === "vault" && a.borrowable ? maxBorrowAt(pos, ctx, "mid") : 0n;
   return finish(
     {
@@ -626,10 +657,11 @@ function sell(params: SellParams, ctx: BuildContext): BuildResult {
         { label: "You get at least", value: `${usd(min)}, after the exchange fee and a ${fmtPct(DEFAULT_SELL_SLIPPAGE_BPS)} price limit` },
         { label: `${CASH_SYM} goes to`, value: PLACE[cashTo] },
         ...pre.rows,
+        ...short.rows,
       ],
       fee: "None: selling is free. The exchange's own pool fee is already inside the minimum.",
       receiverLabel: cashTo === "vault" ? "The cash goes into your own vault, controlled only by your wallet" : "The cash goes to your wallet",
-      notes: [...pre.notes, ...(from === "vault" ? ["Stock locked for borrowing is never sold."] : []), "If the exchange would pay less than the minimum, nothing is sold."],
+      notes: [...short.notes, ...pre.notes, ...(from === "vault" ? ["Stock locked for borrowing is never sold."] : []), "If the exchange would pay less than the minimum, nothing is sold."],
       calls,
       usdcValue: value,
       doneMessage: `Sold. The ${CASH_SYM} is in ${PLACE[cashTo]}.`,
@@ -655,6 +687,11 @@ function limitSell(params: LimitParams, ctx: BuildContext): BuildResult {
   if (s.openOrders.length >= MAX_OPEN_ORDERS) return refuse(`You have ${MAX_OPEN_ORDERS} open orders, the most allowed. Cancel one first.`);
   const total = limitUsdcOut(amount, limitPrice, a.decimals);
   if (total < 10_000n) return refuse("That order is too small: it would get less than one cent.");
+  // Audit S-07: an order priced below the market fills at once at about the market value, so the card cap
+  // is checked against the larger of the limit value and the market value. No price, no card.
+  if (!pos.price) return refuse(`There is no price for ${a.name} right now, so a limit order cannot be checked. Try again later.`);
+  const marketValue = assetValue(amount, pos.price, a.decimals);
+  const capValue = marketValue > total ? marketValue : total;
   const days = Math.min(Math.max(0, Math.floor(params.expires_days ?? 0)), 365);
   const expiresAt = expiresAtFor(days, ctx.nowSec);
   const vs = limitVsPriceBps(limitPrice, pos.price);
@@ -662,8 +699,22 @@ function limitSell(params: LimitParams, ctx: BuildContext): BuildResult {
     { asset: a, amount, limitPrice, slippageBps: DEFAULT_SELL_SLIPPAGE_BPS, expiresAt, source: from, proceedsTo: cashTo },
     { source: from, vault: ctx.vault, vaultSellOn: s.vaultSellOn, walletAllowance: allowanceOf(s, a.token), openOrders: s.openOrders },
   );
-  const pre = prereqLines(a, amount, from, s);
-  const keeperOn = s.keeperAllowed !== false;
+  const free = from === "vault" ? pos.idle : pos.wallet;
+  const left = ordersLeftShort(s.openOrders, a.token, from, free - amount, ctx.nowSec);
+  const short = shortLines(left, a, from);
+  const pre = prereqLines(a, amount, from, s, left.length === 0);
+  // Audit S-08: the keeper skips orders under 1 USDG, and an unread keeper setting is not "on".
+  // The keeper judges the larger of the limit value and the oracle floor (red audit R2-B14).
+  const dust = keeperSkips(total, marketValue);
+  const whoFills = dust
+    ? `Only you, with Fill now on the Sell page (the ${BRAND.name} keeper skips orders under 1 ${CASH_SYM})`
+    : s.keeperAllowed === true
+      ? `The ${BRAND.name} keeper, or you`
+      : s.keeperAllowed === false
+        ? "You, or an executor you approved (the keeper is switched off)"
+        : `You with Fill now. Could not read whether the ${BRAND.name} keeper may fill it`;
+  // Far below the price now: it fills at once, at about the market price (never below the limit).
+  const farBelow = vs !== undefined && vs <= -500;
   return finish(
     {
       action: "limit_sell",
@@ -677,19 +728,22 @@ function limitSell(params: LimitParams, ctx: BuildContext): BuildResult {
         { label: "You get at least", value: `${usd(total)} when it fills` },
         { label: "Expires", value: expiresAt === 0 ? "Never: it stays open until it fills or you cancel it" : `${nyDay(expiresAt)} (in ${days} ${days === 1 ? "day" : "days"})` },
         { label: `${CASH_SYM} goes to`, value: PLACE[cashTo] },
-        { label: "Who fills it", value: keeperOn ? `The ${BRAND.name} keeper, or you` : "You, or an executor you approved (the keeper is switched off)" },
+        { label: "Who fills it", value: whoFills },
+        ...(farBelow ? [{ label: "Far below the price now", value: `${vsPriceLabel(vs)}: it can fill right away, worth about ${usd(marketValue)} now` }] : []),
         ...pre.rows,
+        ...short.rows,
       ],
       fee: "None: selling is free. The exchange's own pool fee is paid from the sale.",
       receiverLabel: cashTo === "vault" ? "When it fills, the cash goes into your own vault" : "When it fills, the cash goes to your wallet",
       notes: [
         LIMIT_NOTE,
         ...(vs !== undefined && vs <= 0 ? ["Your price is at or below the price now, so it can fill right away at about the market price (never below your price)."] : []),
+        ...short.notes,
         ...pre.notes,
         "Nothing is sold while the market is closed. You can cancel the order any time.",
       ],
       calls,
-      usdcValue: total,
+      usdcValue: capValue,
       doneMessage: "Limit sell order placed.",
     },
     ctx,
@@ -705,11 +759,20 @@ function cancelOrder(params: { asset: string }, ctx: BuildContext): BuildResult 
   if (params.asset !== "all" && !a) return refuse("That asset is not available.");
   const orders = s.openOrders.filter((o) => !a || o.stock.toLowerCase() === a.token.toLowerCase());
   if (orders.length === 0) return refuse(a ? `You have no open sell orders for ${a.name}.` : "You have no open sell orders.");
-  const calls = cancelOrdersCalls(
-    orders.map((o) => o.id),
-    s.openOrders,
-    (token) => s.walletAllowances[token.toLowerCase()],
-  );
+  // Audit S-09: cancelOrders reverts as a whole on an order that is no longer open (an expired one), so
+  // expired orders are closed with expireOrders instead, which skips anything not open.
+  const live = orders.filter((o) => !isExpired(o, ctx.nowSec));
+  const expired = orders.filter((o) => isExpired(o, ctx.nowSec));
+  const calls = [
+    ...(live.length
+      ? cancelOrdersCalls(
+          live.map((o) => o.id),
+          s.openOrders,
+          (token) => s.walletAllowances[token.toLowerCase()],
+        )
+      : []),
+    ...(expired.length ? [expireOrdersCall(expired.map((o) => o.id))] : []),
+  ];
   const shown = orders.slice(0, 5).map((o) => {
     const asset = ASSETS.find((x) => x.token.toLowerCase() === o.stock.toLowerCase());
     const what = asset ? amt(o.amount, asset) : "an asset";
@@ -727,7 +790,8 @@ function cancelOrder(params: { asset: string }, ctx: BuildContext): BuildResult 
       receiverLabel: "Nothing is sent anywhere",
       notes: [
         "Nothing is sold. Your tokens stay where they are.",
-        ...(calls.length > 1 ? ["Your wallet approval for selling is lowered to what your other open orders still need."] : []),
+        ...(calls.some((c) => c.functionName === "approve") ? ["Your wallet approval for selling is lowered to what your other open orders still need."] : []),
+        ...(expired.length ? [`${expired.length === 1 ? "One order has" : `${expired.length} orders have`} expired already: ${expired.length === 1 ? "it is" : "they are"} cleaned up in the same step.`] : []),
       ],
       calls,
       usdcValue: 0n,
@@ -749,6 +813,8 @@ function withdraw(params: { asset: string; amount: string; unit: "percent" | "to
   const amount = resolveAmount(params, pos);
   if (typeof amount === "string") return refuse(amount);
   const value = assetValue(amount, pos.price, a.decimals);
+  // Red audit R2-B03: free vault stock goes first, so open vault orders for it may no longer fill.
+  const short = shortLines(ctx.sell ? ordersLeftShort(ctx.sell.openOrders, a.token, "vault", amount >= pos.idle ? 0n : pos.idle - amount, ctx.nowSec) : [], a, "vault");
   return finish(
     {
       action: "withdraw",
@@ -758,10 +824,11 @@ function withdraw(params: { asset: string; amount: string; unit: "percent" | "to
       rows: [
         { label: "Take out", value: amt(amount, a) },
         { label: "Worth about", value: `${usd(value)} at the current price` },
+        ...short.rows,
       ],
       fee: "None.",
       receiverLabel: "Goes to your wallet",
-      notes: [],
+      notes: short.notes,
       calls: [withdrawCall(ctx.vault, a, amount, ctx.me)],
       usdcValue: value,
       doneMessage: `${a.name} sent to your wallet.`,
@@ -770,79 +837,129 @@ function withdraw(params: { asset: string; amount: string; unit: "percent" | "to
   );
 }
 
-function borrow(params: { asset: string; usdc: string; risk: "low" | "mid" | "high" }, ctx: BuildContext): BuildResult {
-  const a = assetBySymbol(params.asset);
-  if (!a) return refuse("That asset is not available.");
-  if (!a.borrowable) return refuse(`${a.name} is invest only: there is no lending market to borrow against it.`);
+/** Positions with the oraclePaused flags read for this card (ctx.oraclePaused), for the basket rules. */
+function basketPositions(ctx: BuildContext): BorrowPos[] {
+  return ctx.positions.map((p) => {
+    const flag = ctx.oraclePaused?.[p.asset.token.toLowerCase()];
+    // A liquidation limit read as 0 with stock locked means the market's oracle did not answer (red audit
+    // R2-B01): that market takes no new borrowing (the batch would revert), repay and unlock-to-limit still work.
+    const limitFailed = p.asset.borrowable && p.maxDebt === 0n && p.collateral > 0n;
+    return { ...p, ...(flag !== undefined ? { oraclePaused: flag } : {}), ...(limitFailed ? { limitFailed: true } : {}) };
+  });
+}
+
+/** A WAD health as a number with 4 decimals kept, or null with no loan. */
+const healthNum = (h: bigint | undefined): number | null => (h === undefined ? null : Number((h * 10_000n) / WAD) / 10_000);
+
+/** "tNVDA $3.00, tSPY $2.00": the split of an amount across legs, in plain words. */
+function splitText(b: Basket, parts: readonly bigint[]): string {
+  return b.positions
+    .map((x, i) => ({ x, v: parts[i] ?? 0n }))
+    .filter((p) => p.v > 0n)
+    .map((p) => `${p.x.asset.symbol} ${dollars(p.v)}`)
+    .join(", ");
+}
+
+/**
+ * Borrow (docs/BORROW-BASKET.md): one amount split across the locked stocks (asset "all_collateral") or
+ * against one stock, by the same planner as the Borrow page (lib/borrow-legs.ts planBorrow): each leg at
+ * most the chosen level's share of its liquidation limit (so health never ends below the level), 1%
+ * headroom, legs with a paused price left out, High off and Mid at most while prices are from the last
+ * market close. Free stock is locked only when the person asked for it (`lock_free_stock`).
+ */
+function borrow(params: { asset: string; usdc: string; risk: "low" | "mid" | "high"; lock_free_stock?: boolean }, ctx: BuildContext): BuildResult {
+  const all = params.asset === "all_collateral";
+  const a = all ? undefined : assetBySymbol(params.asset);
+  if (!all && !a) return refuse("That asset is not available.");
+  if (a && !a.borrowable) return refuse(`${a.name} is invest only: there is no lending market to borrow against it.`);
   const vault = ctx.vault ?? ctx.predictedVault;
   if (!vault) return refuse("Could not find your vault address. Try again.");
-  const pos = ctx.positions.find((p) => p.asset.symbol === a.symbol);
-  if (!pos?.price) return refuse(`There is no price for ${a.name} right now.`);
   const usdc = parseUsdc(params.usdc);
   if (usdc <= 0n) return refuse("Enter an amount above zero.");
-  if (pos.liquidity !== undefined && usdc > pos.liquidity) return refuse(`The ${a.name} market can lend only ${usd(pos.liquidity)} right now.`);
-
-  const level = LEVELS.find((l) => l.key === params.risk)!;
-  const levelBps = level.pct * 100n;
-  const debtAfter = pos.debt + usdc;
-  // Collateral needed so the loan stays inside `limitBps` of the liquidation limit, rounded up, with a
-  // 1% buffer: interest keeps building on an open loan until the transaction lands.
-  const target = debtAfter + debtAfter / 100n;
-  const collateralFor = (limitBps: bigint) => {
-    const value = (target * 10_000n * WAD + limitBps * a.lltv - 1n) / (limitBps * a.lltv);
-    let tokens = assetForUsdc(value, pos.price!, a.decimals);
-    while (assetValue(tokens, pos.price!, a.decimals) < value) tokens += 1n;
-    return tokens;
-  };
-  // The vault's own cap is the person's earlier choice; High raises it to 65% only when needed (as on the Borrow page).
-  let raiseCap = false;
-  let limitBps = levelBps < ctx.borrowCapBps ? levelBps : ctx.borrowCapBps;
-  if (params.risk === "high" && ctx.borrowCapBps < HIGH_CAP_BPS && collateralFor(limitBps) > pos.collateral) {
-    raiseCap = true;
-    limitBps = HIGH_CAP_BPS;
+  if (usdc > CARD_CAP_UNITS) return refuse(`A chat card can move at most ${CARD_CAP_LABEL}. Use a smaller amount, or the Borrow page.`);
+  const b = basketOf(
+    basketPositions(ctx).filter((p) => p.asset.borrowable && (all || p.asset.symbol === a!.symbol)),
+    ctx.nowSec,
+  );
+  if (b.positions.length === 0) return refuse("There is no lending market to borrow against right now.");
+  if (a && !b.status[0].usable) return refuse(b.status[0].reason ?? `${a.symbol} cannot take a new loan right now. You can still repay.`);
+  if (all && b.status.every((s) => !s.usable)) return refuse("None of your stocks can take a new loan right now: their prices are paused or missing. You can still repay.");
+  const lock = params.lock_free_stock === true;
+  const plan = planBorrow(b, usdc, ctx.borrowCapBps, { risk: params.risk, lock });
+  if (!plan.ok) {
+    if (plan.code === "collateral") {
+      const canLock = planBorrow(b, usdc, ctx.borrowCapBps, { risk: params.risk, lock: true }).ok;
+      return refuse(
+        canLock
+          ? `At ${RISK_LABEL[params.risk]} risk your locked collateral covers up to ${usd(plan.room)}. Say "and lock what is needed" to lock just enough free stock in the same step.`
+          : `At ${RISK_LABEL[params.risk]} risk you can borrow up to ${usd(plan.room)} against what is locked now, and your free stock is not enough for ${usd(usdc)}. Borrow less or add more stock.`,
+      );
+    }
+    if (plan.code === "collateral_with_free") return refuse(`At ${RISK_LABEL[params.risk]} risk, even with your free stock locked, you can borrow about ${usd(plan.room)}. Borrow less or add more stock.`);
+    return refuse(plan.reason);
   }
-  const needed = collateralFor(limitBps);
-  const extra = needed > pos.collateral ? needed - pos.collateral : 0n;
-  const free = pos.transfersPaused ? 0n : pos.idle + pos.wallet;
-  if (extra > free)
-    return refuse(
-      `At ${RISK_LABEL[params.risk]} risk, borrowing ${usd(usdc)} needs ${amt(needed, a)} locked; you have ${amt(pos.collateral, a)} locked and ${amt(free, a)} free. Borrow less or add more ${a.name}.`,
-    );
-  const collateralAfter = pos.collateral + extra;
-  const maxDebtAfter = (assetValue(collateralAfter, pos.price, a.decimals) * a.lltv) / WAD;
-  const healthAfter = (maxDebtAfter * WAD) / debtAfter;
-  // Refuse, not warn, below the chosen level (guardrail 5).
-  if (healthAfter < minHealthFor(params.risk)) return refuse(`That would leave health at ${fmtHealth(healthAfter)}, below your ${RISK_LABEL[params.risk]} risk level.`);
-  const liquidationPrice = (pos.price * debtAfter) / maxDebtAfter;
-  const dropPct = 100n - (liquidationPrice * 100n) / pos.price;
-
-  const fromIdle = extra < pos.idle ? extra : pos.idle;
-  const fromWallet = extra - fromIdle;
+  const allowanceTo = (token: Address) => ctx.assetAllowances?.[token.toLowerCase()] ?? (a && token.toLowerCase() === a.token.toLowerCase() ? ctx.assetAllowance.toVault : 0n);
   const steps: Call[] = [];
   if (!ctx.vault) steps.push(createVaultCall(ctx.me));
-  if (extra > 0n) steps.push(...lockCalls(vault, a, fromIdle, fromWallet, approvalIfNeeded(a.token, vault, fromWallet, ctx.assetAllowance.toVault, `Allow your vault to take your ${a.name}`)));
-  steps.push(...borrowCalls(vault, [{ asset: a, usdc }], ctx.me, raiseCap));
+  if (plan.raiseCap) steps.push(raiseCapCall(vault));
+  steps.push(...lockPartCalls(vault, plan.locks, allowanceTo));
+  steps.push(...borrowPartCalls(vault, b.positions, plan.parts, ctx.me));
   const problem = checkCalls(steps, ctx);
   if (problem) return refuse(`Stopped for safety: ${problem}.`);
+  const before = summarize(b.legs, ctx.borrowCapBps);
+  const after = summarize(plan.after, plan.capBps);
+  const used = b.positions.map((x, i) => ({ x, i })).filter((u) => plan.parts[u.i] > 0n);
+  // Red audit R2-B03: free stock locked in the same step can leave open sell orders unable to fill.
+  const lockShort = plan.locks.map((l) =>
+    shortLines(
+      ctx.sell
+        ? [
+            ...(l.fromIdle > 0n ? ordersLeftShort(ctx.sell.openOrders, l.pos.asset.token, "vault", l.pos.idle - l.fromIdle, ctx.nowSec) : []),
+            ...(l.fromWallet > 0n ? ordersLeftShort(ctx.sell.openOrders, l.pos.asset.token, "wallet", l.pos.wallet - l.fromWallet, ctx.nowSec) : []),
+          ]
+        : [],
+      l.pos.asset,
+      l.fromWallet > 0n && l.fromIdle === 0n ? "wallet" : "vault",
+    ),
+  );
+  const liq = used
+    .map((u) => {
+      const lp = liquidationPrice(u.x, plan.after[u.i]);
+      return lp && u.x.price ? `${u.x.asset.symbol} at $${fmtPrice(lp)} (now $${fmtPrice(u.x.price)}, a ${100n - (lp * 100n) / u.x.price}% fall)` : undefined;
+    })
+    .filter((x): x is string => !!x);
+  const cost = [...new Set(used.map((u) => `${(liquidationCost(u.x.asset.lltv).ofCollateralBps / 100).toFixed(1)}%`))];
+  const what = used.length === 1 ? used[0].x.asset.symbol : "your locked stocks";
   return finish(
     {
       action: "borrow",
-      title: `Borrow against ${a.name}`,
-      headline: `You borrow ${dollars(usdc)} ${CASH_SYM} against ${a.name}`,
+      title: used.length === 1 ? `Borrow against ${used[0].x.asset.symbol}` : "Borrow against your collateral",
+      headline: `You borrow ${dollars(usdc)} ${CASH_SYM} against ${what}`,
       destination: ownWallet(ctx),
-      health: { before: healthNumber(pos, pos.collateral, pos.debt), after: healthNumber(pos, collateralAfter, debtAfter) },
+      health: { before: healthNum(before.weakest), after: healthNum(after.weakest) },
       rows: [
         { label: "Borrow", value: usd(usdc) },
-        ...(extra > 0n ? [{ label: "Lock first", value: `${amt(extra, a)}${fromWallet > 0n ? ` (${amt(fromWallet, a)} from your wallet)` : ""}` }] : []),
-        { label: "Loan after", value: usd(debtAfter) },
-        { label: "Health after", value: `${fmtHealth(healthAfter)} (${RISK_LABEL[params.risk]} risk keeps it at ${fmtHealth(minHealthFor(params.risk))} or more)` },
-        { label: "Liquidation price", value: `$${fmtPrice(liquidationPrice)} per ${a.symbol} (now $${fmtPrice(pos.price)}, a ${dropPct}% fall)` },
-        ...(raiseCap ? [{ label: "Vault safety cap", value: "Raised to 65% (your High risk choice)" }] : []),
+        ...(used.length > 1 ? [{ label: "Split", value: `${splitText(b, plan.parts)}, so each loan has the same safety` }] : []),
+        ...plan.locks.map((l) => ({
+          label: "Lock first",
+          value: `${amt(l.fromIdle + l.fromWallet, l.pos.asset)}${l.fromWallet > 0n ? ` (${amt(l.fromWallet, l.pos.asset)} from your wallet)` : " from your vault"}`,
+        })),
+        { label: "Loans after", value: `${usd(after.debt)} in total` },
+        { label: "Weakest loan after", value: `${fmtHealth(after.weakest)} (${RISK_LABEL[params.risk]} risk keeps each loan at ${fmtHealth(minHealthFor(params.risk))} or more)` },
+        ...(liq.length ? [{ label: liq.length === 1 ? "Liquidation price" : "Liquidation prices", value: liq.join("; ") }] : []),
+        ...(plan.raiseCap ? [{ label: "Vault safety cap", value: "Raised to 65% (your High risk choice)" }] : []),
+        ...lockShort.flatMap((x) => x.rows),
       ],
       fee: `${fmtPct(BORROW_FEE_BPS)} a year on the loan, paid when you repay. You receive the full amount. The lending market also charges variable interest.`,
       receiverLabel: `${CASH_SYM} goes to your wallet`,
-      notes: ["If prices fall far enough, part of the collateral can be sold to repay the loan. Not investment advice."],
-      calls: vaultBatch(vault, steps, `Borrow ${usd(usdc)} against your ${a.name}`),
+      notes: [
+        ...lockShort.flatMap((x) => x.notes),
+        ...(used.length > 1 ? ["Each stock is its own loan at Morpho. If one stock falls a lot, only that loan can be liquidated."] : []),
+        ...(b.weekend ? ["Prices are from the last market close and can jump when the market opens, so new borrowing is capped at Mid risk until then."] : []),
+        ...b.status.filter((s) => !s.usable && s.reason).map((s) => s.reason!),
+        `If prices fall far enough, part of the collateral can be sold to repay the loan (about ${cost.join(" or ")} of the collateral taken). Not investment advice.`,
+      ],
+      calls: vaultBatch(vault, steps, plan.locks.length ? `Lock and borrow ${usd(usdc)}` : `Borrow ${usd(usdc)}`),
       usdcValue: usdc,
       doneMessage: `Borrowed. The ${CASH_SYM} is in your wallet.`,
     },
@@ -850,55 +967,56 @@ function borrow(params: { asset: string; usdc: string; risk: "low" | "mid" | "hi
   );
 }
 
-/** The lowest health across some loans (null when none of them has debt). */
-function lowestHealth(items: { pos: PositionLike; debt: bigint }[]): number | null {
-  const hs = items.map((x) => healthNumber(x.pos, x.pos.collateral, x.debt)).filter((h): h is number => h !== null);
-  return hs.length ? Math.min(...hs) : null;
-}
-
+/**
+ * Repay (an exit: never refused for a paused price, the attestation or the country). Split across loans
+ * riskiest first, counting each loan's SaveEZ fee, which EmployeeVault.repay pays before the loan.
+ */
 function repay(params: { asset: string; usdc: string; all: boolean }, ctx: BuildContext): BuildResult {
   if (!ctx.vault) return refuse("You have no loan to repay.");
-  const loans = ctx.positions.filter((p) => p.asset.borrowable && p.debt > 0n);
+  const b = basketOf(basketPositions(ctx), ctx.nowSec);
+  const loans = b.positions.filter((p) => p.debt > 0n);
   const scope = params.asset === "every_loan" ? loans : loans.filter((p) => p.asset.symbol === params.asset);
   if (!scope.length) return refuse(params.asset === "every_loan" ? "You have no loan to repay." : `You have no loan against ${assetBySymbol(params.asset)?.name ?? params.asset}.`);
-  const owed = scope.reduce((s, p) => s + p.debt + p.fee, 0n);
+  const owedOf = (p: BorrowPos) => p.debt + (p.fee ?? 0n);
+  const owed = scope.reduce((s, p) => s + owedOf(p), 0n);
   if (owed === 0n) return refuse("You owe nothing on that loan, so there is nothing to repay.");
   const wanted = params.all ? owed : parseUsdc(params.usdc);
   if (wanted <= 0n) return refuse("Enter an amount above zero.");
   const all = params.all || wanted >= owed;
-  let parts: { asset: Asset; usdc: bigint }[];
-  if (all) parts = scope.map((p) => ({ asset: p.asset, usdc: p.debt + p.fee }));
-  else if (scope.length === 1) parts = [{ asset: scope[0].asset, usdc: wanted }];
-  else {
-    const borrowable = ctx.positions.filter((p) => p.asset.borrowable);
-    const split = splitRepay(wanted, borrowable.map((p) => legOf(p)), ctx.borrowCapBps);
-    parts = borrowable.map((p, i) => ({ asset: p.asset, usdc: split[i] }));
-  }
-  const total = parts.reduce((s, p) => s + p.usdc, 0n);
+  const inScope = b.positions.map((p) => scope.includes(p));
+  const split = all ? b.positions.map((p, i) => (inScope[i] ? owedOf(p) : 0n)) : splitRepay(wanted, b.legs.map((l, i) => (inScope[i] ? l : { ...l, debt: 0n, fee: 0n })), ctx.borrowCapBps);
+  const parts = b.positions.map((p, i) => ({ asset: p.asset, usdc: split[i] }));
+  const total = split.reduce((s, v) => s + v, 0n);
   if (total > ctx.walletUsdc) return refuse(`Your wallet has ${usd(ctx.walletUsdc)}; this repayment needs ${usd(total)}.`);
-  const approve = repayApprovalAmount(total, all);
+  // Repay all: a small margin for interest until it lands, so little is left approved afterwards (R2-B14).
+  const approve = all ? repayAllApproval(total) : total;
   const steps = [...approvalIfNeeded(ADDR.cash, ctx.vault, approve, ctx.vaultUsdcAllowance, `Allow your vault to take the ${CASH_SYM}`), ...repayCalls(ctx.vault, parts, all)];
   const problem = checkCalls(steps, ctx);
   if (problem) return refuse(`Stopped for safety: ${problem}.`);
-  const fees = scope.reduce((s, p) => s + p.fee, 0n);
+  const fees = scope.reduce((s, p) => s + (p.fee ?? 0n), 0n);
   // Health after: the fee is paid first, then the rest lowers the loan.
-  const after = scope.map((p) => {
-    const paid = parts.find((x) => x.asset.symbol === p.asset.symbol)?.usdc ?? 0n;
-    const toLoan = paid > p.fee ? paid - p.fee : 0n;
-    return { pos: p, debt: all || toLoan >= p.debt ? 0n : p.debt - toLoan };
-  });
-  const name = params.asset === "every_loan" ? "your loans" : `your ${scope[0].asset.name} loan`;
+  const afterLegs = b.legs.map((l, i) => ({ ...l, debt: all && inScope[i] ? 0n : l.debt - loanReduction(l, split[i]) }));
+  const weakest = (legs: Leg[]) => {
+    let w: bigint | undefined;
+    legs.forEach((l, i) => {
+      const h = inScope[i] ? healthOf(l) : undefined;
+      if (h !== undefined && (w === undefined || h < w)) w = h;
+    });
+    return w;
+  };
+  const name = params.asset === "every_loan" ? "your loans" : `your ${scope[0].asset.symbol} loan`;
   return finish(
     {
       action: "repay",
       title: all ? "Repay in full" : "Repay part of your loan",
       headline: all ? `You repay ${name} in full, about ${dollars(total)} ${CASH_SYM}` : `You repay ${dollars(total)} ${CASH_SYM} of ${name}`,
       destination: ownVault(ctx),
-      health: { before: lowestHealth(scope.map((p) => ({ pos: p, debt: p.debt }))), after: lowestHealth(after) },
+      health: { before: healthNum(weakest(b.legs)), after: healthNum(weakest(afterLegs)) },
       rows: [
         { label: "You pay", value: `${all ? "about " : ""}${usd(total)} from your wallet` },
+        ...(!all && scope.length > 1 ? [{ label: "Split", value: `${splitText(b, split)}, riskiest loan first` }] : []),
         { label: "Owed now", value: usd(owed) },
-        { label: `${BRAND.name} fee owed`, value: `${usd(fees)} (paid first)` },
+        { label: `${BRAND.name} fee owed`, value: `${usd(fees)} (paid first on each loan)` },
         { label: "Owed after", value: all ? `0 ${CASH_SYM}` : usd(owed > total ? owed - total : 0n) },
       ],
       fee: `${fmtPct(BORROW_FEE_BPS)} a year on the loan, built up so far and paid first. Included above.`,
@@ -907,6 +1025,55 @@ function repay(params: { asset: string; usdc: string; all: boolean }, ctx: Build
       calls: vaultBatch(ctx.vault, steps, all ? "Repay every loan" : "Repay your loans"),
       usdcValue: total,
       doneMessage: all ? "Loan fully repaid." : "Repayment made.",
+    },
+    ctx,
+  );
+}
+
+/**
+ * Rebalance (design 2.5): move debt from the weakest loan to the loans with room, in one signature. The
+ * borrows send USDG to the person's own wallet and the repay pulls it straight back, so the wallet ends
+ * where it started. It contains a borrow: card cap, attestation and country check apply (not an exit).
+ */
+function rebalance(params: { usdc?: string }, ctx: BuildContext): BuildResult {
+  if (!ctx.vault) return refuse("You have no loan to move.");
+  const b = basketOf(basketPositions(ctx), ctx.nowSec);
+  const loans = b.positions.filter((p) => p.debt > 0n);
+  if (loans.length === 0) return refuse("You have no loan to move.");
+  if (b.legs.filter((l) => l.value > 0n).length < 2) return refuse("Moving a loan needs collateral locked in at least two stocks. Lock some of another stock first.");
+  const pausedLoan = b.positions.find((p, i) => p.debt > 0n && !b.status[i].usable);
+  if (pausedLoan) return refuse(`${b.status[b.positions.indexOf(pausedLoan)].reason} A loan can only be moved while every loan's price is available.`);
+  const amount = params.usdc !== undefined ? parseUsdc(params.usdc) : undefined;
+  if (amount !== undefined && amount <= 0n) return refuse("Enter an amount above zero.");
+  const r = splitRebalance(b.legs, ctx.borrowCapBps, amount);
+  if (!r) return refuse("There is nothing useful to move right now: your loans are already about as safe as each other, or the other loans have no room.");
+  const from = b.positions[r.from];
+  const steps = rebalanceCalls(ctx.vault, b.positions, r.from, r.x, r.to, ctx.me, ctx.vaultUsdcAllowance);
+  const problem = checkCalls(steps, ctx);
+  if (problem) return refuse(`Stopped for safety: ${problem}.`);
+  const before = summarize(b.legs, ctx.borrowCapBps).weakest;
+  const afterWeakest = r.after.reduce<bigint | undefined>((m, h) => (h === undefined ? m : m === undefined || h < m ? h : m), undefined);
+  const fee = from.fee ?? 0n;
+  return finish(
+    {
+      action: "rebalance",
+      title: "Make your weakest loan safer",
+      headline: `You move ${dollars(r.x)} of your ${from.asset.symbol} loan to your other loans`,
+      destination: ownVault(ctx),
+      health: { before: healthNum(before), after: healthNum(afterWeakest) },
+      rows: [
+        { label: "Repay", value: `${usd(r.x)} of your ${from.asset.symbol} loan` },
+        { label: "Borrow", value: splitText(b, r.to) },
+        { label: "Weakest loan", value: `${fmtHealth(before)} now, ${fmtHealth(afterWeakest)} after` },
+        ...(fee > 0n ? [{ label: `${BRAND.name} fee paid`, value: `${usd(fee)}, built up on the ${from.asset.symbol} loan` }] : []),
+        { label: "Your wallet", value: "Ends where it started: the borrowed cash repays the loan in the same step" },
+      ],
+      fee: fee > 0n ? `The ${usd(fee)} fee already built up on the ${from.asset.symbol} loan is paid first. No other fee.` : "None.",
+      receiverLabel: "Stays inside your own vault's loans",
+      notes: ["Each stock is its own loan at Morpho. Moving debt to stocks with room makes the weakest loan safer; it does not lower what you owe."],
+      calls: vaultBatch(ctx.vault, steps, "Move part of your weakest loan to your other loans"),
+      usdcValue: r.x,
+      doneMessage: "Moved. Your weakest loan is safer now.",
     },
     ctx,
   );
@@ -1189,71 +1356,139 @@ function stopEarning(params: { usdc: string }, ctx: BuildContext): BuildResult {
   );
 }
 
-/**
- * Lock free assets in the vault as collateral, or unlock locked ones back to free. One vault call,
- * one signature. Only borrowable assets. An unlock that would leave a loan above the vault's own
- * safety cap is refused (the vault would refuse it too).
- */
-function lockOrUnlock(kind: "lock" | "unlock", params: { asset: string; amount: string; unit: "percent" | "tokens" | "usdc" }, ctx: BuildContext): BuildResult {
-  const a = assetBySymbol(params.asset);
-  if (!a) return refuse("That asset is not available.");
-  if (!a.borrowable) return refuse(`${a.name} is invest only: it cannot be locked as collateral.`);
-  if (!ctx.vault) return refuse("You have no vault yet. Buy something first, then lock it.");
-  const pos = ctx.positions.find((p) => p.asset.symbol === a.symbol);
-  if (!pos?.price) return refuse(`There is no price for ${a.name} right now.`);
-  const base = kind === "lock" ? pos.idle : pos.collateral;
-  if (base <= 0n) return refuse(kind === "lock" ? `You have no free ${a.name} in your vault to lock.` : `You have no ${a.name} locked.`);
-  let amount: bigint;
+type AssetAmountParams = { asset: string; amount: string; unit: "percent" | "tokens" | "usdc" };
+type LockParams = AssetAmountParams & { more?: AssetAmountParams[] };
+
+/** Tokens of `params` out of `base` (percent of base, a number of tokens, or a cash value rounded up). */
+function amountOf(params: AssetAmountParams, pos: PositionLike, base: bigint): bigint | string {
+  const a = pos.asset;
   if (params.unit === "percent") {
     const bps = parseAmount(params.amount, 2);
-    if (bps <= 0n || bps > 10_000n) return refuse("The percent must be between 0 and 100.");
-    amount = (base * bps) / 10_000n;
-  } else if (params.unit === "tokens") {
-    amount = parseAmount(params.amount, a.decimals);
-  } else {
-    const want = parseUsdc(params.amount);
-    amount = assetForUsdc(want, pos.price, a.decimals);
-    if (assetValue(amount, pos.price, a.decimals) < want) amount += 1n;
+    if (bps <= 0n || bps > 10_000n) return "The percent must be between 0 and 100.";
+    return bps === 10_000n ? base : (base * bps) / 10_000n;
   }
-  if (amount <= 0n) return refuse("Enter an amount above zero.");
-  if (amount > base) return refuse(`You have ${amt(base, a)} ${kind === "lock" ? "free" : "locked"}.`);
-  const value = assetValue(amount, pos.price, a.decimals);
-  const collateralAfter = kind === "lock" ? pos.collateral + amount : pos.collateral - amount;
-  const rows: Row[] = [
-    { label: kind === "lock" ? "You lock" : "You unlock", value: `${amt(amount, a)} (${a.name}), worth about ${dollars(value)}` },
-    { label: "Locked after", value: amt(collateralAfter, a) },
-  ];
-  if (pos.debt > 0n) {
-    const maxDebtAfter = (assetValue(collateralAfter, pos.price, a.decimals) * a.lltv) / WAD;
-    if (kind === "unlock" && pos.debt + pos.fee > (maxDebtAfter * ctx.borrowCapBps) / 10_000n)
-      return refuse(`Unlocking that much would leave your ${a.name} loan above your vault's safety cap. Repay first, or unlock less.`);
-    rows.push({ label: "Health after", value: fmtHealth((maxDebtAfter * WAD) / pos.debt) });
+  if (params.unit === "tokens") return parseAmount(params.amount, a.decimals);
+  if (!pos.price) return `There is no price for ${a.name} right now.`;
+  const want = parseUsdc(params.amount);
+  let out = assetForUsdc(want, pos.price, a.decimals);
+  if (assetValue(out, pos.price, a.decimals) < want) out += 1n;
+  return out;
+}
+
+/**
+ * Lock free assets in the vault as collateral: one asset, several at once, or the stock whose loan is
+ * weakest. One signature (a vault batch). Only borrowable assets, only stock already free in the vault.
+ */
+function lock(params: LockParams, ctx: BuildContext): BuildResult {
+  if (!ctx.vault) return refuse("You have no vault yet. Buy something first, then lock it.");
+  const b = basketOf(basketPositions(ctx), ctx.nowSec);
+  const entries: AssetAmountParams[] = [{ asset: params.asset, amount: params.amount, unit: params.unit }, ...(params.more ?? [])];
+  const picks: { pos: PositionLike; amount: bigint; i: number }[] = [];
+  for (const e of entries) {
+    let sym = e.asset;
+    if (sym === "weakest") {
+      const w = summarize(b.legs, ctx.borrowCapBps).weakestIndex;
+      if (w === undefined) return refuse("You have no loan yet, so there is no weakest loan. Name the stock to lock.");
+      sym = b.positions[w].asset.symbol;
+    }
+    const a = assetBySymbol(sym);
+    if (!a) return refuse("That asset is not available.");
+    if (!a.borrowable) return refuse(`${a.name} is invest only: it cannot be locked as collateral.`);
+    if (picks.some((p) => p.pos.asset.symbol === a.symbol)) return refuse(`${a.symbol} is named twice. Name each stock once.`);
+    const pos = ctx.positions.find((p) => p.asset.symbol === a.symbol);
+    if (!pos?.price) return refuse(`There is no price for ${a.name} right now.`);
+    if (pos.idle <= 0n) return refuse(`You have no free ${a.symbol} in your vault to lock.`);
+    const amount = amountOf(e, pos, pos.idle);
+    if (typeof amount === "string") return refuse(amount);
+    if (amount <= 0n) return refuse("Enter an amount above zero.");
+    if (amount > pos.idle) return refuse(`You have ${amt(pos.idle, a)} free in your vault.`);
+    picks.push({ pos, amount, i: b.positions.findIndex((x) => x.asset.symbol === a.symbol) });
   }
-  const call: Call = {
-    label: kind === "lock" ? `Lock ${a.name} as collateral` : `Unlock ${a.name}`,
-    address: ctx.vault,
-    abi: vaultAbi,
-    functionName: kind === "lock" ? "addCollateral" : "removeCollateral",
-    args: [a.token, amount],
-  };
+  const value = picks.reduce((s, p) => s + assetValue(p.amount, p.pos.price!, p.pos.asset.decimals), 0n);
+  const afterLegs = b.legs.map((l, i) => {
+    const p = picks.find((x) => x.i === i);
+    return p ? addValue(l, assetValue(p.amount, p.pos.price!, p.pos.asset.decimals)) : l;
+  });
+  const before = summarize(b.legs, ctx.borrowCapBps);
+  const after = summarize(afterLegs, ctx.borrowCapBps);
+  const calls: Call[] = picks.map((p) => ({ label: `Lock ${p.pos.asset.symbol} as collateral`, address: ctx.vault!, abi: vaultAbi, functionName: "addCollateral", args: [p.pos.asset.token, p.amount] }));
+  const names = picks.map((p) => p.pos.asset.symbol).join(", ");
+  // Red audit R2-B03: locking free vault stock can leave open vault orders for it unable to fill.
+  const short = picks.map((p) => shortLines(ctx.sell ? ordersLeftShort(ctx.sell.openOrders, p.pos.asset.token, "vault", p.pos.idle - p.amount, ctx.nowSec) : [], p.pos.asset, "vault"));
   return finish(
     {
-      action: kind,
-      title: kind === "lock" ? `Lock ${a.name} as collateral` : `Unlock ${a.name}`,
-      headline: `You ${kind} ${amt(amount, a)} (${a.name}), worth about ${dollars(value)}`,
+      action: "lock",
+      title: picks.length === 1 ? `Lock ${picks[0].pos.asset.symbol} as collateral` : "Lock collateral",
+      headline: `You lock ${picks.map((p) => amt(p.amount, p.pos.asset)).join(" and ")}, worth about ${dollars(value)}`,
       destination: ownVault(ctx),
-      health: { before: healthNumber(pos, pos.collateral, pos.debt), after: healthNumber(pos, collateralAfter, pos.debt) },
-      rows,
+      health: { before: healthNum(before.weakest), after: healthNum(after.weakest) },
+      rows: [
+        ...picks.map((p) => ({ label: "You lock", value: `${amt(p.amount, p.pos.asset)}, worth about ${dollars(assetValue(p.amount, p.pos.price!, p.pos.asset.decimals))}` })),
+        { label: "Available to borrow after", value: usd(after.available) },
+        ...(after.weakest !== undefined ? [{ label: "Weakest loan after", value: fmtHealth(after.weakest) }] : []),
+        ...short.flatMap((x) => x.rows),
+      ],
       fee: "None.",
       receiverLabel: "Stays in your own vault, controlled only by your wallet",
-      notes: [
-        kind === "lock"
-          ? "Locked assets can back a loan. They stay yours and in your vault; unlock them any time the loan allows."
-          : "Unlocked assets are free again: you can withdraw, send or gift them.",
-      ],
-      calls: [call],
+      notes: [...short.flatMap((x) => x.notes), `Locked ${names} backs only ${picks.length === 1 ? "its own loan" : "each stock's own loan"}. It stays yours and in your vault; unlock it any time the loan allows.`],
+      calls: vaultBatch(ctx.vault, calls, `Lock ${names} as collateral`),
       usdcValue: value,
-      doneMessage: kind === "lock" ? `Locked. Your ${a.name} can now back a loan.` : `Unlocked. Your ${a.name} is free again.`,
+      doneMessage: `Locked. Your ${names} can now back a loan.`,
+    },
+    ctx,
+  );
+}
+
+/**
+ * Unlock locked collateral back to free in the vault (an exit: never refused for the attestation or the
+ * country). Limited by the vault's own cap with the loan open (lib/withdraw-limit.ts, EmployeeVault._checkCap).
+ */
+function unlock(params: AssetAmountParams, ctx: BuildContext): BuildResult {
+  const a = assetBySymbol(params.asset);
+  if (!a) return refuse("That asset is not available.");
+  if (!a.borrowable) return refuse(`${a.name} is invest only: it cannot be locked or unlocked.`);
+  if (!ctx.vault) return refuse("You have no vault yet.");
+  const pos = ctx.positions.find((p) => p.asset.symbol === a.symbol);
+  if (!pos || pos.collateral <= 0n) return refuse(`You have no ${a.symbol} locked.`);
+  const amount = amountOf(params, pos, pos.collateral);
+  if (typeof amount === "string") return refuse(amount);
+  if (amount <= 0n) return refuse("Enter an amount above zero.");
+  if (amount > pos.collateral) return refuse(`You have ${amt(pos.collateral, a)} locked.`);
+  // Red audit R2-B09: the same limit as the Borrow page. The adapter's limit (with the D-C-10 margin) as read;
+  // a read that failed (0 with collateral locked) is "unknown", so nothing locked comes out with a loan open.
+  // Only a caller that never read it (no field at all) falls back to the feed price.
+  const feedMax = pos.price ? (assetValue(pos.collateral, pos.price, a.decimals) * a.lltv) / WAD : 0n;
+  const lim = withdrawLimit({ idle: 0n, collateral: pos.collateral, debt: pos.debt, fee: pos.fee, maxDebt: pos.maxDebt === undefined ? feedMax : pos.maxDebt, capBps: ctx.borrowCapBps });
+  if (amount > lim.unlockable)
+    return refuse(
+      lim.limitUnknown
+        ? `The price for ${a.symbol} is not available, so locked ${a.symbol} can only come out once the ${a.symbol} loan is repaid. Repay it in full to unlock everything.`
+        : `Your ${a.symbol} loan needs this collateral. You can unlock up to ${amt(lim.unlockable, a)} now. Repay first, or unlock less.`,
+    );
+  const collateralAfter = pos.collateral - amount;
+  const value = pos.price ? assetValue(amount, pos.price, a.decimals) : 0n;
+  // Health from the basket leg (the Borrow page's one source): the limit scales with what stays locked.
+  const leg = basketLeg(pos, legStatus(pos, ctx.nowSec));
+  const legAfter: Leg = { ...leg, value: (leg.value * collateralAfter) / pos.collateral, ...(leg.maxDebt !== undefined ? { maxDebt: (leg.maxDebt * collateralAfter) / pos.collateral } : {}) };
+  const hAfter = healthNum(healthOf(legAfter));
+  return finish(
+    {
+      action: "unlock",
+      title: `Unlock ${a.symbol}`,
+      headline: `You unlock ${amt(amount, a)}${value > 0n ? `, worth about ${dollars(value)}` : ""}`,
+      destination: ownVault(ctx),
+      health: { before: healthNum(healthOf(leg)), after: hAfter },
+      rows: [
+        { label: "You unlock", value: amt(amount, a) },
+        { label: "Locked after", value: amt(collateralAfter, a) },
+        ...(pos.debt > 0n && hAfter !== null ? [{ label: "Health after", value: hAfter.toFixed(2) }] : []),
+      ],
+      fee: "None.",
+      receiverLabel: "Stays in your own vault, controlled only by your wallet",
+      notes: ["Unlocked assets are free again: you can withdraw, send or gift them."],
+      calls: [{ label: `Unlock ${a.symbol}`, address: ctx.vault, abi: vaultAbi, functionName: "removeCollateral", args: [a.token, amount] }],
+      usdcValue: value,
+      doneMessage: `Unlocked. Your ${a.symbol} is free again.`,
     },
     ctx,
   );
@@ -1261,6 +1496,9 @@ function lockOrUnlock(kind: "lock" | "unlock", params: { asset: string; amount: 
 
 /** Intent to card and calls. Refuses instead of guessing. */
 export function buildPlan(intent: Intent, ctx: BuildContext): BuildResult {
+  // Audit C-03: never build a card on balances that could not be read (they would read as zero).
+  // Cancelling orders needs no balances (red audit C-03): it is never refused for them.
+  if (ctx.balancesKnown === false && intent.action !== "cancel_order") return refuse("Could not read your balances just now, so nothing was prepared. Try again in a moment.");
   switch (intent.action) {
     case "buy":
       return buy(intent.params, ctx);
@@ -1281,9 +1519,11 @@ export function buildPlan(intent: Intent, ctx: BuildContext): BuildResult {
     case "repay":
       return repay(intent.params, ctx);
     case "lock":
-      return lockOrUnlock("lock", intent.params, ctx);
+      return lock(intent.params, ctx);
     case "unlock":
-      return lockOrUnlock("unlock", intent.params, ctx);
+      return unlock(intent.params, ctx);
+    case "rebalance":
+      return rebalance(intent.params, ctx);
     case "gift":
       return gift(intent.params, ctx);
     case "earn":

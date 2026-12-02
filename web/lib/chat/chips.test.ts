@@ -87,11 +87,11 @@ test("borrow instead: never on a refused sell; for a sell plan with an offer, wo
   assert.equal(c.id, "borrow_instead");
   assert.equal(c.kind, "action");
   assert.match(c.label, new RegExp(`^Or borrow \\d+\\.\\d{2} ${C} instead$`));
-  assert.match(c.text, new RegExp(`^Borrow \\d+\\.\\d{2} ${C} against my Apple at mid risk instead of selling$`));
+  assert.match(c.text, new RegExp(`^Borrow \\d+\\.\\d{2} ${C} against my Apple at mid risk instead of selling, and lock what is needed$`));
   assert.doesNotMatch(`${c.label} ${c.text}`, /should|recommend|better|USDC/i);
   const amountOf = (chip: Chip) => chip.label.match(/(\d+\.\d{2})/)![1];
   // Round trip: the borrow card the chip asks for (Mid risk, as its text says) is not refused for the amount.
-  const accepts = (amount: string, c1 = c0) => buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: amount, risk: "mid" } }, c1).ok;
+  const accepts = (amount: string, c1 = c0) => buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: amount, risk: "mid", lock_free_stock: true } }, c1).ok;
   assert.equal(accepts(amountOf(c)), true);
   assert.equal(accepts((Number(amountOf(c)) + 0.5).toFixed(2)), false);
   // Never more than one card may move.

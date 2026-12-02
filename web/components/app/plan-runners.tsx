@@ -7,6 +7,7 @@ import { Badge, Button, Card, Field, TxStatus } from "@/components/ui";
 import { routerAbi } from "@/lib/abis";
 import { setExecutorCall, setKeeperAllowedCall } from "@/lib/actions";
 import { ADDR, ZERO } from "@/lib/contracts";
+import { findLogs } from "@/lib/chain-logs";
 import { shortAddr } from "@/lib/format";
 import type { Portfolio } from "@/lib/usePortfolio";
 import type { Call, TxState } from "@/lib/useTx";
@@ -24,27 +25,24 @@ const EXECUTOR_SET = getAbiItem({ abi: routerAbi, name: "ExecutorSet" });
  */
 function useApprovedExecutors(user: Address | undefined, refreshKey: number) {
   const client = usePublicClient();
-  const [list, setList] = useState<Address[] | null | undefined>(undefined);
+  const [state, setState] = useState<{ list: Address[]; complete: boolean } | undefined>(undefined);
   useEffect(() => {
     if (!client || !user || ADDR.router === ZERO) return;
     let cancelled = false;
     (async () => {
-      try {
-        const logs = await client.getLogs({ address: ADDR.router, event: EXECUTOR_SET, args: { user }, fromBlock: "earliest", toBlock: "latest" });
-        const seen = [...new Set(logs.map((l) => (l.args.executor ?? ZERO).toLowerCase()))].filter((a) => a !== ZERO) as Address[];
-        const still = await Promise.all(
-          seen.map((e) => client.readContract({ address: ADDR.router, abi: routerAbi, functionName: "isExecutor", args: [user, e] }).catch(() => false)),
-        );
-        if (!cancelled) setList(seen.filter((_, i) => still[i] === true));
-      } catch {
-        if (!cancelled) setList(null);
-      }
+      // Bounded block windows from the deployment block, cached (lib/chain-logs.ts): the public RPC refuses "earliest".
+      const found = await findLogs(client, { address: ADDR.router, event: EXECUTOR_SET, args: { user }, key: `executors:${user.toLowerCase()}` });
+      const seen = [...new Set(found.logs.map((l) => String(l.args.executor ?? ZERO).toLowerCase()))].filter((a) => a !== ZERO) as Address[];
+      const still = await Promise.all(
+        seen.map((e) => client.readContract({ address: ADDR.router, abi: routerAbi, functionName: "isExecutor", args: [user, e] }).catch(() => false)),
+      );
+      if (!cancelled) setState({ list: seen.filter((_, i) => still[i] === true), complete: found.complete });
     })();
     return () => {
       cancelled = true;
     };
   }, [client, user, refreshKey]);
-  return list;
+  return state;
 }
 
 /**
@@ -80,6 +78,8 @@ export function PlanRunners({
     query: { enabled: !!p.user && valid },
   });
   const typedAllowed = valid ? (status.data as boolean | undefined) : undefined;
+  // The check can fail (RPC down). Then it says so, with a way to try again, instead of "Checking…" forever (audit I-14).
+  const checkFailed = valid && status.isError;
 
   const keeperOn = p.keeperAllowed;
   const toggleKeeper = async () => {
@@ -133,23 +133,24 @@ export function PlanRunners({
           <div className="text-caption text-muted">For example your own automation. They can run your due buys, nothing else.</div>
           {executors === undefined ? (
             <p className="mt-2 text-caption text-muted">Loading your list…</p>
-          ) : executors === null ? (
-            <p className="mt-2 text-caption text-muted">Your list could not be loaded on this network. You can still check, approve or remove any address below.</p>
-          ) : executors.length === 0 ? (
+          ) : executors.list.length === 0 ? (
             <p className="mt-2 text-caption text-muted">None approved.</p>
           ) : (
             <ul className="mt-2 grid gap-1.5">
-              {executors.map((e) => (
+              {executors.list.map((e) => (
                 <li key={e} className="flex items-center justify-between gap-2 rounded-md bg-sunken px-2.5 py-1.5">
                   <span className="font-mono text-small tabular-nums" title={e}>
                     {shortAddr(e)}
                   </span>
-                  <Button size="sm" variant="ghost" disabled={!canAct || busy} onClick={() => setExecutor(e, false)}>
+                  <Button size="sm" variant="ghost" aria-label={`Remove the executor ${shortAddr(e)}`} disabled={!canAct || busy} onClick={() => setExecutor(e, false)}>
                     Remove
                   </Button>
                 </li>
               ))}
             </ul>
+          )}
+          {executors?.complete === false && (
+            <p className="mt-2 text-caption text-muted">The network would not search your whole history, so this list may be missing older executors. You can still check, approve or remove any address below.</p>
           )}
           <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
             <Field
@@ -164,19 +165,35 @@ export function PlanRunners({
                   ? undefined
                   : !valid
                     ? "Enter a full 0x address (not your own)."
-                    : typedAllowed === undefined
-                      ? "Checking…"
-                      : typedAllowed
-                        ? "This address can run your buys."
-                        : "This address cannot run your buys."
+                    : checkFailed
+                      ? (
+                          <span role="alert" className="font-medium text-danger">
+                            Could not check this address.{" "}
+                            <button type="button" className="hit font-semibold underline underline-offset-2" onClick={() => void status.refetch()}>
+                              Check again
+                            </button>
+                          </span>
+                        )
+                      : typedAllowed === undefined
+                        ? "Checking…"
+                        : typedAllowed
+                          ? "This address can run your buys."
+                          : "This address cannot run your buys."
               }
             />
-            {typedAllowed ? (
-              <Button variant="secondary" disabled={!canAct || busy || !valid} onClick={() => setExecutor(typed as Address, false)}>
-                Remove
-              </Button>
+            {typedAllowed || checkFailed ? (
+              <div className="flex gap-2">
+                <Button variant="secondary" aria-label={`Remove the executor ${shortAddr(typed)}`} disabled={!canAct || busy || !valid} onClick={() => setExecutor(typed as Address, false)}>
+                  Remove
+                </Button>
+                {checkFailed && (
+                  <Button variant="secondary" aria-label={`Approve ${shortAddr(typed)} as an executor`} disabled={!canAct || busy || !valid} onClick={() => setExecutor(typed as Address, true)}>
+                    Approve
+                  </Button>
+                )}
+              </div>
             ) : (
-              <Button variant="secondary" disabled={!canAct || busy || !valid || typedAllowed === undefined} onClick={() => setExecutor(typed as Address, true)}>
+              <Button variant="secondary" aria-label={valid ? `Approve ${shortAddr(typed)} as an executor` : "Approve the executor"} disabled={!canAct || busy || !valid || typedAllowed === undefined} onClick={() => setExecutor(typed as Address, true)}>
                 Approve
               </Button>
             )}

@@ -32,7 +32,7 @@ export function GiftWaitingCard({ address }: { address: string }) {
           </div>
         </div>
       </div>
-      <Link href="/gifts" className={buttonClass("ink", "md")}>
+      <Link href="/gifts" className={buttonClass("secondary", "md")}>
         Open
       </Link>
     </div>

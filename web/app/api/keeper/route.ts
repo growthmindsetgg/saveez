@@ -1,6 +1,6 @@
-import { createPublicClient, createWalletClient, http, type Address } from "viem";
+import { createPublicClient, createWalletClient, erc20Abi, http, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { giftBoxAbi, payrollAbi, routerAbi, sellRouterAbi } from "@/lib/abis";
+import { factoryAbi, giftBoxAbi, payrollAbi, routerAbi, sellRouterAbi, vaultAbi } from "@/lib/abis";
 import { ADDR, GIFT_BOX, IS_DEPLOYED, SELL_ROUTER } from "@/lib/contracts";
 import { CHAIN, RPC_URL } from "@/lib/network";
 import { configured, db, json } from "@/lib/server/backend";
@@ -15,6 +15,7 @@ import {
   executeRun,
   expireSellOrders,
   fillRevertSkip,
+  fundingKey,
   isRouterKeeper,
   keeperCapped,
   parseMemory,
@@ -325,6 +326,33 @@ export async function GET(request: Request) {
             const [ok, reason, minUsdcOut] = r.result as unknown as [boolean, number, bigint];
             return { ok, reason, minUsdcOut } satisfies FillState;
           });
+        },
+        // Free balance per owner, stock and place for the fillable orders only (a few reads), so orders that
+        // fit alone but not together are dropped before any send (audit S-02/S-03).
+        free: async (orders, blockNumber) => {
+          const keys = [...new Map(orders.map((o) => [fundingKey(o), o])).values()];
+          const owners = [...new Set(keys.filter((o) => Number(o.source) === 0).map((o) => String(o.owner).toLowerCase()))] as Address[];
+          const vaults = await pub.multicall({
+            allowFailure: true,
+            blockNumber,
+            contracts: owners.map((w) => ({ address: ADDR.factory, abi: factoryAbi, functionName: "vaultOf", args: [w] }) as const),
+          });
+          const vaultOf = new Map<string, Address | undefined>(owners.map((w, i) => [w.toLowerCase(), vaults[i]?.status === "success" ? (vaults[i].result as Address) : undefined]));
+          const rows = await pub.multicall({
+            allowFailure: true,
+            blockNumber,
+            contracts: keys.map((o) =>
+              Number(o.source) === 0
+                ? ({ address: vaultOf.get(String(o.owner).toLowerCase()) ?? ADDR.factory, abi: vaultAbi, functionName: "idleOf", args: [o.stock] } as const)
+                : ({ address: o.stock, abi: erc20Abi, functionName: "balanceOf", args: [o.owner] } as const),
+            ),
+          });
+          return new Map(
+            keys.map((o, i) => {
+              const noVault = Number(o.source) === 0 && !vaultOf.get(String(o.owner).toLowerCase());
+              return [fundingKey(o), !noVault && rows[i]?.status === "success" ? (rows[i].result as bigint) : undefined];
+            }),
+          );
         },
         skip,
       }),

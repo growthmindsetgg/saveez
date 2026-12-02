@@ -271,14 +271,14 @@ function cardsFor(role: Role): TourCard[] {
   return [SIP_CARD, PLANS_CARD, vaultCard(role), safetyCard(role)];
 }
 
-/** 4px progress segments: done ink, current chartreuse with a rim, next sunken. Decorative. */
+/** 4px progress segments: done ink, current cobalt, next sunken. Decorative. */
 function Segments({ count, current }: { count: number; current: number }) {
   return (
     <ol aria-hidden className="flex gap-1">
       {Array.from({ length: count }, (_, i) => (
         <li
           key={i}
-          className={cx("h-1 flex-1 rounded-xs", i < current ? "bg-ink" : i === current ? "border border-rim bg-brand" : "bg-sunken")}
+          className={cx("h-1 flex-1 rounded-xs", i < current ? "bg-ink" : i === current ? "bg-cobalt" : "bg-sunken")}
         />
       ))}
     </ol>

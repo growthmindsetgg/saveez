@@ -167,7 +167,7 @@ export function PayNow({
   onPayNormally: (members: Member[], payday: number) => Promise<boolean | string>;
   /** Moves this much from the wallet into the treasury. */
   onFundTreasury: (amount: bigint) => Promise<unknown>;
-  /** Pay all is the page's one chartreuse primary button (default). False draws it as a strong secondary. */
+  /** Pay all is the page's one primary button (default). False draws it as a secondary. */
   primary?: boolean;
 }) {
   // Private pay is off on Robinhood Chain (lib/confidential.ts): no Fairblock reads run and everyone is
@@ -327,7 +327,7 @@ export function PayNow({
       {unevenCents && <p className="mt-2 px-1 text-caption text-muted">Private amounts are rounded down to whole cents.</p>}
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button size="lg" variant={primary ? "primary" : "ink"} disabled={busy || !covered} onClick={payAll}>
+        <Button size="lg" variant={primary ? "primary" : "secondary"} disabled={busy || !covered} onClick={payAll}>
           Pay all {payable.length} · {fmtUsdc(normalTotal + privateTotal)} {CASH.symbol}
         </Button>
         <span className="inline-flex items-center gap-1 text-caption text-muted">

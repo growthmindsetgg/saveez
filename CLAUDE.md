@@ -18,7 +18,7 @@ After connecting a wallet, each person confirms they may use the product (jurisd
 ## Brand and design
 
 - Name: SaveEZ. Promise: "Stock SIPs, made ez." Voice: friendly, plain, short sentences, no jargon without a tooltip.
-- Look: neon chartreuse with heavy black outlines, hard offset shadows and chunky blocky display type, cobalt blue as the second colour. Gamified: streaks, XP, levels, badges, confetti on milestones. Tokens live in web/app/globals.css; use the semantic tokens, never raw hex in components.
+- Look (owner decision, December 2026, docs/design/DIRECTION-V3.md): a calm, professional fintech product. Ink-and-paper neutrals, a dark sidebar app shell, one sans (Hanken Grotesk), 1px hairlines and soft layered shadows, ink primary buttons, cobalt for links, focus and charts, chartreuse only as light on ink (logo tile, active marker, the plan dot grid, one chart highlight), never as a button fill. No heavy black outlines, hard offset shadows or poster type. Gamified but quiet: streaks, XP, levels, badges on /xp and one row on Portfolio, confetti only on milestones. Tokens live in web/app/globals.css; use the semantic tokens, never raw hex in components.
 - Motion must never hide or delay a number, a fee or a transaction step, and must respect prefers-reduced-motion.
 
 ## Working with the user

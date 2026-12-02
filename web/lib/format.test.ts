@@ -1,6 +1,32 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assetForUsdc, assetValue, fmtAsset, fmtHealth, fmtPct, fmtUsdc, parseAmount, parseUsdc, WAD } from "./format.ts";
+import { assetForUsdc, assetValue, fmtAsset, fmtHealth, fmtPct, fmtUsdc, parseAmount, parseUsdc, usdcInput, WAD } from "./format.ts";
+
+test("I-01: parseAmount rejects negatives, signs, NaN, exponents and too many decimals", () => {
+  for (const bad of ["-5", "-0.01", "+5", "NaN", "Infinity", "1e6", "1E-3", "0x10", "1.2.3", "5 5", "abc", ".", "-", " - 5"]) {
+    assert.equal(parseUsdc(bad), 0n, bad);
+  }
+  // More decimals than the token has: refused, never rounded.
+  assert.equal(parseUsdc("1.0000001"), 0n);
+  assert.equal(parseAmount("0.0000000000000000001", 18), 0n);
+  // Plain amounts still work.
+  assert.equal(parseUsdc("12"), 12_000_000n);
+  assert.equal(parseUsdc("12."), 12_000_000n);
+  assert.equal(parseUsdc(".5"), 500_000n);
+  assert.equal(parseUsdc(" 1,000.123456 "), 1_000_123_456n);
+  assert.equal(parseAmount("0.000000000000000001", 18), 1n);
+  assert.equal(parseUsdc("0"), 0n);
+});
+
+test("I-14: usdcInput fills every decimal, so Use all leaves no dust", () => {
+  assert.equal(usdcInput(1_234_567_891n), "1234.567891");
+  assert.equal(usdcInput(5_000_000n), "5");
+  assert.equal(usdcInput(10n), "0.00001");
+  assert.equal(usdcInput(0n), "0");
+  assert.equal(usdcInput(-5n), "0");
+  // It parses back to the same amount.
+  assert.equal(parseUsdc(usdcInput(1_234_567_891n)), 1_234_567_891n);
+});
 
 test("fmtUsdc groups thousands and pads decimals", () => {
   assert.equal(fmtUsdc(1_234_567_890n), "1,234.56");
@@ -47,4 +73,19 @@ test("cash maths uses the cash token's decimals (USDG, 6) and 18-decimal Robinho
   assert.equal(shares, 2n * 10n ** 18n);
   assert.equal(assetValue(shares, price, 18), 300_000_000n);
   assert.equal(fmtAsset(shares, 18), "2");
+});
+
+test("R2-A03: a comma is a thousands separator only; '0,5' and '12,5' are refused, never read as 5 or 125", async () => {
+  const { amountProblem } = await import("./format.ts");
+  for (const bad of ["0,5", "12,5", "1,00", "1.000,50", "1,0000", ",5", "1,", "12,345,6"]) {
+    assert.equal(parseUsdc(bad), 0n, bad);
+    assert.match(amountProblem(bad, 6) ?? "", /dot for decimals/, bad);
+  }
+  assert.equal(parseUsdc("1,000"), 1_000_000_000n);
+  assert.equal(parseUsdc("12,345.67"), 12_345_670_000n);
+  assert.equal(amountProblem("1,000", 6), undefined);
+  assert.equal(amountProblem("", 6), undefined);
+  assert.equal(amountProblem("-5", 6), "Enter an amount above zero.");
+  assert.equal(amountProblem("1.1234567", 6), "Use at most 6 decimals.");
+  assert.equal(amountProblem("abc", 6), "Enter a number, like 25 or 25.50.");
 });

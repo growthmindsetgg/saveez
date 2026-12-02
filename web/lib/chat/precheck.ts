@@ -34,10 +34,12 @@ export function needsPrecheck(r: BuildResult | null | undefined): r is Plan {
 }
 
 /** Actions where the amount is what the person can change if the check fails. */
-const AMOUNT_ACTIONS: ReadonlySet<Plan["action"]> = new Set(["buy", "sell", "limit_sell", "borrow", "withdraw", "repay", "recurring_buy", "lock", "unlock", "earn", "stop_earning", "send", "gift"]);
+const AMOUNT_ACTIONS: ReadonlySet<Plan["action"]> = new Set(["buy", "sell", "limit_sell", "borrow", "withdraw", "repay", "recurring_buy", "lock", "unlock", "rebalance", "earn", "stop_earning", "send", "gift"]);
 /** Contract errors that a smaller amount does not fix. */
 const NOT_ABOUT_AMOUNT = new Set([
   "StalePrice",
+  // Audit C-01: the price moved past the buy's minimum (or the pool's fee); a smaller amount does not fix it.
+  "SlippageExceeded",
   // Delta audit D-C-01: the token's issuer paused its price feed (a corporate action); waiting fixes it, not a smaller amount.
   "OraclePaused",
   "SequencerDown",

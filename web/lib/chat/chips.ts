@@ -133,6 +133,7 @@ const BY_ACTION: Record<ActionName, ChipId[]> = {
   borrow: ["loan", "how_borrowing", "fees"],
   repay: ["loan", "portfolio"],
   lock: ["loan", "how_borrowing", "portfolio"],
+  rebalance: ["loan", "how_borrowing"],
   unlock: ["portfolio", "loan"],
   gift: ["how_gifts", "portfolio"],
   earn: ["earning", "how_earn", "fees"],
@@ -189,7 +190,7 @@ export function borrowInsteadChip(plan: Pick<Plan, "action" | "borrowInstead"> |
     id: "borrow_instead",
     kind: "action",
     label: `Or borrow ${amount} ${CASH.symbol} instead`,
-    text: `Borrow ${amount} ${CASH.symbol} against my ${asset.name} at mid risk instead of selling`,
+    text: `Borrow ${amount} ${CASH.symbol} against my ${asset.name} at mid risk instead of selling, and lock what is needed`,
   };
 }
 /** Error ladder: the first failure says what went wrong; later ones say it again differently and offer choices. */

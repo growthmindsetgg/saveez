@@ -17,9 +17,19 @@ const devAccount = IS_LOCAL_FORK ? (process.env.NEXT_PUBLIC_DEV_ACCOUNT as `0x${
 // The pretend wallet sends through the chain's default address, so point that at the local chain too.
 const chain = devAccount ? { ...CHAIN, rpcUrls: { default: { http: [RPC_URL] } } } : CHAIN;
 
+/**
+ * Wallets (red audit W-01): every EIP-6963 wallet (MetaMask, Rabby, OKX, Coinbase Wallet...) is
+ * discovered by wagmi as its own connector (`multiInjectedProviderDiscovery`), so two wallets never
+ * fight over `window.ethereum`. With `ssr: true` they join the list when the page mounts, so the picker
+ * (components/wallet/connect-button.tsx) reads them reactively. The generic `injected()` connector
+ * stays only as the fallback for a wallet that does not announce itself; the picker hides it whenever a
+ * discovered wallet exists (lib/wallet-connectors.ts). WalletConnect is not configured: there is no
+ * project id for this site.
+ */
 export const config = createConfig({
   chains: [chain],
   connectors: devAccount ? [mock({ accounts: [devAccount] }), injected()] : [injected()],
+  multiInjectedProviderDiscovery: true,
   // The selected chain is the only one, so only it needs a transport.
   transports: { [CHAIN.id]: http(RPC_URL) } as Record<(typeof CHAIN)["id"], Transport>,
   ssr: true,

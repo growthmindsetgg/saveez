@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
+import Link from "next/link";
+import { useEffect, useId, useState } from "react";
 import { erc20Abi } from "viem";
 import { useAccount, useBalance, useReadContract } from "wagmi";
 import { Button, Notice, TxStatus, cx } from "@/components/ui";
@@ -58,6 +59,15 @@ function FaucetCard() {
   const bodyId = useId();
   const [open, setOpen] = useState(false);
   const tokenReady = FAUCET.address !== ZERO;
+  // The rail's "Get test funds" link points here (#test-funds): open the steps when it is followed.
+  useEffect(() => {
+    const check = () => {
+      if (window.location.hash === "#test-funds") setOpen(true);
+    };
+    check();
+    window.addEventListener("hashchange", check);
+    return () => window.removeEventListener("hashchange", check);
+  }, []);
   const eth = useBalance({ address, chainId: CHAIN_ID, query: { enabled: !!address } });
   const next = useReadContract({
     address: FAUCET.address,
@@ -98,7 +108,7 @@ function FaucetCard() {
   };
 
   return (
-    <section aria-label="Test funds" className={cx("rounded-lg border border-line bg-surface", folded ? "px-4 py-2" : "p-4 sm:p-6")}>
+    <section id="test-funds" aria-label="Test funds" className={cx("scroll-mt-32 rounded-lg border border-line bg-surface shadow-xs", folded ? "px-4 py-2" : "p-4 sm:p-5")}>
       <div className={cx("flex flex-wrap justify-between gap-x-4 gap-y-2", folded ? "items-center" : "items-start")}>
         {folded ? (
           <p className="text-small text-muted">
@@ -160,8 +170,8 @@ function FaucetCard() {
                 <span className="tabular-nums">{amount}</span> for your wallet, once a day.
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
-                {/* Not the page's chartreuse primary: the page has its own. */}
-                <Button variant="ink" onClick={claim} disabled={!address || !tokenReady || tx.state.busy || noGas || waitUntil !== undefined}>
+                {/* A strong secondary: the page keeps its own primary. */}
+                <Button variant="secondary" onClick={claim} disabled={!address || !tokenReady || tx.state.busy || noGas || waitUntil !== undefined}>
                   Get <span className="tabular-nums">{amount}</span>
                 </Button>
                 {!address && <span className="text-caption text-muted">Connect a wallet first.</span>}
@@ -183,5 +193,40 @@ function FaucetCard() {
       </div>
       <TxStatus state={tx.state} />
     </section>
+  );
+}
+
+/**
+ * The rail's promo slot on testnet (DIRECTION-V3 6.10, 8.3): the wallet's real test USDG balance and a
+ * link to the faucet steps on the portfolio page. Display only; renders nothing on mainnet.
+ */
+export function RailTestFunds() {
+  const { address } = useAccount();
+  const tokenReady = FAUCET.address !== ZERO;
+  const usdg = useReadContract({
+    address: FAUCET.address,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
+    chainId: CHAIN_ID,
+    query: { enabled: !!address && tokenReady },
+  });
+  if (!IS_TESTNET) return null;
+  return (
+    <>
+      <p className="text-caption font-medium text-rail-muted">Test funds</p>
+      <p className="figure mt-1 text-[18px] leading-6 text-rail-ink">
+        {!address ? "Not connected" : usdg.data !== undefined ? `${fmtUsdc(usdg.data)} ${CASH.symbol}` : usdg.isError || !tokenReady ? "Not available" : "Checking…"}
+      </p>
+      <p className="mt-0.5 text-caption text-rail-muted">No real value.</p>
+      <Link
+        href="/dashboard#test-funds"
+        // A same-page hash link changes the address with pushState, which fires no hashchange: tell the card.
+        onClick={() => window.setTimeout(() => window.dispatchEvent(new HashChangeEvent("hashchange")), 0)}
+        className="press-flat mt-3 inline-flex h-8 items-center rounded-md border border-rail-line px-3 text-small font-medium text-rail-ink transition-colors hover:bg-rail-hover"
+      >
+        Get test funds
+      </Link>
+    </>
   );
 }

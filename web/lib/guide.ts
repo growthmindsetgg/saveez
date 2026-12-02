@@ -18,7 +18,7 @@ const SECTIONS: Record<string, string> = {
   testnet: "security",
   contracts: "contracts",
   security: "security",
-  notices: "security",
+  notices: "notices",
   faq: "faq",
   links: "faq",
   // The local fork tools page. The id is the guide's own (public/guide, owned by the docs build).

@@ -28,7 +28,7 @@ export function DetailHeader({ ticker, lead }: { ticker: string | null; lead: Re
     <PageHeader
       crumb={
         <>
-          <Link href="/markets" className="hit font-semibold text-ink hover:text-brand-ink">
+          <Link href="/markets" className="hit font-medium text-brand-ink underline-offset-4 hover:underline">
             Markets
           </Link>
           <span aria-hidden>/</span>

@@ -6,7 +6,7 @@
   <div class="note warn">
     {{WARN}}
     <div class="note-body">
-      <p><strong>Not live yet.</strong> SaveEZ is not deployed on Robinhood Chain yet, so the app shows "Launching soon" and money actions stay off. Developers can try everything on a local fork (see <a href="#getting-started-local-fork-tools">Local fork tools</a>).</p>
+      <p><strong>Test network only.</strong> SaveEZ is not deployed on Robinhood Chain mainnet yet. A test version runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices, on top of the real SaveEZ contracts. It is for trying the app, never for real money. Developers can try everything on a local fork (see <a href="#getting-started-local-fork-tools">Local fork tools</a>).</p>
     </div>
   </div>
 
@@ -81,7 +81,7 @@
   <p>The account menu adds Risk, Docs and Account, plus the Personal and Business switch, copy buttons for your wallet address and SaveEZ ID, the theme and Disconnect. Themes lives as the "Themes" tab inside Research.</p>
 
   <h2>Local fork tools</h2>
-  <p>There is no hosted test network for SaveEZ. Robinhood's own test network has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so the real buying path cannot run there. Developers run a private local copy (a fork) of Robinhood Chain mainnet instead, which keeps chain id 4663 and every real token, pool, feed and Morpho market:</p>
+  <p>Robinhood's own test network has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so the SaveEZ testnet brings test versions of them (see the Test network notice on <a href="#notices">Notices</a>). To test against the real mainnet tokens, pools, feeds and Morpho markets, developers run a private local copy (a fork) of Robinhood Chain mainnet, which keeps chain id 4663:</p>
   <pre><code>anvil --fork-url https://rpc.mainnet.chain.robinhood.com --auto-impersonate</code></pre>
   <p>Then put <code>NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545</code> (and optionally <code>NEXT_PUBLIC_DEV_ACCOUNT=&lt;address&gt;</code> for a pretend wallet) in <code>web/.env.local</code> and restart the app. The <code>/demo</code> page then offers fork-only helpers: set 10 ETH for gas, take USDG from Morpho Blue's idle balance on the fork, take stock tokens from an asset's Uniswap v3 pool on the fork, and move the fork's clock forward so plans and paydays become due. The page refuses to work unless the RPC is on your own machine, and nothing it does reaches the real chain. Delete <code>web/.env.local</code> afterwards.</p>
   <p>Price feeds on a fork do not move with the clock, so after a long jump the contracts call them stale, just as they do after a long market closure.</p>

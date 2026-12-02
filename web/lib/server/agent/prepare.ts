@@ -1,7 +1,8 @@
 import { encodeFunctionData, getAddress, isAddress, type Abi } from "viem";
 import { buildPlan, type BuildContext } from "../../chat/buildCalls.ts";
 import type { Intent } from "../../chat/intent.ts";
-import { ADDR, ASSETS, EARN_FEE_BPS, SIP_FEE_BPS, feeLabel, type Address } from "../../contracts.ts";
+import { ADDR, ASSETS, BORROWABLE, BORROW_FEE_BPS, EARN_FEE_BPS, SIP_FEE_BPS, feeLabel, type Address } from "../../contracts.ts";
+import { JURISDICTION_ENFORCED } from "../../network.ts";
 import { fmtUsdc, parseUsdc } from "../../format.ts";
 import type { ChainReader, WalletState } from "./chain.ts";
 import { CASH_SYMBOL, NETWORK_INFO, SIGN_WARNING, SITE, TESTNET_NOTE, contractsDeployed } from "./env.ts";
@@ -68,7 +69,7 @@ export type PrepareOk = {
    * Reg S securities), whether this request said they did (`attested`), and `attestationRequired`
    * when it did not (the steps must not be signed until they confirm).
    */
-  jurisdiction: ReturnType<typeof jurisdictionBlock>;
+  jurisdiction: ReturnType<typeof jurisdictionBlock> & { /** Set for an exit (repay): no attestation needed. */ exit?: string };
   followUp?: { description: string; method: "POST"; url: string; body: Record<string, string> };
 };
 export type PrepareErr = { ok: false; network: typeof NETWORK_INFO; error: string; code: string; hint?: string };
@@ -84,11 +85,16 @@ export function normalizeWallet(s: string): Address | null {
   return getAddress(s);
 }
 
-/** Contracts a prepared step may call for this wallet. Asset tokens are not needed by buy, plan or deposit. */
-export function agentAllowlist(state: Pick<WalletState, "vault" | "predictedVault">): Set<string> {
+/**
+ * Contracts a prepared step may call for this wallet. Asset tokens are not needed by buy, plan or deposit;
+ * a borrow that locks free stock from the wallet (`withStockTokens`) adds an exact approval on the
+ * borrowable stock tokens, to the wallet's own vault only (the shared builder's checkCalls enforces that).
+ */
+export function agentAllowlist(state: Pick<WalletState, "vault" | "predictedVault">, withStockTokens = false): Set<string> {
   const set = new Set([ADDR.cash, ADDR.router, ADDR.factory].map((a) => a.toLowerCase()));
   if (state.vault) set.add(state.vault.toLowerCase());
   if (state.predictedVault) set.add(state.predictedVault.toLowerCase());
+  if (withStockTokens) for (const a of BORROWABLE) set.add(a.token.toLowerCase());
   return set;
 }
 
@@ -112,7 +118,9 @@ export function contextFor(wallet: Address, state: WalletState, quotes: BuildCon
 }
 
 /** Only these intents can be prepared for an agent. */
-export type AgentIntent = Extract<Intent, { action: "buy" | "recurring_buy" | "earn" }>;
+export type AgentIntent = Extract<Intent, { action: "buy" | "recurring_buy" | "earn" | "borrow" | "repay" | "lock" | "rebalance" }>;
+/** The loan intents (docs/BORROW-BASKET.md); repay is an exit. */
+const LOAN_ACTIONS: ReadonlySet<string> = new Set(["borrow", "repay", "lock", "rebalance"]);
 
 export type PrepareOptions = {
   site?: string;
@@ -120,6 +128,8 @@ export type PrepareOptions = {
   tool?: string;
   /** The agent sent `attested: true`: the person confirmed the attestation (audit D-W-01). */
   attested?: boolean;
+  /** An exit (repay): never needs the attestation, so the answer does not ask for it. */
+  exit?: boolean;
 };
 
 /** A cash amount (6 decimals) as plain text without thousands separators: "25.00". */
@@ -135,6 +145,9 @@ export const cashLabel = (s: string) => s.replace(/\btest USDC\b/g, CASH_SYMBOL)
 function agentReason(reason: string): { error: string; hint?: string } {
   const error = cashLabel(reason)
     .replace(/A chat card can set up at most/g, "One agent request can set up at most")
+    .replace(/A chat card can move at most/g, "One agent request can move at most")
+    .replace(/, or the (Borrow|Invest) page/g, "")
+    .replace(/Say "and lock what is needed" to lock/g, "Send lockFreeStock: true (only if the person asked for it) to lock")
     .replace(/per card/g, "per agent request")
     .replace(/, or the Invest page/g, "");
   let hint: string | undefined;
@@ -145,10 +158,22 @@ function agentReason(reason: string): { error: string; hint?: string } {
 }
 
 function reviewFor(intent: AgentIntent, site: string, wallet: Address): PrepareOk["review"] {
-  const sym = intent.action === "earn" ? undefined : intent.params.asset;
+  const portfolioUrl = `${site}/dashboard?view=${wallet}`;
+  if (LOAN_ACTIONS.has(intent.action)) {
+    const tab = intent.action === "repay" || intent.action === "rebalance" ? "repay" : intent.action === "lock" ? "collateral" : "borrow";
+    const what =
+      intent.action === "borrow"
+        ? "the Borrow tab, enter the amount and risk level"
+        : intent.action === "repay"
+          ? "the Repay tab and enter the amount (or Repay all)"
+          : intent.action === "lock"
+            ? "the Lock tab and enter what to lock"
+            : 'the Repay tab and use "Make my weakest loan safer"';
+    return { url: `${site}/borrow?tab=${tab}`, prefilled: false, howTo: `Open the Borrow page, connect the same wallet, choose ${what}, and confirm. The page builds the same transactions.`, portfolioUrl };
+  }
+  const sym = intent.action === "earn" ? undefined : (intent.params as { asset: string }).asset;
   const a = sym ? ASSETS.find((x) => x.symbol === sym) : undefined;
   const name = a?.name ?? "the asset";
-  const portfolioUrl = `${site}/dashboard?view=${wallet}`;
   if (intent.action === "buy") {
     const qs = new URLSearchParams({ asset: a ? baseTicker(a) : "", usdg: intent.params.usdc, mode: "once" });
     return { url: `${site}/invest?${qs}`, prefilled: false, howTo: `Open the Invest page, connect the same wallet, choose ${name}, pick "One time", enter ${intent.params.usdc} ${CASH_SYMBOL} and confirm. The page builds the same transactions.`, portfolioUrl };
@@ -163,7 +188,7 @@ function reviewFor(intent: AgentIntent, site: string, wallet: Address): PrepareO
       portfolioUrl,
     };
   }
-  return { url: `${site}/dashboard`, prefilled: false, howTo: `Open the dashboard, connect the same wallet, find "Earn interest" and put ${intent.params.usdc} ${CASH_SYMBOL} to work.`, portfolioUrl };
+  return { url: `${site}/dashboard`, prefilled: false, howTo: `Open the dashboard, connect the same wallet, find "Earn interest" and put ${(intent.params as { usdc: string }).usdc} ${CASH_SYMBOL} to work.`, portfolioUrl };
 }
 
 export async function prepare(intent: AgentIntent, walletInput: string, chain: ChainReader, nowSec: number, opts: PrepareOptions = {}): Promise<PrepareResult> {
@@ -184,17 +209,28 @@ export async function prepare(intent: AgentIntent, walletInput: string, chain: C
   if (intent.action === "buy") {
     const pos = state.positions.find((p) => p.asset.symbol === intent.params.asset);
     if (!pos) return fail("That asset is not available.", "unknown_ticker");
-    quotes.oracleOut = await chain.quoteAtOracle(pos.asset.token, parseUsdc(intent.params.usdc));
+    // Audit C-01: the minimum counts the exchange pool's fee (PriceGuard's own formula).
+    const [out, poolFee] = await Promise.all([chain.quoteAtOracle(pos.asset.token, parseUsdc(intent.params.usdc)), chain.poolFee(pos.asset.token)]);
+    quotes.oracleOut = out;
+    if (poolFee !== undefined) quotes.poolFee = poolFee;
   }
+  const ctx = contextFor(wallet, state, quotes, nowSec);
+  // Loan tools: a stock whose price is paused by the issuer is left out of new borrowing (repay never reads it).
+  if (intent.action === "borrow" || intent.action === "lock" || intent.action === "rebalance") ctx.oraclePaused = await chain.oraclePaused(BORROWABLE.map((a) => a.token));
 
-  const plan = buildPlan(intent, contextFor(wallet, state, quotes, nowSec));
+  // Red audit R2-B07: a failed balance read is unknown, never 0. Repay only needs the loans' own reads.
+  if (state.incomplete) {
+    const loansKnown = state.positions.every((p) => !p.asset.borrowable || p.known !== false);
+    if (!(intent.action === "repay" && loansKnown)) return fail(`Could not read this wallet's balances on ${NETWORK_INFO.name} right now. Try again in a moment.`, "chain_unavailable");
+  }
+  const plan = buildPlan(intent, ctx);
   if (!plan.ok) {
     const r = agentReason(plan.reason);
     return fail(r.error, "refused", r.hint);
   }
   if (plan.handoff) return fail(cashLabel(plan.handoff), "refused");
 
-  const allow = agentAllowlist(state);
+  const allow = agentAllowlist(state, intent.action === "borrow");
   const encoded: `0x${string}`[] = [];
   for (const c of plan.calls) {
     if (!allow.has(c.address.toLowerCase())) return fail(`Stopped for safety: step "${c.label}" would call a contract outside the SaveEZ allowlist.`);
@@ -221,10 +257,16 @@ export async function prepare(intent: AgentIntent, walletInput: string, chain: C
   const fees: Record<string, string> = { saveez: saveezFee, gas };
   const risks: string[] = [];
   const attested = opts.attested === true;
+  // Audit C-05: on testnet the test tokens are not securities, so a missing attested flag does not stop signing.
+  const confirmed = attested || !JURISDICTION_ENFORCED;
   const nextActions: string[] = [
-    attested
-      ? `Check who is buying first. ${ATTESTATION_RULE}`
-      : `Check who is buying first. This request did not include attested: true, so do not let the person sign yet. ${ATTESTATION_RULE} ${AGENT_IP_NOTE} If they confirm, call ${opts.tool ?? "this tool"} again with attested: true.`,
+    ...(opts.exit
+      ? []
+      : [
+          confirmed
+            ? `Check who is buying first. ${ATTESTATION_RULE}`
+            : `Check who is buying first. This request did not include attested: true, so do not let the person sign yet. ${ATTESTATION_RULE} ${AGENT_IP_NOTE} If they confirm, call ${opts.tool ?? "this tool"} again with attested: true.`,
+        ]),
     "Show the person `summary`, `fees`, `risks` and every step (what it calls and what it approves) and get a clear yes.",
     `Make sure the wallet is on ${net}.`,
     `Sign and send the ${n} step${n === 1 ? "" : "s"} in order, waiting for each to confirm, or send \`walletSendCalls\` as one EIP-5792 request if the wallet supports it.`,
@@ -258,15 +300,30 @@ export async function prepare(intent: AgentIntent, walletInput: string, chain: C
         ? "The SaveEZ keeper is switched off for this wallet, so buys only run when the wallet owner (or an executor they approved) runs them, for example with Run now on the Invest page."
         : "The SaveEZ keeper runs each buy when it is due. It can only buy what the plan says, into the wallet's own vault. To opt out, switch it off in the SaveEZ app (Invest page, \"Who can run my buys\", SipRouter.setKeeperAllowed(false)); the owner or an approved executor can then run the buys.",
       `Each buy needs ${usd(per)} ${CASH_SYMBOL} in the wallet when it runs; a buy cannot run without it.`,
-      "A buy waits, and runs later, while the asset's Chainlink price is too old (Robinhood stock prices hold still over weekends and market holidays) or the network is paused. Nothing is lost when it waits.",
+      "While the asset's price is too old (Robinhood stock prices hold still over weekends and market holidays) or the network is paused, a buy waits up to half an interval. After that this buy is skipped and the plan goes on with the next one.",
       "Prices move: buys at different prices is the point of a SIP, but the value can go down as well as up.",
     );
     if (state.walletUsdc < per) risks.unshift(`Right now the wallet holds ${usd(state.walletUsdc)} ${CASH_SYMBOL}, less than one buy (${usd(per)} ${CASH_SYMBOL}). Add ${CASH_SYMBOL} before the first buy.`);
-  } else {
+  } else if (intent.action === "earn") {
     fees.saveezYearly = `${feeLabel(EARN_FEE_BPS)} a year of the amount earning, taken only from the interest`;
     risks.push("Interest is variable and not guaranteed.", `The ${CASH_SYMBOL} stays in the wallet's own vault and can be taken back any time.`, TESTNET_NOTE ? `${CASH_SYMBOL} is the SaveEZ test cash token, with no real value.` : `${CASH_SYMBOL} is issued by Paxos; its token contract has admin, pause and supply controls.`);
+  } else {
+    // Loan tools (docs/BORROW-BASKET.md).
+    fees.saveezYearly = `${feeLabel(BORROW_FEE_BPS)} a year on the amount owed, built up per loan and paid first when that loan is repaid. No other SaveEZ fee.`;
+    fees.interest = "Morpho interest, variable, paid to lenders; each stock's market has its own rate.";
+    if (intent.action === "repay") {
+      risks.push("Repaying is an exit: it is never blocked, even while a stock's price is paused. Each loan's SaveEZ fee is paid first, then the loan.");
+    } else {
+      risks.push(
+        "Each stock is its own loan at Morpho (isolated markets). Collateral in one stock never protects a loan against another; the weakest loan is liquidated first if its stock falls far.",
+        "If a loan is liquidated, part of that stock's collateral is sold to repay it, at a loss of roughly 7% to 11% of the collateral taken, depending on the market.",
+        "Stocks do not trade at weekends: prices can jump at the Monday open. While prices are from the last market close, new borrowing is capped at Mid risk.",
+        "No repayment date and no forced repayment. Repay any amount, any time.",
+      );
+      if (intent.action === "rebalance") risks.push("Moving a loan borrows on the other stocks to the wallet and repays the weakest loan from it in the same transaction: the wallet ends where it started, total debt rises only by the fee paid on the weakest loan.");
+    }
   }
-  if (intent.action !== "earn") {
+  if (intent.action !== "earn" && intent.action !== "repay") {
     risks.push("Robinhood stock tokens carry issuer controls: the issuer can pause a token, block an address or burn tokens from any address, including tokens held in a SaveEZ vault.");
   }
   risks.push("Nothing here is investment advice.");
@@ -306,7 +363,9 @@ export async function prepare(intent: AgentIntent, walletInput: string, chain: C
     expiresAt: new Date(plan.expiresAt * 1000).toISOString(),
     expiresNote: "Amounts, approvals and the minimum price were checked against the chain when prepared. After expiresAt (about two minutes), prepare again rather than sign a stale step.",
     warning: SIGN_WARNING,
-    jurisdiction: jurisdictionBlock(attested),
+    jurisdiction: opts.exit
+      ? { ...jurisdictionBlock(true), attested, exit: "Repaying is an exit: it never needs the attestation and is never blocked by the country check." }
+      : jurisdictionBlock(attested),
     ...(followUp ? { followUp } : {}),
   };
 }

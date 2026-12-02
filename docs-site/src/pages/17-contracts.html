@@ -85,7 +85,7 @@
   <!--@fees-->
 
   <h2>Testing without real money</h2>
-  <p>There is no hosted test network for SaveEZ: Robinhood's own testnet has no Chainlink feeds, no Uniswap v3 pools and no official USDG. Everything is tested on a local copy (fork) of Robinhood Chain mainnet. The fork tests run the deploy logic itself, buy every asset, run recurring buys through the keeper, borrow and repay on each of the five markets and earn in the Steakhouse vault, all without sending anything:</p>
+  <p>Robinhood's own testnet has no Chainlink feeds, no Uniswap v3 pools and no official USDG, so the SaveEZ testnet (chain id 46630, test money, addresses in <code>deployments/robinhood-testnet.json</code>) uses test versions of them. The mainnet path is tested on a local copy (fork) of Robinhood Chain mainnet. The fork tests run the deploy logic itself, buy every asset, run recurring buys through the keeper, borrow and repay on each of the five markets and earn in the Steakhouse vault, all without sending anything:</p>
   <pre><code>$env:FOUNDRY_PROFILE="fork"; forge test; $env:FOUNDRY_PROFILE=$null</code></pre>
   <p>Set <code>ROBINHOOD_RPC_URL</code> to a provider URL if a run fails with "historical state is not available": the public RPC keeps only about 10 minutes of state. See <a href="#networks">Mainnet and networks</a>.</p>
 </article>

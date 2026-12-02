@@ -9,7 +9,7 @@ export function LaunchingSoon({ title, what, bare = false }: { title: string; wh
   return (
     <div className={bare ? "space-y-6" : "mx-auto max-w-[1120px] space-y-6 px-4 py-6 sm:px-7"}>
       <PageHeader title={title} lead={what} />
-      <section className="dots rounded-[18px] border-2 border-outline bg-surface p-6 shadow-card sm:p-8">
+      <section className="rounded-lg border border-line bg-surface p-6 shadow-xs sm:p-8">
         <p className="font-display text-[28px] leading-none">Launching soon</p>
         <p className="mt-3 max-w-lg text-[15px] text-ink-soft">
           {BRAND.name} on {NETWORK_NAME} is launching soon. In the meantime you can browse every Robinhood stock and ETF token on Markets.

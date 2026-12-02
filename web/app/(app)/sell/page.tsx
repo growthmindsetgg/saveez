@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useId, useState, type ReactNode } from "react";
 import { type ContractFunctionParameters } from "viem";
 import { useReadContracts } from "wagmi";
 import { LaunchingSoon } from "@/components/app/launching-soon";
 import { AmountInput } from "@/components/app/amount-input";
 import { AssetSelect } from "@/components/asset-select";
+import { ConnectButton } from "@/components/wallet/connect-button";
 import { useViewer } from "@/components/providers";
 import {
   AssetIcon,
@@ -15,6 +16,7 @@ import {
   Button,
   Card,
   Chip,
+  cx,
   Empty,
   Field,
   FillAmount,
@@ -29,7 +31,7 @@ import {
 import { priceGuardAbi } from "@/lib/abis";
 import { BRAND } from "@/lib/brand";
 import { ADDR, ASSETS, CASH, SELL_ROUTER, assetByToken, type Asset } from "@/lib/contracts";
-import { fmtAsset, fmtPct, fmtPrice, fmtUsdc, parseAmount, parseUsdc } from "@/lib/format";
+import { amountProblem, assetValue, fmtAsset, fmtPct, fmtPrice, fmtUsdc, parseAmount, parseUsdc } from "@/lib/format";
 import { IS_TESTNET, NETWORK_NAME } from "@/lib/network";
 import {
   DEFAULT_SELL_SLIPPAGE_BPS,
@@ -38,13 +40,15 @@ import {
   MARKET_CLOSED_NOTE,
   MAX_OPEN_ORDERS,
   MAX_ORDER_EXPIRY_DAYS,
-  MIN_KEEPER_ORDER_USDC,
+  centsUp,
+  keeperSkips,
   SELL_KEEPER_NOTE,
   SELL_PERMISSION_NOTE,
   SELL_SWITCH_ON_NOTE,
   accountOf,
   amountOfPercent,
   cancelOrdersCalls,
+  committedTo,
   expireOrdersCall,
   expiresAtFor,
   fillOrderCall,
@@ -55,14 +59,20 @@ import {
   limitUsdcOut,
   limitVsPriceBps,
   marketSellCalls,
+  orderFunding,
+  ordersLeftShort,
+  ordersWord,
   setSellKeeperAllowedCall,
   setSellRouterCall,
   vsPriceLabel,
+  type Funding,
+  type OpenOrder,
   type SellAccount,
 } from "@/lib/sell";
 import { usePortfolio, type Position } from "@/lib/usePortfolio";
 import { useSellState, type OrderView } from "@/lib/useSellState";
-import { useTx, type TxState } from "@/lib/useTx";
+import { useTx, type Call, type TxState } from "@/lib/useTx";
+import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
 
 type Tab = "now" | "limit";
 type Calls = readonly ContractFunctionParameters[];
@@ -108,6 +118,54 @@ function tailItems(proceedsTo: SellAccount, needsSwitchOn: boolean): ReviewItem[
   ];
 }
 
+/** The review row for orders a sale leaves unable to fill (audit S-01). Undefined when there are none. */
+function shortItem(orders: readonly OpenOrder[], cancel: boolean, asset: Asset): ReviewItem | undefined {
+  if (orders.length === 0) return undefined;
+  return {
+    label: "Open orders",
+    value: cancel ? `${orders.length} cancelled in the same step` : `${orders.length} can no longer fill`,
+    hint: cancel ? `They could not fill once your ${asset.symbol} is gone` : "They stay open but cannot fill. Cancel them any time below.",
+    tone: cancel ? undefined : "warn",
+  };
+}
+
+/**
+ * Audit S-01: before signing, say which open orders this sale (or new order) leaves unable to fill, and
+ * offer to cancel them in the same step (on by default). Never blocks the sale: selling is an exit.
+ */
+function ShortOrdersNotice({
+  orders,
+  asset,
+  source,
+  mode,
+  cancel,
+  setCancel,
+}: {
+  orders: readonly OpenOrder[];
+  asset: Asset;
+  source: SellAccount;
+  mode: "sale" | "order";
+  cancel: boolean;
+  setCancel: (v: boolean) => void;
+}) {
+  const id = useId();
+  if (orders.length === 0) return null;
+  const n = orders.length;
+  const what = mode === "sale" ? "This sale" : "If this order fills first, it";
+  return (
+    <Notice tone="warn">
+      <p id={`${id}-why`}>
+        {what} leaves {ordersWord(n)} for {asset.symbol} from your {source} unable to fill: there would not be enough {asset.symbol} left for{" "}
+        {n === 1 ? "it" : "them"}. You can still go ahead.
+      </p>
+      <label htmlFor={id} className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 font-medium text-ink sm:min-h-9">
+        <input id={id} type="checkbox" aria-describedby={`${id}-why`} className="h-4 w-4 shrink-0 accent-cobalt" checked={cancel} onChange={(e) => setCancel(e.target.checked)} />
+        Cancel {n === 1 ? "that order" : `those ${n} orders`} in the same step
+      </label>
+    </Notice>
+  );
+}
+
 export default function SellPage() {
   // Before SellRouter is deployed (the shell already shows "Launching soon" before the whole launch).
   if (!SELL_ROUTER)
@@ -142,6 +200,7 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
   // attestation or the country check (CLAUDE.md, Safety rules; lib/tx-eligibility.ts classifies it).
   const s = useSellState(me, p.vault, ASSETS.map((a) => a.token));
 
+
   // Start on the asset asked for, else the first one the person holds.
   const firstHeld = p.positions.find((x) => x.idle > 0n || x.wallet > 0n)?.asset.symbol;
   const [picked, setPicked] = useState<string | undefined>(initialSymbol);
@@ -153,6 +212,13 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
   const [slippage, setSlippage] = useState<number>(DEFAULT_SELL_SLIPPAGE_BPS);
   const [limit, setLimit] = useState("");
   const [expiry, setExpiry] = useState("0");
+  // Audit S-01: cancel the orders a sale leaves unable to fill, in the same step. On by default for a sale now;
+  // off by default for a new limit order, which sells nothing yet (red audit R2-B04). Never blocks the sale.
+  const [cancelChoice, setCancelChoice] = useState<boolean | undefined>(undefined);
+  const cancelShort = cancelChoice ?? tab === "now";
+  const setCancelShort = (v: boolean) => setCancelChoice(v);
+  // A builder that refused its input (for example an amount past the contract's limit), in plain words (I-02).
+  const [buildError, setBuildError] = useState<string | undefined>(undefined);
   const [now, setNow] = useState(0);
 
   useEffect(() => {
@@ -166,10 +232,32 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
   if (!pos) return <LaunchingSoon title="Sell" what="Sell your stock tokens for cash." bare />;
   const asset = pos.asset;
 
-  // Free vault stock only: stock locked as loan collateral is never sold.
+  // Free vault stock only: stock locked as loan collateral is never sold. Read for this asset alone.
+  // usePortfolio's per-asset flag is the one source of truth (R2-A04): an asset whose own reads failed is unknown, not 0.
   const available = source === "vault" ? pos.idle : pos.wallet;
+  const availableKnown = p.ready && pos.known;
   const amount = parseAmount(amt, asset.decimals);
-  const over = amount > available;
+  // Red audit R2-A03: "0,5" is refused with a reason, never read as 0 or 5.
+  const amountIssue = amountProblem(amt, asset.decimals);
+  const over = availableKnown && amount > available;
+  // Balances must be read before anything is called short (unread data is never zero).
+  const balancesKnown = availableKnown && s.known;
+  // What the open orders for this token and place still need (an authorization, not a reservation).
+  const committed = balancesKnown ? committedTo(s.orders, asset.token, source, now) : 0n;
+  const freeAfterOrders = available > committed ? available - committed : 0n;
+  // Audit S-01: the open orders this sale (or, on Limit sell, this new order filling first) leaves unable to fill.
+  const leftShort: OpenOrder[] = balancesKnown && amount > 0n && !over ? ordersLeftShort(s.orders, asset.token, source, available - amount, now) : [];
+  const cancelIds = cancelShort ? leftShort.map((o) => o.id) : [];
+  // Audit S-02: which open orders the free balance can still fund.
+  const funding = orderFunding(
+    s.orders,
+    (token, src) => {
+      const x = p.positions.find((y) => y.asset.token.toLowerCase() === token.toLowerCase());
+      if (!p.ready || !x?.known) return undefined;
+      return src === "vault" ? x.idle : x.wallet;
+    },
+    now,
+  );
   const hasVault = !!p.vault;
   const openCount = s.orders.length;
   const atMaxOrders = openCount >= MAX_OPEN_ORDERS;
@@ -189,17 +277,28 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
       ? "Waiting for your wallet…"
       : source === "vault" && !hasVault
         ? "No vault yet: choose Wallet"
-        : amount === 0n
+        : amountIssue
+          ? "Fix the amount"
+          : amount <= 0n
           ? "Enter an amount"
-          : over
-            ? "More than you have free"
-            : !stateKnown
-              ? "Checking your sale…"
-              : undefined;
+          : !availableKnown
+            ? p.ready
+              ? `Could not read your ${asset.symbol} balance`
+              : "Checking your balance…"
+            : over
+              ? "More than you have free"
+              : !stateKnown
+                ? s.ready
+                  ? "Could not read your orders"
+                  : "Checking your sale…"
+                : undefined;
+  // Red audit R2-B08: a failed read is said, with a way to try again, never "checking" forever.
+  const readProblem = s.ready && !stateKnown;
 
   /** A finished sale result belongs to the form it came from: clear it when the asset or mode changes. */
   const clearSaleStatus = () => {
     if (!saleTx.state.busy) saleTx.reset();
+    setBuildError(undefined);
   };
   const hasVaultOrders = s.orders.some((o) => accountOf(o.source) === "vault");
 
@@ -207,7 +306,28 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
     <>
       <PageHeader title="Sell" lead="Sell now at the market price, or set your price and sell when it is reached." />
 
-      {!me && <Notice>Connect a wallet to sell.</Notice>}
+      {/* While a returning wallet reconnects, no "connect a wallet" flash (viewer.connecting). */}
+      {!me && viewer.connecting && <div aria-hidden className="skeleton h-12 rounded-lg" />}
+      {!me && !viewer.connecting && (
+        <Notice>
+          <span className="flex flex-wrap items-center justify-between gap-3">
+            <span>Connect a wallet to sell.</span>
+            <ConnectButton size="sm" />
+          </span>
+        </Notice>
+      )}
+
+      {me && <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />}
+      {me && readProblem && (
+        <Notice tone="warn">
+          <span className="flex flex-wrap items-center justify-between gap-3">
+            <span role="alert">Could not read your open orders from the network just now.</span>
+            <Button size="sm" variant="secondary" onClick={() => s.refetch()}>
+              Try again
+            </Button>
+          </span>
+        </Notice>
+      )}
 
       {/* CLAUDE.md: whenever selling is switched on for the vault, say so with a one-click Switch off.
           A single Flat row at the top (audit SL-6). Switching off is an exit: never gated. */}
@@ -269,13 +389,14 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
         </div>
 
         <div className="mt-6">
-          {/* The main mode switch, in the body (audit SL-3): the one selected option allowed in chartreuse. */}
+          {/* The main mode switch, in the body (audit SL-3): the "strong" tone (primary fill), DIRECTION-V3 6.3. */}
           <Segmented<Tab>
             ariaLabel="How to sell"
-            tone="brand"
+            tone="strong"
             value={tab}
             onChange={(t) => {
               setTab(t);
+              setCancelChoice(undefined);
               clearSaleStatus();
             }}
             options={[
@@ -306,9 +427,11 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
               quick={[]}
               value={amt}
               onChange={setAmt}
-              invalid={over}
+              invalid={over || !!amountIssue}
               hint={
-                over ? (
+                amountIssue ? (
+                  <span className="font-medium text-danger">{amountIssue}</span>
+                ) : over ? (
                   <span className="font-medium text-danger">
                     That is more than you have free in your {source}. {source === "vault" && pos.collateral > 0n ? "Stock locked for a loan does not count." : ""}
                   </span>
@@ -318,6 +441,12 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
                     <FillAmount onFill={() => setAmt(tokenInput(available, asset.decimals))} label={`Sell all ${asset.symbol} in your ${source}`}>
                       {fmtAsset(available, asset.decimals)} {asset.symbol}
                     </FillAmount>
+                    {committed > 0n && available > 0n && (
+                      <>
+                        . Your open orders for {asset.symbol} from your {source} need {fmtAsset(committed, asset.decimals)}, so {fmtAsset(freeAfterOrders, asset.decimals)}{" "}
+                        {asset.symbol} is free after them.
+                      </>
+                    )}
                   </>
                 )
               }
@@ -346,14 +475,24 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
               slippage={slippage}
               setSlippage={setSlippage}
               reason={saleReason}
+              shortNotice={<ShortOrdersNotice orders={leftShort} asset={asset} source={source} mode="sale" cancel={cancelShort} setCancel={setCancelShort} />}
+              shortItem={shortItem(leftShort, cancelShort, asset)}
               onSell={async (minUsdcOut) => {
                 // A sale may switch selling back on, so an old "switched off" result would contradict the row.
                 switchTx.reset();
-                const calls = marketSellCalls(
-                  { asset, amount, slippageBps: slippage, minUsdcOut, source, proceedsTo },
-                  { source, vault: p.vault, vaultSellOn: s.vaultSellOn, walletAllowance: walletAllowance ?? 0n, openOrders: s.orders },
-                );
-                if (await saleTx.run(calls, `Sold. The ${CASH.symbol} is in ${placeLabel(proceedsTo).toLowerCase()}.`)) setAmt("");
+                let calls: Call[];
+                try {
+                  calls = marketSellCalls(
+                    { asset, amount, slippageBps: slippage, minUsdcOut, source, proceedsTo },
+                    { source, vault: p.vault, vaultSellOn: s.vaultSellOn, walletAllowance: walletAllowance ?? 0n, openOrders: s.orders, cancelIds },
+                  );
+                } catch (e) {
+                  setBuildError(e instanceof Error ? e.message : "Could not prepare that sale.");
+                  return;
+                }
+                setBuildError(undefined);
+                const cancelled = cancelIds.length > 0 ? ` ${cancelIds.length === 1 ? "1 order was" : `${cancelIds.length} orders were`} cancelled.` : "";
+                if (await saleTx.run(calls, `Sold. The ${CASH.symbol} is in ${placeLabel(proceedsTo).toLowerCase()}.${cancelled}`)) setAmt("");
               }}
             />
           ) : (
@@ -370,14 +509,23 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
               slippage={slippage}
               setSlippage={setSlippage}
               keeperMaxSlippageBps={s.keeperMaxSlippageBps}
-              atMaxOrders={atMaxOrders}
+              atMaxOrders={atMaxOrders && cancelIds.length === 0}
               reason={saleReason}
+              shortNotice={<ShortOrdersNotice orders={leftShort} asset={asset} source={source} mode="order" cancel={cancelShort} setCancel={setCancelShort} />}
+              shortItem={shortItem(leftShort, cancelShort, asset)}
               onPlace={async (limitPrice) => {
                 switchTx.reset();
-                const calls = limitOrderCalls(
-                  { asset, amount, limitPrice, slippageBps: slippage, expiresAt: expiresAtFor(Number(expiry), clockSeconds()), source, proceedsTo },
-                  { source, vault: p.vault, vaultSellOn: s.vaultSellOn, walletAllowance: walletAllowance ?? 0n, openOrders: s.orders },
-                );
+                let calls: Call[];
+                try {
+                  calls = limitOrderCalls(
+                    { asset, amount, limitPrice, slippageBps: slippage, expiresAt: expiresAtFor(Number(expiry), clockSeconds()), source, proceedsTo },
+                    { source, vault: p.vault, vaultSellOn: s.vaultSellOn, walletAllowance: walletAllowance ?? 0n, openOrders: s.orders, cancelIds },
+                  );
+                } catch (e) {
+                  setBuildError(e instanceof Error ? e.message : "Could not prepare that order.");
+                  return;
+                }
+                setBuildError(undefined);
                 if (await saleTx.run(calls, "Order placed. The keeper checks it on a schedule, and you can press Fill now once your price is reached.")) {
                   setAmt("");
                   setLimit("");
@@ -385,12 +533,18 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
               }}
             />
           )}
+          {buildError && (
+            <Notice tone="danger">
+              <span role="alert">{buildError}</span>
+            </Notice>
+          )}
           <TxStatus state={saleTx.state} />
         </div>
       </Card>
 
       <OpenOrders
         orders={s.orders}
+        funding={funding}
         now={now}
         canAct={viewer.canAct}
         busy={anyBusy}
@@ -435,7 +589,7 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
 
       <p className="text-caption text-muted">
         Selling is free: {BRAND.name} takes no fee. The exchange keeps its own pool fee, which the minimum already counts. Want your tokens instead?{" "}
-        <Link href="/borrow" className="hit font-semibold text-ink underline underline-offset-4 hover:text-brand-ink">
+        <Link href="/borrow" className="hit font-medium text-brand-ink underline-offset-4 hover:underline">
           Withdraw on Borrow
         </Link>
         , which always works.
@@ -472,6 +626,8 @@ function SellNow({
   slippage,
   setSlippage,
   reason,
+  shortNotice,
+  shortItem,
   onSell,
 }: {
   asset: Asset;
@@ -483,6 +639,9 @@ function SellNow({
   setSlippage: (v: number) => void;
   /** Why the page cannot send right now (wallet, amount, state); undefined when it can. */
   reason?: string;
+  /** Audit S-01: the warning about open orders this sale leaves unable to fill (never blocks the sale). */
+  shortNotice: ReactNode;
+  shortItem?: ReviewItem;
   onSell: (minUsdcOut: bigint) => void;
 }) {
   const probe = amount > 0n ? amount : 10n ** BigInt(asset.decimals);
@@ -498,9 +657,12 @@ function SellNow({
   const worth = q.data?.[1]?.result as bigint | undefined;
   const min = q.data?.[2]?.result as bigint | undefined;
   // PriceGuard refuses the price (stale on a weekend, oracle paused, network pause): no sale can run.
-  const paused = !q.isLoading && (status?.[0] === false || q.data?.[2]?.status === "failure");
-  const ready = amount > 0n && min !== undefined && min > 0n && !paused;
-  const buttonReason = reason ?? (paused ? "Selling is paused right now" : !ready ? "Waiting for the price…" : undefined);
+  // Red audit R2-B08: a network that does not answer is not a pause. Only priceStatus saying "no" is a pause;
+  // a failed read is said as such, with Try again.
+  const paused = !q.isLoading && status?.[0] === false;
+  const readFailed = !q.isLoading && !paused && (q.isError || q.data?.[0]?.status === "failure" || (amount > 0n && q.data?.[2]?.status === "failure"));
+  const ready = amount > 0n && min !== undefined && min > 0n && !paused && !readFailed;
+  const buttonReason = reason ?? (paused ? "Selling is paused right now" : readFailed ? "Could not read the price" : !ready ? "Waiting for the price…" : undefined);
 
   // The always-visible review rows (commit pattern, docs/DESIGN.md section 7; audit SL-1). The minimum
   // shown is the same `min` that is sent.
@@ -525,6 +687,7 @@ function SellNow({
     },
     { label: "Fee", value: "None", hint: `${BRAND.name} takes no fee on sales` },
     { label: "Max price drop", value: fmtPct(slippage), tip: PRICE_DROP_TIP },
+    ...(shortItem ? [shortItem] : []),
     ...tailItems(proceedsTo, needsSwitchOn),
   ];
 
@@ -532,6 +695,17 @@ function SellNow({
     <div className="grid gap-4">
       <SlippagePicker value={slippage} onChange={setSlippage} />
       {paused && <Notice tone="warn">{MARKET_CLOSED_NOTE}</Notice>}
+      {readFailed && (
+        <Notice tone="warn">
+          <span className="flex flex-wrap items-center justify-between gap-3">
+            <span role="alert">Could not read the price of {asset.symbol} from the network just now. Nothing was sold.</span>
+            <Button size="sm" variant="secondary" onClick={() => void q.refetch()}>
+              Try again
+            </Button>
+          </span>
+        </Notice>
+      )}
+      {shortNotice}
       <ReviewPanel title="Your sale" items={items} />
       <Button size="lg" className="w-full" disabled={buttonReason !== undefined} onClick={() => min !== undefined && onSell(min)}>
         {buttonReason ?? `Sell ${fmtAsset(amount, asset.decimals)} ${asset.symbol}`}
@@ -555,6 +729,8 @@ function LimitSell({
   keeperMaxSlippageBps,
   atMaxOrders,
   reason,
+  shortNotice,
+  shortItem,
   onPlace,
 }: {
   pos: Position;
@@ -572,15 +748,19 @@ function LimitSell({
   atMaxOrders: boolean;
   /** Why the page cannot send right now (wallet, amount, state); undefined when it can. */
   reason?: string;
+  /** Audit S-01: older orders this one would leave unable to fill if it fills first (never blocks). */
+  shortNotice: ReactNode;
+  shortItem?: ReviewItem;
   onPlace: (limitPrice: bigint) => void;
 }) {
   const asset = pos.asset;
   const limitPrice = parseUsdc(limit);
+  const limitIssue = amountProblem(limit, CASH.decimals);
   const vs = limitVsPriceBps(limitPrice, pos.price);
   const atLeast = limitUsdcOut(amount, limitPrice, asset.decimals);
   const lowLimit = vs !== undefined && vs <= 0;
   const days = Number(expiry);
-  const buttonReason = reason ?? (atMaxOrders ? `You have ${MAX_OPEN_ORDERS} open orders` : limitPrice === 0n ? "Enter your price" : undefined);
+  const buttonReason = reason ?? (atMaxOrders ? `You have ${MAX_OPEN_ORDERS} open orders` : limitIssue ? "Fix your price" : limitPrice <= 0n ? "Enter your price" : undefined);
 
   const items: ReviewItem[] = [
     {
@@ -596,7 +776,7 @@ function LimitSell({
     },
     {
       label: "You get at least",
-      value: atLeast > 0n ? `$${fmtUsdc(atLeast)}` : "-",
+      value: atLeast > 0n ? `$${centsUp(atLeast)}` : "-",
       hint: `In ${CASH.symbol}`,
       tip: "Your price times the amount, rounded up. All or nothing: the whole amount sells, or none of it.",
     },
@@ -613,6 +793,7 @@ function LimitSell({
       value: days > 0 ? `After ${days} ${days === 1 ? "day" : "days"}` : "No expiry",
       hint: days > 0 ? `Closes by itself if it has not filled (at most ${MAX_ORDER_EXPIRY_DAYS} days)` : "Open until it fills or you cancel it",
     },
+    ...(shortItem ? [shortItem] : []),
     ...tailItems(proceedsTo, needsSwitchOn),
   ];
 
@@ -626,7 +807,11 @@ function LimitSell({
         suffix={CASH.symbol}
         value={limit}
         onChange={(e) => setLimit(e.target.value)}
+        aria-invalid={!!limitIssue}
         hint={
+          limitIssue ? (
+            <span className="font-medium text-danger">{limitIssue}</span>
+          ) : (
           <>
             Price now:{" "}
             <FillAmount onFill={() => pos.price && setLimit(fmtUsdc(limitPriceOfFeed(pos.price)).replace(/,/g, ""))} label="Use the price now">
@@ -634,6 +819,7 @@ function LimitSell({
             </FillAmount>
             {limitPrice > 0n && vs !== undefined ? `. Yours is ${vsPriceLabel(vs)}.` : ""}
           </>
+          )
         }
       />
 
@@ -652,10 +838,11 @@ function LimitSell({
 
       {/* Warnings only when they apply (audit SL-4). */}
       {lowLimit && <Notice tone="warn">Your price is at or below the price now, so the order can fill right away at about the market price.</Notice>}
-      {atLeast > 0n && atLeast < MIN_KEEPER_ORDER_USDC && (
+      {atLeast > 0n && keeperSkips(atLeast, pos.price ? assetValue(amount, pos.price, asset.decimals) : undefined) && (
         <Notice tone="warn">This order is worth less than 1 {CASH.symbol}, so the keeper will not fill it. Only you can, with Fill now.</Notice>
       )}
       {atMaxOrders && <Notice tone="warn">You have {MAX_OPEN_ORDERS} open orders, the most allowed. Cancel one first.</Notice>}
+      {shortNotice}
 
       <ReviewPanel title="Your order" items={items} />
       <Button size="lg" className="w-full" disabled={buttonReason !== undefined} onClick={() => onPlace(limitPrice)}>
@@ -667,6 +854,7 @@ function LimitSell({
 
 function OpenOrders({
   orders,
+  funding,
   now,
   canAct,
   busy,
@@ -676,6 +864,8 @@ function OpenOrders({
   onFill,
 }: {
   orders: OrderView[];
+  /** Audit S-02: whether the free balance funds each live order (no entry while balances are unread). */
+  funding: Map<string, Funding>;
   now: number;
   canAct: boolean;
   busy: boolean;
@@ -687,6 +877,7 @@ function OpenOrders({
 }) {
   const expired = orders.filter((o) => o.check === "Expired" || (now > 0 && isExpired(o, now)));
   const live = orders.filter((o) => !expired.includes(o));
+  const short = live.filter((o) => funding.get(o.id.toString())?.state === "short");
   return (
     <Card
       title="Open orders"
@@ -695,8 +886,13 @@ function OpenOrders({
         orders.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {expired.length > 0 && (
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => onExpire(expired.map((o) => o.id))}>
+              <Button variant="ghost" size="sm" disabled={!canAct || busy} onClick={() => onExpire(expired.map((o) => o.id))}>
                 Clean up {expired.length} expired
+              </Button>
+            )}
+            {short.length > 0 && short.length < live.length && (
+              <Button variant="secondary" size="sm" disabled={!canAct || busy} onClick={() => onCancel(short.map((o) => o.id))}>
+                Cancel {short.length} that can&apos;t fill
               </Button>
             )}
             {live.length > 1 && (
@@ -714,29 +910,46 @@ function OpenOrders({
         <ul className="divide-y divide-line">
           {orders.map((o) => {
             const a = assetByToken(o.stock);
+            const sym = a?.symbol ?? "tokens";
             const isOld = expired.includes(o);
+            const f = isOld ? undefined : funding.get(o.id.toString());
+            const place = accountOf(o.source);
+            const amountText = a ? fmtAsset(o.amount, a.decimals) : o.amount.toString();
+            const status = isOld
+              ? FILL_CHECK_TEXT.Expired
+              : f?.state === "short"
+                ? `Can't fill: not enough ${sym} in your ${place} (you have ${a ? fmtAsset(f.free, a.decimals) : f.free.toString()}, this order sells ${amountText}). Cancel it, or move tokens back.`
+                : f?.state === "together"
+                  ? `Not all your ${sym} orders from your ${place} can fill: together they need more than the ${a ? fmtAsset(f.free, a.decimals) : f.free.toString()} you have free. Whichever fills first uses the tokens.`
+                  : o.check
+                    ? FILL_CHECK_TEXT[o.check]
+                    : "Checking…";
             return (
               <li key={o.id.toString()} className="flex flex-wrap items-start gap-3 py-3 first:pt-1">
                 <AssetIcon asset={a} size={24} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-small font-semibold tabular-nums text-ink">
-                    Sell {a ? fmtAsset(o.amount, a.decimals) : o.amount.toString()} {a?.symbol ?? ""} at ${fmtUsdc(o.limitPrice)}
+                  <div className="flex flex-wrap items-center gap-2 text-small font-semibold tabular-nums text-ink">
+                    <span className="min-w-0 break-words">
+                      Sell {amountText} {a?.symbol ?? ""} at ${fmtUsdc(o.limitPrice)}
+                    </span>
+                    {f?.state === "short" && <Badge tone="danger">Can&apos;t fill</Badge>}
+                    {f?.state === "together" && <Badge tone="warn">Short together</Badge>}
                   </div>
                   <div className="text-caption tabular-nums text-muted">
-                    At least {limitPriceLabel(limitUsdcOut(o.amount, o.limitPrice, a?.decimals ?? 18))}. From {placeLabel(accountOf(o.source)).toLowerCase()}, cash to{" "}
+                    At least {limitPriceLabel(limitUsdcOut(o.amount, o.limitPrice, a?.decimals ?? 18))}. From {placeLabel(place).toLowerCase()}, cash to{" "}
                     {placeLabel(accountOf(o.proceedsTo)).toLowerCase()}. {o.expiresAt ? `Expires ${dateLabel(o.expiresAt)}.` : "No expiry."}
                   </div>
-                  <div className="mt-1 text-caption text-ink-soft">{isOld ? FILL_CHECK_TEXT.Expired : o.check ? FILL_CHECK_TEXT[o.check] : "Checking…"}</div>
+                  <div className={cx("mt-1 text-caption", f?.state === "short" ? "font-medium text-danger" : f?.state === "together" ? "text-warn" : "text-ink-soft")}>{status}</div>
                 </div>
-                <div className="flex gap-2">
-                  {/* Filling is a sale (an exit). Ink, so the sale's button stays the one chartreuse button. */}
-                  {!isOld && o.ownerCanFill && (
-                    <Button variant="ink" size="sm" disabled={!canAct || busy} onClick={() => onFill(o.id)}>
+                <div className="flex shrink-0 gap-2">
+                  {/* Filling is a sale (an exit). Secondary, so the sale's button stays the one primary button. Hidden when it cannot fill. */}
+                  {!isOld && o.ownerCanFill && f?.state !== "short" && (
+                    <Button variant="secondary" size="sm" disabled={!canAct || busy} onClick={() => onFill(o.id)} aria-label={`Fill the ${sym} order now`}>
                       Fill now
                     </Button>
                   )}
                   {/* Cancelling is an exit: never blocked by the jurisdiction gate. */}
-                  <Button variant="secondary" size="sm" disabled={!canAct || busy} onClick={() => onCancel([o.id])}>
+                  <Button variant="secondary" size="sm" disabled={!canAct || busy} onClick={() => onCancel([o.id])} aria-label={`Cancel the order to sell ${amountText} ${sym}`}>
                     Cancel
                   </Button>
                 </div>

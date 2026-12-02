@@ -56,7 +56,7 @@ const p = (over: Partial<ReturnType<typeof ctx>> = {}) => {
   const c = ctx(over);
   return { vault: c.vault, predictedVault: c.predictedVault, positions: c.positions, borrowCapBps: c.borrowCapBps, walletUsdc: c.walletUsdc, routerAllowance: c.routerAllowance };
 };
-const reads = (over: Partial<CardReads> = {}): CardReads => ({ quotes: { oracleOut: shares(0.3) }, toVault: 0n, vaultUsdcAllowance: 0n, ...over });
+const reads = (over: Partial<CardReads> = {}): CardReads => ({ quotes: { oracleOut: shares(0.3), poolFee: 3000 }, toVault: 0n, vaultUsdcAllowance: 0n, ...over });
 
 test("refresh: the same intent rebuilt later gets a fresh expiry and the same calls, receiver is still the wallet", () => {
   const intent = INTENTS[0];

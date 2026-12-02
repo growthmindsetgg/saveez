@@ -31,14 +31,17 @@ function project(amount: number, freq: Freq, years: number, ratePct: number, fee
 }
 
 const RANGE = "block h-11 w-full cursor-pointer";
-const LABEL = "text-small font-semibold text-ink";
+const LABEL = "text-small font-medium text-ink";
 
 /**
- * The landing calculator, Flat (docs/DESIGN.md): inputs on the left, numbers and a quiet bar chart on
- * the right, ending on the warning. Numbers update at once and never animate in.
+ * The landing calculator (DIRECTION-V3 7.2): one card, controls on the left, numbers and a two-bar
+ * chart on the right (what you put in, hatched; the illustrated value, cobalt), ending on the warning.
+ * Numbers update at once and never animate in.
  */
 export function SipPlayground({ assets, feeBps, feeText }: { assets: PlaygroundAsset[]; feeBps: number; feeText: string }) {
   const uid = useId();
+  // An SVG id that is safe inside url(#...): letters, digits, dashes only.
+  const hatch = `hatch-${uid.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [symbol, setSymbol] = useState(assets[0]?.symbol ?? "");
   const [freq, setFreq] = useState<Freq>("week");
   const [amount, setAmount] = useState(25);
@@ -59,9 +62,9 @@ export function SipPlayground({ assets, feeBps, feeText }: { assets: PlaygroundA
   const unit = freq === "week" ? "week" : "month";
 
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-6">
+    <div className="grid min-w-0 overflow-hidden rounded-lg border border-line bg-surface shadow-sm lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
       {/* Controls */}
-      <div className="min-w-0 space-y-6 rounded-lg border border-line bg-surface p-4 sm:p-6">
+      <div className="min-w-0 space-y-6 p-5 sm:p-6">
         <fieldset>
           <legend className={LABEL}>Pick something to buy</legend>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -144,7 +147,7 @@ export function SipPlayground({ assets, feeBps, feeText }: { assets: PlaygroundA
       </div>
 
       {/* Result */}
-      <div className="min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-6">
+      <div className="min-w-0 border-t border-line p-5 sm:p-6 lg:border-l lg:border-t-0">
         <div className="flex items-center gap-2.5 text-small font-medium text-ink-soft">
           {asset && <AssetIcon icon={asset.icon} size={24} />}
           <span className="min-w-0">
@@ -159,7 +162,7 @@ export function SipPlayground({ assets, feeBps, feeText }: { assets: PlaygroundA
           </div>
           <div className="min-w-0">
             <dt className="text-caption font-medium text-muted">Illustrated value at {rate}%</dt>
-            <dd className="figure mt-1 break-words text-title text-brand-ink sm:text-display-2">{usd(last.value)}</dd>
+            <dd className="figure mt-1 break-words text-title text-ink sm:text-display-2">{usd(last.value)}</dd>
           </div>
         </dl>
         <p className="mt-2 text-caption text-muted tabular-nums">
@@ -174,29 +177,38 @@ export function SipPlayground({ assets, feeBps, feeText }: { assets: PlaygroundA
             role="img"
             aria-label={`Bar chart, one bar per year. After year ${years}: put in ${usd(last.paid)}, illustrated value ${usd(last.value)}.`}
           >
+            <defs>
+              <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="6" height="6" fill="var(--data-5)" />
+                <line x1="0" y1="0" x2="0" y2="6" stroke="var(--data-3)" strokeWidth="2" />
+              </pattern>
+            </defs>
             {[0.25, 0.5, 0.75].map((g) => (
-              <line key={g} x1={0} x2={W} y1={H - H * g} y2={H - H * g} stroke="var(--chart-grid)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              <line key={g} x1={0} x2={W} y1={H - H * g} y2={H - H * g} stroke="var(--chart-grid)" strokeWidth={1} strokeDasharray="2 3" vectorEffect="non-scaling-stroke" />
             ))}
             {rows.map((r, idx) => {
               const x = idx * (bw + gap);
+              const half = Math.max(1, (bw - 2) / 2);
               const total = (r.value / max) * H;
-              const paid = (Math.min(r.paid, r.value) / max) * H;
+              const paid = (r.paid / max) * H;
               return (
                 <g key={r.year}>
-                  <rect x={x} y={H - total} width={bw} height={total} fill="var(--split-2)" />
-                  <rect x={x} y={H - paid} width={bw} height={paid} fill="var(--split-1)" />
+                  <rect x={x} y={H - paid} width={half} height={paid} fill={`url(#${hatch})`} />
+                  <rect x={x + half + 2} y={H - total} width={half} height={total} fill="var(--data-1)" />
                 </g>
               );
             })}
-            <line x1={0} x2={W} y1={H - 0.5} y2={H - 0.5} stroke="var(--line-strong)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
           </svg>
           <figcaption className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-caption text-muted">
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="inline-flex items-center gap-1.5">
-                <i aria-hidden className="h-3 w-3 rounded-xs bg-split-1" /> You put in
+                <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" className="rounded-xs">
+                  <rect width="12" height="12" fill={`url(#${hatch})`} />
+                </svg>{" "}
+                You put in
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <i aria-hidden className="h-3 w-3 rounded-xs bg-split-2" /> Illustrated growth
+                <i aria-hidden className="h-3 w-3 rounded-xs bg-data-1" /> Illustrated value
               </span>
             </span>
             <span className="tabular-nums">Year 1 to {years}</span>

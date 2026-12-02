@@ -18,7 +18,7 @@ const KEY = "theme";
  * purpose: a <meta name="theme-color"> cannot read a CSS variable. Keep in step with globals.css and
  * themeColor in app/layout.tsx.
  */
-const COLORS = { light: "#f6f7f1", dark: "#0a0f2e" };
+const COLORS = { light: "#f6f6f3", dark: "#0b0c0a" };
 
 function read(): ThemeChoice {
   try {
@@ -31,8 +31,12 @@ function read(): ThemeChoice {
 
 function apply(choice: ThemeChoice) {
   const root = document.documentElement;
+  // No colour transitions while the theme flips (globals.css .theme-switching), so buttons and menus do
+  // not fade from the old theme's colours. Removed after two frames, once the new colours are painted.
+  root.classList.add("theme-switching");
   if (choice === "system") root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", choice);
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
   // Keep the phone status bar in step with the page.
   const dark = choice === "dark" || (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
@@ -85,33 +89,48 @@ const ICONS: Record<ThemeChoice, string> = {
 const LABELS: Record<ThemeChoice, string> = { system: "Match system", light: "Light", dark: "Dark" };
 
 /**
- * Three segments: system, light, dark. Flat: a sunken track, the chosen one a surface segment with a
- * hairline (no chartreuse). 44px touch targets on phones, 32px from the sm breakpoint up.
- * `withLabels` adds the words next to the icons.
+ * Three segments: system, light, dark. A sunken track, the chosen one a surface thumb with a soft
+ * shadow and a hairline (no chartreuse). 44px touch targets on phones, 32px from the sm breakpoint up.
+ * `withLabels` adds the words next to the icons. `size="menu"` is the compact icon-only form for the
+ * account menu (28px buttons on desktop, 40px on phones), so the row fits a 288px panel.
  */
-export function ThemeToggle({ className = "", withLabels = false }: { className?: string; withLabels?: boolean }) {
+export function ThemeToggle({
+  className = "",
+  withLabels = false,
+  size = "default",
+}: {
+  className?: string;
+  withLabels?: boolean;
+  size?: "default" | "menu";
+}) {
   const { choice, set } = useTheme();
+  const menu = size === "menu";
+  const labels = withLabels && !menu;
   return (
-    <div role="radiogroup" aria-label="Colour theme" className={cx("inline-flex gap-1 rounded-md bg-sunken p-1", className)}>
+    <div
+      role="radiogroup"
+      aria-label="Colour theme"
+      className={cx("inline-flex shrink-0 rounded-md bg-sunken", menu ? "gap-0.5 p-0.5" : "gap-1 p-1", className)}
+    >
       {(Object.keys(ICONS) as ThemeChoice[]).map((c) => (
         <button
           key={c}
           type="button"
           role="radio"
           aria-checked={choice === c}
-          aria-label={withLabels ? undefined : LABELS[c]}
+          aria-label={labels ? undefined : LABELS[c]}
           title={LABELS[c]}
           onClick={() => set(c)}
           className={cx(
-            "hit press-flat inline-flex h-11 items-center justify-center gap-1.5 rounded-sm border text-caption transition-colors duration-150 sm:h-8",
-            withLabels ? "flex-1 px-2.5" : "w-11 sm:w-8",
-            choice === c ? "border-line bg-surface font-semibold text-ink" : "border-transparent font-medium text-muted hover:text-ink",
+            "press-flat inline-flex items-center justify-center gap-1.5 rounded-sm text-caption transition-colors duration-150",
+            menu ? "h-10 w-10 sm:h-7 sm:w-7" : cx("hit h-11 sm:h-8", labels ? "flex-1 px-2.5" : "w-11 sm:w-8"),
+            choice === c ? "bg-thumb font-medium text-ink shadow-thumb" : "font-medium text-muted hover:text-ink",
           )}
         >
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg viewBox="0 0 24 24" className={menu ? "h-3.5 w-3.5" : "h-4 w-4"} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={ICONS[c]} />
           </svg>
-          {withLabels && (c === "system" ? "System" : LABELS[c])}
+          {labels && (c === "system" ? "System" : LABELS[c])}
         </button>
       ))}
     </div>

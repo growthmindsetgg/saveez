@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { refreshAll } from "@/lib/refresh";
-import { useConnect } from "wagmi";
-import { Logo, NetworkChip, SiteNotices, WalletButton } from "@/components/shell";
+import Link from "next/link";
+import { LaunchBanner, Logo, NetworkChip, TestnetBanner, WalletButton } from "@/components/shell";
+import { SiteNotices } from "@/components/site-notices";
+import { ConnectButton } from "@/components/wallet/connect-button";
 import { Button, Card, LabelTip, Notice, Spinner, cx } from "@/components/ui";
 import { BRAND } from "@/lib/brand";
 import { ThemeToggle } from "@/components/theme";
@@ -74,12 +76,12 @@ function CheckMark({ size = 16 }: { size?: number }) {
   );
 }
 
-/** 4px progress segments (DIRECTION-V2): done ink, current chartreuse with a rim, next sunken. Decorative. */
+/** 4px progress segments (DIRECTION-V3 6.11): done ink, current cobalt, next sunken. Decorative. */
 function Segments({ count, current }: { count: number; current: number }) {
   return (
     <ol aria-hidden className="flex gap-1">
       {Array.from({ length: count }, (_, i) => (
-        <li key={i} className={cx("h-1 flex-1 rounded-xs", i < current ? "bg-ink" : i === current ? "border border-rim bg-brand" : "bg-sunken")} />
+        <li key={i} className={cx("h-1 flex-1 rounded-xs", i < current ? "bg-ink" : i === current ? "bg-cobalt" : "bg-sunken")} />
       ))}
     </ol>
   );
@@ -163,8 +165,8 @@ function Option({
   return (
     <label
       className={cx(
-        "press-flat relative flex cursor-pointer flex-col rounded-lg border-2 p-4 pr-12 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
-        checked ? "border-rim bg-brand-soft shadow-hard-1" : "border-line bg-surface hover:border-line-strong",
+        "press-flat relative flex cursor-pointer flex-col rounded-lg border p-4 pr-12 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
+        checked ? "border-ink bg-surface shadow-[inset_0_0_0_1px_var(--ink)]" : "border-line bg-surface shadow-xs hover:border-line-strong",
       )}
     >
       <input type="radio" name={name} checked={checked} onChange={onSelect} className="sr-only" aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`} />
@@ -172,7 +174,7 @@ function Option({
         aria-hidden
         className={cx(
           "absolute right-4 top-4 grid h-5 w-5 place-items-center rounded-sm border transition-colors duration-150",
-          checked ? "border-rim bg-brand text-on-brand" : "border-line-strong bg-surface text-transparent",
+          checked ? "border-transparent bg-primary text-on-primary" : "border-line-strong bg-surface text-transparent",
         )}
       >
         <CheckMark size={12} />
@@ -219,13 +221,14 @@ function ErrorLine({ children }: { children?: ReactNode }) {
 export default function StartPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { connectors, connect, isPending } = useConnect();
   const account = useAccountState();
   const { session, me, mode: savedMode, role: savedRole } = account;
   const address = account.address;
   const connected = account.isConnected;
-  const [mode, setMode] = useState<Mode>();
-  const [businessRole, setBusinessRole] = useState<BusinessRole>();
+  // The choices on this page belong to one wallet (red audit O-02): switching account in the wallet
+  // starts from the new wallet's own saved choice, never the previous wallet's.
+  const [modeState, setModeState] = useState<{ for?: string; value?: Mode }>({});
+  const [roleState, setRoleState] = useState<{ for?: string; value?: BusinessRole }>({});
   const [progressState, setProgressState] = useState<Progress>(NO_PROGRESS);
   // The business form and its save state, both for the wallet that typed them.
   const [draftState, setDraftState] = useState<{ for?: string; value: BusinessDraft }>();
@@ -244,13 +247,6 @@ export default function StartPage() {
   const geoBlocked = !!geo.data?.blocked;
   const ids = useId();
 
-  // Returning wallets see their current choice pre-selected.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time prefill from saved account data, guarded so it never loops
-    if (savedMode && !mode) setMode(savedMode);
-    if (savedRole === "owner" && !businessRole) setBusinessRole("owner");
-    if (savedRole === "employee" && !businessRole) setBusinessRole("employee");
-  }, [savedMode, savedRole, mode, businessRole]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reads this wallet's saved attestation once the address is known
@@ -258,6 +254,12 @@ export default function StartPage() {
   }, [address]);
 
   const same = (a?: string) => !!a && !!address && a.toLowerCase() === address.toLowerCase();
+  // What this wallet picked here, or (returning wallets) its saved choice pre-selected.
+  const savedBusinessRole: BusinessRole | undefined = savedRole === "owner" || savedRole === "employee" ? savedRole : undefined;
+  const mode: Mode | undefined = same(modeState.for) ? modeState.value : savedMode;
+  const businessRole: BusinessRole | undefined = same(roleState.for) ? roleState.value : savedBusinessRole;
+  const setMode = (value: Mode) => setModeState({ for: address, value });
+  const setBusinessRole = (value: BusinessRole) => setRoleState({ for: address, value });
   const progress = same(progressState.for) ? progressState : NO_PROGRESS;
   const setProgress = (patch: Partial<Progress>) => setProgressState({ ...progress, ...patch, for: address });
   // What this wallet typed, or its saved profile (database or this device), or an empty form.
@@ -415,10 +417,7 @@ export default function StartPage() {
             <p className="text-body text-ink-soft">
               <LabelTip label="Your wallet is your account." tip="What you buy sits in a vault only your wallet controls." />
             </p>
-            <Button className="mt-4" size="lg" disabled={isPending || !connectors[0]} onClick={() => connectors[0] && connect({ connector: connectors[0] })}>
-              {isPending ? "Connecting…" : "Connect wallet"}
-            </Button>
-            {!connectors[0] && <ErrorLine>No wallet found. Install a browser wallet such as MetaMask or Rabby.</ErrorLine>}
+            <ConnectButton className="mt-4" size="lg" />
           </>
         );
       case "signin":
@@ -671,6 +670,9 @@ export default function StartPage() {
 
   return (
     <div className="min-h-dvh overflow-x-clip">
+      {/* The testnet strip is on every page (DIRECTION-V3 8.1); both render nothing when they do not apply. */}
+      <TestnetBanner />
+      <LaunchBanner />
       <header className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4 sm:px-7">
         <Logo />
         <div className="flex min-w-0 items-center gap-2">
@@ -724,6 +726,26 @@ export default function StartPage() {
                 </Step>
               );
             })}
+
+            {/* Exits never wait for setup (red audit O-01): these pages work without an account type, and
+                selling, repaying, withdrawing and claiming pay as cash are never blocked by the checks above. */}
+            {connected && (
+              <nav aria-label="Ways out" className="rounded-lg border border-line px-4 py-3 text-small text-muted">
+                Already hold something here? You can always{" "}
+                <Link href="/sell" className="font-medium text-brand-ink underline underline-offset-2">
+                  sell
+                </Link>
+                ,{" "}
+                <Link href="/borrow?tab=repay" className="font-medium text-brand-ink underline underline-offset-2">
+                  repay or withdraw
+                </Link>{" "}
+                and{" "}
+                <Link href="/pay" className="font-medium text-brand-ink underline underline-offset-2">
+                  claim pay as cash
+                </Link>
+                , even before you finish setting up.
+              </nav>
+            )}
           </>
         )}
       </main>

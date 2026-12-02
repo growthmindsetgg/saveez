@@ -52,17 +52,17 @@ function TopList({ title, items, empty }: { title: string; items: Top; empty: st
   const max = Math.max(1, ...items.map((i) => i.count));
   return (
     <div className="min-w-0">
-      <h3 className="text-[13px] font-bold text-ink-soft">{title}</h3>
+      <h3 className="text-[13px] font-semibold text-ink-soft">{title}</h3>
       {items.length === 0 ? (
         <p className="mt-2 text-[13px] text-muted">{empty}</p>
       ) : (
         <ol className="mt-2 space-y-1.5">
           {items.map((i) => (
-            <li key={i.label} className="relative overflow-hidden rounded-[8px] border border-line px-2.5 py-1.5">
-              <span aria-hidden className="absolute inset-y-0 left-0 bg-brand-soft" style={{ width: `${(i.count / max) * 100}%` }} />
+            <li key={i.label} className="relative overflow-hidden rounded-sm border border-line px-2.5 py-1.5">
+              <span aria-hidden className="absolute inset-y-0 left-0 bg-cobalt-soft" style={{ width: `${(i.count / max) * 100}%` }} />
               <span className="relative flex items-center justify-between gap-3 text-[13px]">
                 <span className="min-w-0 truncate font-mono text-ink">{i.label}</span>
-                <span className="shrink-0 font-bold tabular-nums text-ink">{num(i.count)}</span>
+                <span className="shrink-0 font-semibold tabular-nums text-ink">{num(i.count)}</span>
               </span>
             </li>
           ))}
@@ -72,7 +72,7 @@ function TopList({ title, items, empty }: { title: string; items: Top; empty: st
   );
 }
 
-const TH = "px-3 py-2 text-left text-[12px] font-bold text-muted";
+const TH = "px-3 py-2 text-left text-[12px] font-semibold text-muted";
 const TD = "px-3 py-2 text-[13px] tabular-nums text-ink";
 
 export function Dashboard({ s, generatedAt }: { s: Summary; generatedAt: string }) {
@@ -143,7 +143,7 @@ export function Dashboard({ s, generatedAt }: { s: Summary; generatedAt: string 
               <tbody>
                 {(Object.keys(KIND_LABEL) as AgentKind[]).map((k) => (
                   <tr key={k} className="border-b border-line-soft last:border-0">
-                    <td className={`${TD} font-bold`}>{KIND_LABEL[k]}</td>
+                    <td className={`${TD} font-semibold`}>{KIND_LABEL[k]}</td>
                     <td className={`${TD} text-right`}>{num(s.agents.today.byKind[k].requests)}</td>
                     <td className={`${TD} text-right`}>{num(s.agents.today.byKind[k].clients)}</td>
                     <td className={`${TD} text-right`}>{num(s.agents.total.byKind[k].requests)}</td>
@@ -171,7 +171,7 @@ export function Dashboard({ s, generatedAt }: { s: Summary; generatedAt: string 
                 <tbody>
                   {s.usage.rows.map((r) => (
                     <tr key={`${r.action}-${r.source}`} className="border-b border-line-soft last:border-0">
-                      <td className={`${TD} font-bold`}>{ACTION_LABEL[r.action] ?? r.action}</td>
+                      <td className={`${TD} font-semibold`}>{ACTION_LABEL[r.action] ?? r.action}</td>
                       <td className={TD}>{SOURCE_LABEL[r.source]}</td>
                       <td className={`${TD} text-right`}>
                         {num(r.today.prepared)} <span className="text-muted">/ {num(r.today.confirmed)}</span>

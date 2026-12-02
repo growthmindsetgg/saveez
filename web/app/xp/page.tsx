@@ -5,7 +5,8 @@ import { BadgeGrid, BadgeIcon, LevelChip } from "@/components/fx/game-ui";
 import { MarketingShell, type MarketingNavItem } from "@/components/marketing-shell";
 import { buttonClass } from "@/components/styles";
 import { BRAND } from "@/lib/brand";
-import { BADGES, EMPTY_GAME_INPUT, XP, xpGuide } from "@/lib/game";
+import { BADGES, EMPTY_GAME_INPUT, FIRST_PLAN_EXAMPLE, XP, gameState, xpGuide } from "@/lib/game";
+import { Badge, KpiTile } from "@/components/ui";
 
 /**
  * /xp: the always-available "How XP works" explainer. A server page with no data of its own: every
@@ -29,7 +30,7 @@ const NAV: MarketingNavItem[] = [
   { href: "#badges", label: "Badges" },
 ];
 
-const INLINE_LINK = "font-semibold text-brand-ink underline decoration-brand-ink/30 underline-offset-2 hover:decoration-brand-ink";
+const INLINE_LINK = "font-medium text-brand-ink underline decoration-brand-ink/30 underline-offset-2 hover:decoration-brand-ink";
 
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: ReactNode; children: ReactNode }) {
   return (
@@ -45,9 +46,12 @@ function Section({ id, title, lead, children }: { id: string; title: string; lea
 
 export default function XpPage() {
   const g = xpGuide();
+  // The level card (FINISH-LAYER R5, the /xp showpiece) shows the same worked example as the text: sample data.
+  const ex = gameState(FIRST_PLAN_EXAMPLE);
   const planBadge = BADGES.find((b) => b.id === "autopilot")?.name;
   return (
     <MarketingShell nav={NAV} mainClassName="mx-auto w-full max-w-[1080px] space-y-12 px-4 pb-16 pt-8 sm:space-y-16 sm:px-7 sm:pt-12">
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_420px]">
       <header className="max-w-[680px]">
         <h1 className="font-display text-display-2 text-ink">How XP works</h1>
         <p className="mt-3 text-subhead font-normal leading-relaxed text-ink-soft">{g.principle}</p>
@@ -59,9 +63,38 @@ export default function XpPage() {
           </span>
         </div>
       </header>
+      <KpiTile
+        material="vault"
+        label="Example level"
+        icon={<BadgeIcon icon="crown" size={16} />}
+        value={`Level ${ex.level}, ${ex.title}`}
+        sub={
+          <span className="block">
+            <span
+              className="block h-2 overflow-hidden rounded-full bg-data-empty"
+              role="progressbar"
+              aria-label="Example experience points to the next level"
+              aria-valuemin={0}
+              aria-valuemax={ex.ceil}
+              aria-valuenow={ex.xp}
+            >
+              <span className="gloss-pill block h-full rounded-full bg-data-1" style={{ width: `${Math.round(Math.min(1, Math.max(0, ex.progress)) * 100)}%` }} />
+            </span>
+            <span className="mt-2 block tabular-nums">
+              {ex.xp.toLocaleString("en-US")} / {ex.ceil.toLocaleString("en-US")} XP
+            </span>
+          </span>
+        }
+        delta={
+          <Badge tone="warn" dot>
+            Sample data
+          </Badge>
+        }
+      />
+      </div>
 
       <Section id="earn" title="What earns XP" lead="Five things count. Every one of them is read from the blockchain for your wallet.">
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+        <ul className="divide-y divide-line rounded-lg border border-line bg-surface shadow-xs">
           {g.rules.map((r) => (
             <li key={r.key} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-4 p-4 sm:px-6">
               <span className="figure text-subhead text-ink">+{r.xp}</span>
@@ -75,28 +108,24 @@ export default function XpPage() {
       </Section>
 
       <Section id="levels" title="Levels and titles" lead={g.levels.rule}>
-        <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-          <table className="w-full min-w-[300px] text-left text-small">
+        <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-xs">
+          <table className="dtable min-w-[300px]">
             <caption className="sr-only">Total XP each level starts at, and its title</caption>
             <thead>
-              <tr className="border-b border-line text-caption text-muted">
-                <th scope="col" className="px-4 py-3 font-medium sm:px-6">
-                  Level
-                </th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">
+              <tr>
+                <th scope="col">Level</th>
+                <th scope="col" className="r">
                   Starts at
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium sm:px-6">
-                  Title
-                </th>
+                <th scope="col">Title</th>
               </tr>
             </thead>
             <tbody>
               {g.levels.table.map((l) => (
-                <tr key={l.level} className="border-b border-line-soft last:border-b-0">
-                  <td className="figure px-4 py-3 sm:px-6">{l.level}</td>
-                  <td className="figure px-4 py-3 text-right">{l.startsAt.toLocaleString("en-US")} XP</td>
-                  <td className="px-4 py-3 font-medium sm:px-6">{l.title}</td>
+                <tr key={l.level}>
+                  <td className="figure">{l.level}</td>
+                  <td className="figure r">{l.startsAt.toLocaleString("en-US")} XP</td>
+                  <td className="font-medium">{l.title}</td>
                 </tr>
               ))}
             </tbody>
@@ -121,10 +150,10 @@ export default function XpPage() {
       </Section>
 
       <Section id="badges" title="Badges" lead={`Each badge adds ${XP.perBadge} XP once it is unlocked. This is how they look before you start.`}>
-        <BadgeGrid input={EMPTY_GAME_INPUT} />
+        <BadgeGrid input={EMPTY_GAME_INPUT} discs />
       </Section>
 
-      <section aria-labelledby="quest" className="rounded-lg border border-line bg-surface p-4 sm:p-6">
+      <section aria-labelledby="quest" className="rounded-lg border border-line bg-surface p-5 shadow-sm sm:p-6">
         <h2 id="quest" className="font-display text-title text-ink">
           XP comes from real actions only
         </h2>

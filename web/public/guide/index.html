@@ -32,7 +32,7 @@
   <nav class="sidebar" id="sidebar" aria-label="Docs pages">
 <div class="nav-group"><p class="nav-title">Overview</p><ul class="nav-list"><li><a class="nav-link" href="#intro">What is SaveEZ</a></li><li><a class="nav-link" href="#getting-started">Getting started</a></li><li><a class="nav-link" href="#networks">Mainnet and networks</a></li></ul></div>
 <div class="nav-group"><p class="nav-title">Features</p><ul class="nav-list"><li><a class="nav-link" href="#invest">Invest: one-time, SIPs, themes</a></li><li><a class="nav-link" href="#markets">Markets and best price</a></li><li><a class="nav-link" href="#vault">Your vault</a></li><li><a class="nav-link" href="#payday">Payday and salary investing</a></li><li><a class="nav-link" href="#borrow">Borrow instead of selling</a></li><li><a class="nav-link" href="#gamification">Streaks, XP and badges</a></li><li><a class="nav-link" href="#gifts">Gift boxes</a></li><li><a class="nav-link" href="#research">Research: weekly report and daily note</a></li><li><a class="nav-link" href="#chat">Chat assistant</a></li><li><a class="nav-link" href="#private-pay">Private pay</a></li></ul></div>
-<div class="nav-group"><p class="nav-title">Trust and safety</p><ul class="nav-list"><li><a class="nav-link" href="#fees">Fees</a></li><li><a class="nav-link" href="#security">Security, risks and limits</a></li><li><a class="nav-link" href="#security-audit">Security audit</a></li></ul></div>
+<div class="nav-group"><p class="nav-title">Trust and safety</p><ul class="nav-list"><li><a class="nav-link" href="#fees">Fees</a></li><li><a class="nav-link" href="#security">Security, risks and limits</a></li><li><a class="nav-link" href="#security-audit">Security audit</a></li><li><a class="nav-link" href="#notices">Notices</a></li></ul></div>
 <div class="nav-group"><p class="nav-title">For developers</p><ul class="nav-list"><li><a class="nav-link" href="#architecture">Architecture</a></li><li><a class="nav-link" href="#contracts">Contracts and addresses</a></li><li><a class="nav-link" href="#agents">Agents and MCP</a></li><li><a class="nav-link" href="#keeper-api">Trigger bot and API routes</a></li><li><a class="nav-link" href="#research-engine">Research engine</a></li></ul></div>
 <div class="nav-group"><p class="nav-title">Reference</p><ul class="nav-list"><li><a class="nav-link" href="#glossary">Glossary</a></li><li><a class="nav-link" href="#faq">FAQ</a></li></ul></div>
   </nav>
@@ -45,7 +45,7 @@
   <div class="note warn">
     <svg class="note-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17v.5"/></svg>
     <div class="note-body">
-      <p><strong>Know what is real.</strong> SaveEZ is built for Robinhood Chain mainnet (chain id 4663), where USDG is real money and the stock tokens are Robinhood's real tokens. SaveEZ is not deployed yet: the app shows "Launching soon" until the contracts are live, and these docs list no SaveEZ contract addresses so far. There is no hosted test network; development runs on a private local copy of the chain. The contracts have not been independently audited yet. Nothing here is investment advice.</p>
+      <p><strong>Know what is real.</strong> SaveEZ is built for Robinhood Chain mainnet (chain id 4663), where USDG is real money and the stock tokens are Robinhood's real tokens. SaveEZ is not deployed on mainnet yet: a mainnet build shows "Launching soon" until the contracts are live, and these docs list no SaveEZ mainnet contract addresses so far. A test version runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices, on top of the real SaveEZ contracts. It is for trying the app, never for real money. The contracts have not been independently audited yet. Nothing here is investment advice.</p>
     </div>
   </div>
 
@@ -158,7 +158,8 @@
   <div class="table-wrap"><table>
     <thead><tr><th>Part</th><th>Status</th></tr></thead>
     <tbody>
-      <tr><td>SaveEZ contracts on Robinhood Chain mainnet</td><td><span class="pill plan">Not deployed yet</span> the app shows "Launching soon"</td></tr>
+      <tr><td>SaveEZ contracts on Robinhood Chain mainnet</td><td><span class="pill plan">Not deployed yet</span> a mainnet build shows "Launching soon"</td></tr>
+      <tr><td>SaveEZ on Robinhood Chain testnet (test money, no value)</td><td><span class="pill live">Live</span> test USDG faucet, 10 test stock tokens, test prices</td></tr>
       <tr><td>One-time and recurring buys (SIPs) of 22 Robinhood stock and ETF tokens</td><td><span class="pill live">Built</span> fork-tested with every asset</td></tr>
       <tr><td>One vault per person, interest on idle USDG (Steakhouse USDG vault)</td><td><span class="pill live">Built</span></td></tr>
       <tr><td>Markets: all 205 Robinhood tokens, prices and venues compared</td><td><span class="pill review">New</span></td></tr>
@@ -188,7 +189,7 @@
   <div class="note warn">
     <svg class="note-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17v.5"/></svg>
     <div class="note-body">
-      <p><strong>Not live yet.</strong> SaveEZ is not deployed on Robinhood Chain yet, so the app shows "Launching soon" and money actions stay off. Developers can try everything on a local fork (see <a href="#getting-started-local-fork-tools">Local fork tools</a>).</p>
+      <p><strong>Test network only.</strong> SaveEZ is not deployed on Robinhood Chain mainnet yet. A test version runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices, on top of the real SaveEZ contracts. It is for trying the app, never for real money. Developers can try everything on a local fork (see <a href="#getting-started-local-fork-tools">Local fork tools</a>).</p>
     </div>
   </div>
 
@@ -263,7 +264,7 @@
   <p>The account menu adds Risk, Docs and Account, plus the Personal and Business switch, copy buttons for your wallet address and SaveEZ ID, the theme and Disconnect. Themes lives as the "Themes" tab inside Research.</p>
 
   <h2>Local fork tools</h2>
-  <p>There is no hosted test network for SaveEZ. Robinhood's own test network has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so the real buying path cannot run there. Developers run a private local copy (a fork) of Robinhood Chain mainnet instead, which keeps chain id 4663 and every real token, pool, feed and Morpho market:</p>
+  <p>Robinhood's own test network has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so the SaveEZ testnet brings test versions of them (see the Test network notice on <a href="#notices">Notices</a>). To test against the real mainnet tokens, pools, feeds and Morpho markets, developers run a private local copy (a fork) of Robinhood Chain mainnet, which keeps chain id 4663:</p>
   <pre><code>anvil --fork-url https://rpc.mainnet.chain.robinhood.com --auto-impersonate</code></pre>
   <p>Then put <code>NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545</code> (and optionally <code>NEXT_PUBLIC_DEV_ACCOUNT=&lt;address&gt;</code> for a pretend wallet) in <code>web/.env.local</code> and restart the app. The <code>/demo</code> page then offers fork-only helpers: set 10 ETH for gas, take USDG from Morpho Blue's idle balance on the fork, take stock tokens from an asset's Uniswap v3 pool on the fork, and move the fork's clock forward so plans and paydays become due. The page refuses to work unless the RPC is on your own machine, and nothing it does reaches the real chain. Delete <code>web/.env.local</code> afterwards.</p>
   <p>Price feeds on a fork do not move with the clock, so after a long jump the contracts call them stale, just as they do after a long market closure.</p>
@@ -280,13 +281,13 @@
 <article class="page" id="networks" data-title="Mainnet and networks" data-section="Overview" data-keywords="mainnet robinhood chain 4663 arbitrum orbit network usdg eth gas bridge rpc alchemy blockscout explorer local fork anvil NEXT_PUBLIC_NETWORK deploy">
   <p class="crumb">Overview</p>
   <h1>Robinhood Chain</h1>
-  <p class="lead">SaveEZ runs on Robinhood Chain mainnet (chain id 4663), the network where Robinhood's tokenized stocks and ETFs live. There is no hosted test network: development and tests run on a private local copy of mainnet.</p>
-  <div class="status-row"><span class="pill live">Fork-tested</span><span class="pill plan">SaveEZ not deployed yet</span></div>
+  <p class="lead">SaveEZ runs on Robinhood Chain mainnet (chain id 4663), the network where Robinhood's tokenized stocks and ETFs live. SaveEZ is not deployed on mainnet yet. A test version runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices, on top of the real SaveEZ contracts. It is for trying the app, never for real money.</p>
+  <div class="status-row"><span class="pill live">Fork-tested</span><span class="pill live">Testnet live (test money)</span><span class="pill plan">Not on mainnet yet</span></div>
 
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
     <p>Robinhood Chain is a blockchain built by Robinhood on Arbitrum technology. Network fees are paid in ETH, and SaveEZ counts every buy, payday and loan in USDG, a digital dollar from Paxos. Everything there is real money.</p>
-    <p>There is only one copy of the app. Builders practise on a private copy of the real chain that runs on their own computer, where nothing they do touches anyone's money.</p>
+    <p>Until SaveEZ is on mainnet, you can try it on Robinhood Chain testnet with test money that is worth nothing. Builders also practise on a private copy of the real chain on their own computer, where nothing they do touches anyone's money.</p>
   </div>
 
   <h2>The network</h2>
@@ -319,7 +320,7 @@
 
   <h2>Deployment</h2>
   <ul>
-    <li>SaveEZ is not deployed yet. Until it is, the app shows "Launching soon", and these docs list no SaveEZ contract addresses. The real token, price feed, pool and Morpho market addresses SaveEZ will use are on <a href="#contracts">Contracts and addresses</a>.</li>
+    <li>SaveEZ is not deployed on mainnet yet. Until it is, a mainnet build shows "Launching soon", and these docs list no SaveEZ mainnet contract addresses. The testnet deployment is in <code>deployments/robinhood-testnet.json</code>. The real token, price feed, pool and Morpho market addresses SaveEZ will use are on <a href="#contracts">Contracts and addresses</a>.</li>
     <li>The deploy is run by the project owner from their own machine, never by an assistant or a server. The step-by-step guide is <code>docs/MAINNET.md</code> in the repository. Before it sends anything, the deploy script checks every pool, feed and Morpho market on chain and refuses to continue if one does not match.</li>
     <li>Fees are fixed at deployment and capped in code at 20 bps. See <a href="#fees">Fees</a>.</li>
   </ul>
@@ -1328,7 +1329,7 @@
     <li><strong>No selling yet.</strong> A sell needs a sell adapter, which is not built.</li>
     <li><strong>Gift cards are not pre-checked</strong>, because they only open the Gifts page.</li>
     <li><strong>Mistakes happen.</strong> The model can misunderstand. That is why the card, not the chat text, is what you check, and why nothing happens without your signature.</li>
-    <li><strong>How it was checked.</strong> The card builders, the allowlist, the caps and the injection guards have unit tests. The cards have not been sent against a deployed SaveEZ on Robinhood Chain yet (it is not deployed), and the live model was not called from a developer machine.</li>
+    <li><strong>How it was checked.</strong> The card builders, the allowlist, the caps and the injection guards have unit tests. The cards have not been sent against a deployed SaveEZ on Robinhood Chain mainnet yet (it is not deployed there), and the live model was not called from a developer machine.</li>
     <li><strong>No model key, no chat.</strong> Without the server's model key the chat route answers that it is unavailable; the rest of the app is unaffected.</li>
   </ul>
 </article>
@@ -1448,7 +1449,7 @@
 
   <h2>Values in the deployment record</h2>
   <div class="table-wrap"><table><thead><tr><th>Setting</th><th>Value</th></tr></thead><tbody><tr><td>Recurring buy fee (sipFeeBps)</td><td>15 bps = 0.15%</td></tr><tr><td>Borrow fee (borrowFeeBps)</td><td>10 bps = 0.1% a year</td></tr><tr><td>Earn fee (earnFeeBps)</td><td>10 bps = 0.1% a year</td></tr><tr><td>Fee wallet</td><td>Set at deployment</td></tr><tr><td>Shortest payroll rhythm (minScheduleInterval)</td><td>1 day</td></tr><tr><td>Oldest price allowed (maxPriceAge)</td><td>26 hours</td></tr><tr><td>Chain id</td><td>4663 (Robinhood Chain)</td></tr></tbody></table></div>
-  <p>These are the rates the deploy script uses by default. The SaveEZ contracts are not deployed on Robinhood Chain yet: the fee wallet and the final rates are set when the project owner deploys them, within the same 20 bps cap, and this table updates from the deployment record. If a fee transfer ever fails (for example because Paxos freezes the fee wallet), the fee is kept aside in the contract for the fee wallet to collect later, and your action still goes through.</p>
+  <p>These are the rates the deploy script uses by default. The SaveEZ contracts are not deployed on Robinhood Chain mainnet yet: the fee wallet and the final rates are set when the project owner deploys them, within the same 20 bps cap, and this table updates from the deployment record. If a fee transfer ever fails (for example because Paxos freezes the fee wallet), the fee is kept aside in the contract for the fee wallet to collect later, and your action still goes through.</p>
 
   <h2>Planned, not built</h2>
   <ul>
@@ -1466,7 +1467,7 @@
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
     <p>SaveEZ's own contracts have no admin key that can touch your money. Only your wallet can take things out of your vault. But the stock tokens and the USDG digital dollar are run by other companies, and those companies can freeze, pause or even remove tokens, including tokens inside a SaveEZ vault.</p>
-    <p>The contracts have not been independently audited, and they are not deployed yet. The checks so far are the team's own review and tests. Only put in money you can afford to lose.</p>
+    <p>The contracts have not been independently audited, and they are not deployed on mainnet yet (a test version runs on Robinhood Chain testnet with test money). The checks so far are the team's own review and tests. Only put in money you can afford to lose.</p>
   </div>
 
   <h2>Who controls what</h2>
@@ -1543,7 +1544,7 @@
   <div class="note danger">
     <svg class="note-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17v.5"/></svg>
     <div class="note-body">
-      <p><strong>No independent audit yet, and not deployed yet.</strong> The review so far is the team's own, backed by tests. Open items are tracked in <code>docs/SECURITY-CHECKLIST.md</code>, and the full findings are on the <a href="#security-audit">Security audit</a> page. Only put in money you can afford to lose.</p>
+      <p><strong>No independent audit yet, and not on mainnet yet.</strong> The review so far is the team's own, backed by tests. Open items are tracked in <code>docs/SECURITY-CHECKLIST.md</code>, and the full findings are on the <a href="#security-audit">Security audit</a> page. Only put in money you can afford to lose.</p>
     </div>
   </div>
   <ul>
@@ -1767,6 +1768,33 @@
   <p>More terms are in the <a href="#glossary">Glossary</a>.</p>
 </article>
 
+<article class="page" id="notices" data-title="Notices" data-section="Trust and safety" data-keywords="notices legal not investment advice us persons restricted prohibited countries canada united kingdom switzerland voting rights affiliated robinhood endorsed sponsored issuer powers risk testnet test money">
+  <p class="crumb">Trust and safety</p>
+  <h1>Notices</h1>
+  <p class="lead">The full notices behind the one line at the bottom of every SaveEZ page. The app's "Full notices" button shows the same text.</p>
+
+  <h2>Not investment advice</h2>
+  <p>Nothing on SaveEZ is investment, legal or tax advice. You decide what to buy, sell or borrow. Research reports, themes and the chat assistant give information only.</p>
+
+  <h2>Independent from Robinhood</h2>
+  <p>SaveEZ is independent and is not affiliated with, endorsed by or sponsored by Robinhood.</p>
+
+  <h2>Who may buy</h2>
+  <p>Robinhood stock and ETF tokens are not offered to US persons or in the United States and its territories (Puerto Rico, Guam, the US Virgin Islands, American Samoa, the Northern Mariana Islands and the US Minor Outlying Islands). They are restricted in Canada, the United Kingdom and Switzerland, and prohibited in Cuba, Belarus, Iran, North Korea, Russia, Syria, Ukraine, South Sudan, Sudan, Myanmar and Venezuela. SaveEZ asks you to confirm where you live and checks your country before a buy. These are safeguards, not proof. Selling, repaying and withdrawing what you already hold are never blocked by them.</p>
+
+  <h2>No voting rights</h2>
+  <p>Robinhood stock and ETF tokens carry no voting rights and are not shares of the company.</p>
+
+  <h2>The issuer can act on the tokens</h2>
+  <p>Robinhood, the issuer of the stock tokens, can block an address, pause one token or all of them, and burn tokens, including tokens inside a SaveEZ vault. Paxos, the issuer of USDG, can freeze USDG. SaveEZ cannot stop either. See <a href="#security">Security, risks and limits</a>.</p>
+
+  <h2>Prices can fall</h2>
+  <p>Prices can fall and you can lose money. Loans can be liquidated if the stock behind them falls far enough.</p>
+
+  <h2>Test network</h2>
+  <p>A test version of SaveEZ runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices. Nothing there can be swapped for real money or real stock. SaveEZ is not deployed on Robinhood Chain mainnet yet. See <a href="#networks">Mainnet and networks</a>.</p>
+</article>
+
 <article class="page" id="architecture" data-title="Architecture" data-section="For developers" data-keywords="architecture stack nextjs wagmi viem vercel supabase foundry solidity adapters uniswapv3swapadapter priceguard feepush siprouter overview code map repo aggregator agent mcp network robinhood chain jurisdiction geo attestation anvil fork">
   <p class="crumb">For developers</p>
   <h1>Architecture</h1>
@@ -1987,7 +2015,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <div class="table-wrap"><table><thead><tr><th>Setting</th><th>Value</th></tr></thead><tbody><tr><td>Recurring buy fee (sipFeeBps)</td><td>15 bps = 0.15%</td></tr><tr><td>Borrow fee (borrowFeeBps)</td><td>10 bps = 0.1% a year</td></tr><tr><td>Earn fee (earnFeeBps)</td><td>10 bps = 0.1% a year</td></tr><tr><td>Fee wallet</td><td>Set at deployment</td></tr><tr><td>Shortest payroll rhythm (minScheduleInterval)</td><td>1 day</td></tr><tr><td>Oldest price allowed (maxPriceAge)</td><td>26 hours</td></tr><tr><td>Chain id</td><td>4663 (Robinhood Chain)</td></tr></tbody></table></div>
 
   <h2>Testing without real money</h2>
-  <p>There is no hosted test network for SaveEZ: Robinhood's own testnet has no Chainlink feeds, no Uniswap v3 pools and no official USDG. Everything is tested on a local copy (fork) of Robinhood Chain mainnet. The fork tests run the deploy logic itself, buy every asset, run recurring buys through the keeper, borrow and repay on each of the five markets and earn in the Steakhouse vault, all without sending anything:</p>
+  <p>Robinhood's own testnet has no Chainlink feeds, no Uniswap v3 pools and no official USDG, so the SaveEZ testnet (chain id 46630, test money, addresses in <code>deployments/robinhood-testnet.json</code>) uses test versions of them. The mainnet path is tested on a local copy (fork) of Robinhood Chain mainnet. The fork tests run the deploy logic itself, buy every asset, run recurring buys through the keeper, borrow and repay on each of the five markets and earn in the Steakhouse vault, all without sending anything:</p>
   <pre><code>$env:FOUNDRY_PROFILE="fork"; forge test; $env:FOUNDRY_PROFILE=$null</code></pre>
   <p>Set <code>ROBINHOOD_RPC_URL</code> to a provider URL if a run fails with "historical state is not available": the public RPC keeps only about 10 minutes of state. See <a href="#networks">Mainnet and networks</a>.</p>
 </article>
@@ -2421,7 +2449,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
       <tr><td>Pre-check</td><td>A simulation of a card's transactions on Robinhood Chain before you sign.</td></tr>
       <tr><td>Gift box</td><td>USDG held by the GiftBox contract that buys a mix of assets into the recipient's vault when opened.</td></tr>
       <tr><td>SaveEZ ID</td><td>Your unique ID, such as EZ-7K3F9Q2M, used to find you for teams and gifts.</td></tr>
-      <tr><td>Fork, fork test</td><td>A private copy of Robinhood Chain mainnet on your own computer (made with anvil), with the real tokens and markets and no real money. SaveEZ has no hosted test network, so all testing happens on a fork.</td></tr>
+      <tr><td>Fork, fork test</td><td>A private copy of Robinhood Chain mainnet on your own computer (made with anvil), with the real tokens and markets and no real money. SaveEZ also runs on Robinhood Chain testnet with test money; a fork is how the real mainnet tokens and markets are tested.</td></tr>
       <tr><td>Private pay</td><td>Salary paid with encrypted amounts through Fairblock confidential transfers. Switched off: Fairblock has no contract on Robinhood Chain.</td></tr>
     </tbody>
   </table></div>
@@ -2436,10 +2464,10 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <p>A systematic investment plan: buying a fixed amount of something on a schedule, for example $10 of an S&amp;P 500 ETF token every week. Small, regular buys smooth out the price you pay over time. See <a href="#invest">Invest</a>.</p>
 
   <h2>Is this real money?</h2>
-  <p>Yes. SaveEZ is built for Robinhood Chain mainnet, where USDG and the stock and ETF tokens are real. There is no hosted test network and nothing is mocked. The SaveEZ contracts are not deployed yet; until they are, the app shows "Launching soon". See <a href="#networks">Mainnet and networks</a>.</p>
+  <p>Yes. SaveEZ is built for Robinhood Chain mainnet, where USDG and the stock and ETF tokens are real. On mainnet nothing is mocked. The SaveEZ contracts are not deployed on mainnet yet; until they are, a mainnet build shows "Launching soon". A test version runs on Robinhood Chain testnet with test money. See <a href="#networks">Mainnet and networks</a>.</p>
 
   <h2>Is there a testnet I can try?</h2>
-  <p>No. Robinhood's own testnet has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so SaveEZ cannot run there. Developers test on a local copy (fork) of Robinhood Chain mainnet on their own computer, which costs nothing. See <a href="#getting-started">Getting started</a>.</p>
+  <p>Yes. SaveEZ runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: get test ETH from the Robinhood Chain faucet and test USDG from the app's faucet, then buy, sell, borrow and pay with 10 test stock tokens. Robinhood's testnet has no Chainlink feeds, Uniswap v3 pools or official USDG, so the testnet uses test versions of them. Developers also test the real mainnet path on a local copy (fork). See <a href="#getting-started">Getting started</a>.</p>
 
   <h2>Who can use SaveEZ?</h2>
   <p>Robinhood stock tokens are Reg S securities. They may not be offered or sold to US persons, offers are restricted in Canada, the UK and Switzerland, and Robinhood lists Cuba, Belarus, Iran, North Korea, Russia, Syria, Ukraine, South Sudan, Sudan, Myanmar and Venezuela as prohibited. SaveEZ shows a notice to visitors from those countries and asks everyone to confirm a self-declaration before starting. Neither check is proof of where you live, and you are responsible for following the rules where you are. See <a href="#security">Security, risks and limits</a>.</p>
@@ -2515,7 +2543,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <p>With the repository's <code>README.md</code>, then <a href="#architecture">Architecture</a>, <a href="#contracts">Contracts and addresses</a> and <a href="#agents">Agents and MCP</a>.</p>
 </article>
     <footer class="site-foot">
-      <p>SaveEZ is an independent app built for Robinhood Chain. It is not an official Robinhood site. Its contracts are not deployed yet, so the SaveEZ contract addresses here say so. There is no hosted test network.</p>
+      <p>SaveEZ is an independent app built for Robinhood Chain. It is not an official Robinhood site. Its contracts are not deployed on mainnet yet, so the SaveEZ mainnet contract addresses here say so. A test version runs on Robinhood Chain testnet with test money that has no value.</p>
       <p>Nothing here is investment advice. The contracts have not been independently audited yet. Robinhood stock tokens are Reg S securities: they may not be offered to US persons and are restricted in Canada, the UK, Switzerland and other countries.</p>
     </footer>
   </main>

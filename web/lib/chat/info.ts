@@ -191,10 +191,16 @@ export function borrowMaxView(symbol: string, info: InfoContext): Extract<InfoVi
     const max = p ? maxBorrowAt(p, ctx, risk) : 0n;
     if (max <= 0n) return { risk, max: usd(0n), chip: null, note: `Nothing more to borrow at ${RISK_LABEL[risk]} risk right now.` };
     const amount = usdcText(max);
+    // Free stock is locked only when the person asks: the chip says so and carries "lock" when it is needed.
+    const lockedOnly = p ? maxBorrowAt(p, ctx, risk, false) : 0n;
+    const lock = max > lockedOnly;
     return {
       risk,
       max: usd(max),
-      chip: commandChip(`Borrow ${amount} ${CASH.symbol} at ${RISK_LABEL[risk]} risk`, `/borrow $${ticker} ${amount}$ ${risk}`),
+      chip: commandChip(
+        lock ? `Lock and borrow ${amount} ${CASH.symbol} at ${RISK_LABEL[risk]} risk` : `Borrow ${amount} ${CASH.symbol} at ${RISK_LABEL[risk]} risk`,
+        `/borrow $${ticker} ${amount}$ ${risk}${lock ? " lock" : ""}`,
+      ),
       ...(max >= CARD_CAP_UNITS ? { note: `One card borrows at most ${fmtUsdc(CARD_CAP_UNITS, 0)} ${CASH.symbol}.` } : {}),
     };
   });

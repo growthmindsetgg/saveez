@@ -12,6 +12,7 @@ import { BOX_LABEL, KIND, pickToLegs, type MixLeg, type ResearchPick } from "@/l
 import type { Gift } from "@/lib/gifts/useGifts";
 import { CASH, NETWORK_NAME } from "@/lib/network";
 import { useTx } from "@/lib/useTx";
+import { useSession } from "@/lib/useAccount";
 import { GiftBurst } from "./gift-burst";
 
 /** The three notices every gift screen carries. */
@@ -65,7 +66,8 @@ const delayStyle = (ms: number, reduced: boolean) => ({ animationDelay: reduced 
 
 const prefersReducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-type Phase = "idle" | "pending" | "opened" | "failed";
+/** "unknown": the gift was opened on chain but its receipt could not be read here, so no Retry is offered. */
+type Phase = "idle" | "pending" | "opened" | "failed" | "unknown";
 
 /** "One stock: Apple" style summary of a fixed mix. */
 function MixList({ legs, usdc }: { legs: MixLeg[]; usdc?: bigint }) {
@@ -108,7 +110,9 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
   const [parts, setParts] = useState<BoughtPart[]>([]);
   const [peek, setPeek] = useState(false);
   const [declined, setDeclined] = useState(false);
+  const [declineFailed, setDeclineFailed] = useState(false);
   const [error, setError] = useState<string>();
+  const session = useSession();
   // Read once the receipt is in, right before the cards render.
   const [reduced, setReduced] = useState(false);
   const research = gift.kind === KIND.Research;
@@ -134,7 +138,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
     return () => {
       live = false;
     };
-  }, [research, gift.id]);
+  }, [research, gift.id, session.signedIn]);
 
   const researchLegs = pick?.pick ? pickToLegs(pick.pick, (id) => ASSETS.find((a) => a.symbol === id)?.token) : null;
   const canOpen = !!GIFT_BOX && (!research || !!researchLegs);
@@ -143,6 +147,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
   async function open() {
     if (!GIFT_BOX || !publicClient) return;
     setError(undefined);
+    setDeclineFailed(false);
     setPhase("pending");
     let call;
     try {
@@ -163,14 +168,16 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
       setReduced(prefersReducedMotion());
       setPhase("opened");
     } catch {
-      setError("The gift was opened, but its receipt could not be read. Check your vault.");
-      setPhase("failed");
+      // The transaction is confirmed, so the gift IS opened. Never offer Retry: it would fail with "already opened".
+      setPhase("unknown");
     }
   }
 
   async function decline() {
     if (!GIFT_BOX) return;
+    setDeclineFailed(false);
     if (await tx.run([buildDeclineCall(GIFT_BOX, gift.id)], `Declined. The ${CASH.symbol} went back to the sender.`)) setDeclined(true);
+    else setDeclineFailed(true);
   }
 
   // Close the dialog and tell the page at once, so the next gift always gets a fresh sheet.
@@ -185,11 +192,15 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
       ? "Opening into your vault. Confirm in your wallet."
       : phase === "opened"
         ? `Gift opened. ${parts.map((p) => `${fmtAsset(p.assetOut, assetByToken(p.asset)?.decimals ?? 18)} ${assetByToken(p.asset)?.name ?? "asset"}`).join(", ")} added to your vault.`
-        : phase === "failed"
-          ? `The gift did not open. ${reason ?? ""}`
-          : declined
-            ? "Gift declined."
-            : "";
+        : phase === "unknown"
+          ? "The gift was opened. Its receipt could not be read here. Check your vault."
+          : phase === "failed"
+            ? `The gift did not open. ${reason ?? ""}`
+            : declineFailed
+              ? `The gift was not declined. ${reason ?? ""}`
+              : declined
+                ? "Gift declined."
+                : "";
 
   return (
     <dialog
@@ -212,7 +223,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
           </Button>
         </div>
 
-        <div className="gift-stage flex-1 overflow-y-auto overflow-x-hidden px-5 pb-4 pt-2" data-phase={phase === "idle" ? "still" : phase}>
+        <div className="gift-stage flex-1 overflow-y-auto overflow-x-hidden px-5 pb-4 pt-2" data-phase={phase === "idle" || phase === "unknown" ? "still" : phase}>
           <div className="pt-6">
             <GiftBoxArt seed={String(gift.id)} />
           </div>
@@ -225,7 +236,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
           )}
 
           {/* Before opening: what is inside. */}
-          {phase !== "opened" && !declined && (
+          {phase !== "opened" && phase !== "unknown" && !declined && (
             <div className="mt-5 rounded-lg border border-line bg-surface p-4">
               {research ? (
                 !pick ? (
@@ -242,8 +253,21 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
                 ) : (
                   <Notice tone="warn">
                     {pick.signIn
-                      ? pick.reason
+                      ? "Sign in with your wallet to see the research mix and open this gift. It is a free signature."
                       : `${pick.reason ?? "There is no approved research to pick from yet."} This box opens once an approved weekly report is available. You can also decline it.`}
+                    {pick.signIn && (
+                      <>
+                        {" "}
+                        <Button size="sm" variant="secondary" className="mt-2" disabled={session.busy} onClick={() => void session.signIn()}>
+                          {session.busy ? "Check your wallet…" : "Sign in"}
+                        </Button>
+                        {session.error && (
+                          <span role="alert" className="mt-1 block text-danger">
+                            {session.error}
+                          </span>
+                        )}
+                      </>
+                    )}
                   </Notice>
                 )
               ) : peek ? (
@@ -293,7 +317,8 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
             </div>
           )}
 
-          {phase === "failed" && reason && (
+          {phase === "unknown" && <Notice tone="grow">The gift was opened. Its receipt could not be read here, so check your vault for the new assets.</Notice>}
+          {(phase === "failed" || declineFailed) && reason && (
             <p className="mt-4 rounded-lg bg-danger-soft px-3.5 py-3 text-small text-danger" role="alert">
               {reason}
               {!error && tx.state.blocked === "attestation" && (
@@ -315,7 +340,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
 
         {/* Actions in thumb reach. */}
         <div className="sticky bottom-0 border-t border-line bg-surface px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-3">
-          {phase === "opened" ? (
+          {phase === "opened" || phase === "unknown" ? (
             <div className="grid grid-cols-2 gap-2">
               <Link href="/dashboard" className={buttonClass("secondary", "md")}>
                 View in my vault

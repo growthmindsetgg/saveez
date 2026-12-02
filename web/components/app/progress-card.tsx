@@ -62,7 +62,8 @@ export function useGameInput(p: Portfolio, address: string | undefined) {
   );
 
   const pricesIn = p.positions.some((x) => x.price !== undefined);
-  const ready = !!address && !p.loading && pricesIn && !gifts.loading && !gifts.error && now > 0;
+  // Only once the shared reads came back (usePortfolio `ready`), never on numbers that read as 0 (red audit I-03).
+  const ready = !!address && p.ready && pricesIn && !gifts.loading && !gifts.error && now > 0;
   return { input, ready };
 }
 
@@ -90,7 +91,7 @@ export function ProgressCard({ input }: { input: GameInput }) {
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((o) => !o)}
-          className="hit text-small font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-brand-ink"
+          className="hit text-small font-medium text-brand-ink underline-offset-4 hover:underline"
         >
           {open ? "Show less" : "See all badges"}
         </button>

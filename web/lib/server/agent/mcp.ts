@@ -1,4 +1,5 @@
 import { BRAND } from "../../brand.ts";
+import { logAgentPrepare } from "../points/prepares.ts";
 import { CASH_SYMBOL, NETWORK_INFO, SERVICE_VERSION, TESTNET_NOTE, launchStatus } from "./env.ts";
 import { ATTESTATION_RULE, JURISDICTION_RULE } from "./jurisdiction.ts";
 import { tooManyMessage } from "./http.ts";
@@ -41,6 +42,7 @@ export function mcpInstructions(deployed?: boolean): string {
     `Read tools: ${READ_TOOLS.join(", ")}. Prepare tools: ${PREPARE_TOOLS.join(", ")}: they return UNSIGNED transactions only; ${BRAND.name} never signs, holds keys or broadcasts.`,
     "Typical flow: list_assets (valid tickers and limits) or get_quote { ticker, usdg } -> confirm the person may buy -> prepare_buy / prepare_sip_plan / prepare_deposit with the person's wallet -> show `summary`, `fees`, `risks` and every step -> the person signs `steps` in order (or `walletSendCalls` in one EIP-5792 request) -> get_portfolio to confirm.",
     "Selling: prepare_sell { wallet, ticker, amount | percent } sells now (minimum checked on chain; selling pauses while the market is closed), prepare_limit_sell { wallet, ticker, amount | percent, limitPrice, expiresInDays? } places an all-or-nothing limit order, get_orders { wallet } lists open orders and why they have not filled, prepare_cancel_order { wallet, orderIds | all } cancels them. The cash only ever goes to the wallet or its own vault. Selling is an exit: selling, limit orders and cancelling are never refused for the country or the attestation (no attested flag needed).",
+    "Loans: prepare_borrow { wallet, ticker?, usdg, risk?, lockFreeStock? } borrows to the wallet itself (left without ticker it splits one amount across every locked stock; each stock is its own isolated loan), prepare_lock { wallet, locks } locks free vault stock, prepare_rebalance { wallet, usdg? } moves part of the weakest loan to the others, prepare_repay { wallet, ticker?, usdg | all } repays (an exit: never refused). Borrow, lock and rebalance follow the buy rules (attested: true).",
     `Who may buy: ${JURISDICTION_RULE} ${ATTESTATION_RULE}`,
     'XP, levels, streaks and badges: explain { "topic": "xp" } returns the rules (also as data in `xp`), get_progress { wallet } works them out for one wallet from public on-chain data. XP only ever comes from on-chain actions.',
     `Inputs are forgiving: tickers in any case ("aapl", "$AAPL", "Apple"), amounts in usdg as 25, "25" or "$25" (the old field name usdc still works). Crypto is not offered. Every reinterpretation is listed in \`interpreted\`. Errors list what is accepted and a corrected \`example\` call.`,
@@ -111,6 +113,7 @@ export async function handleRpc(msg: unknown, deps: AgentDeps, opts: RunOptions 
       try {
         const result = await runTool(name, args, deps, opts);
         void trackAgentToolCall(name, "mcp");
+        logAgentPrepare(result, { surface: "mcp", tool: name });
         return rpcResult(id, {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
           structuredContent: result,

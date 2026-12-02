@@ -105,7 +105,7 @@ function Row({ m, onOpen }: { m: MarketSummary; onOpen: (href: string) => void }
           <AssetIcon icon={m.ticker} size={32} />
           <span className="min-w-0">
             <span className="flex items-center gap-2">
-              <Link href={href} className="hit font-semibold text-ink hover:text-brand-ink">
+              <Link href={href} className="hit font-medium text-ink hover:text-brand-ink">
                 {m.ticker}
               </Link>
               {m.kind === "etf" && <span className="text-caption font-medium text-muted">ETF</span>}

@@ -6,95 +6,167 @@ import { AmountInput } from "@/components/app/amount-input";
 import { AssetSelect } from "@/components/asset-select";
 import { GeoNotice } from "@/components/geo-notice";
 import { CollateralBasket, type Tab } from "@/components/collateral-basket";
+import { ConnectButton } from "@/components/wallet/connect-button";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useId, useState, type ReactNode } from "react";
 import { useViewer } from "@/components/providers";
 import { useAccountState } from "@/lib/useAccount";
 import { Badge, Button, Card, Field, FillAmount, Notice, PageHeader, ReviewPanel, Select, TxStatus, type ReviewItem } from "@/components/ui";
-import { vaultAbi } from "@/lib/abis";
-import { EMERGENCY_SLIPPAGE_BPS, MIN_EMERGENCY_SLIPPAGE_BPS, emergencyRuleCall, emergencySlippageError } from "@/lib/actions";
+import { EMERGENCY_SLIPPAGE_BPS, MIN_EMERGENCY_SLIPPAGE_BPS, emergencyRuleCall, emergencySlippageError, withdrawCall } from "@/lib/actions";
 import { ASSETS, BORROWABLE, CASH, SIP_FEE_BPS, assetByToken, feeLabel } from "@/lib/contracts";
-import { fmtAsset, fmtHealth, fmtPct, fmtUsdc, parseAmount } from "@/lib/format";
+import { amountProblem, fmtAsset, fmtHealth, fmtPct, fmtUsdc, parseAmount } from "@/lib/format";
+import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
 import { IS_TESTNET, NETWORK_NAME } from "@/lib/network";
+import { cancelOrdersCall, ordersLeftShort, ordersWord } from "@/lib/sell";
+import { healthOf, summarize } from "@/lib/basket";
+import { useBorrowBasket } from "@/lib/useBorrowBasket";
 import { usePortfolio, type Portfolio } from "@/lib/usePortfolio";
-import { useTx } from "@/lib/useTx";
+import { useSellState } from "@/lib/useSellState";
+import { useTx, type Call } from "@/lib/useTx";
+import { withdrawLimit } from "@/lib/withdraw-limit";
 
 /** Gas line for the Network row. */
 const GAS_NOTE = IS_TESTNET ? "Gas paid in test ETH" : "Gas paid in ETH";
 /** One name and one tip for the price guard everywhere (audit SL-2). */
 const PRICE_DROP_TIP = "The most below the reference price you accept. If the exchange pays less, nothing happens.";
+/** A salary share in percent: 1 to 3 digits, up to 2 decimals (audit B-05). */
+const SHARE_RE = /^\d{1,3}(\.\d{1,2})?$/;
+const ALL_TOKENS = ASSETS.map((a) => a.token);
+
+/** A token amount as plain text for an input (no thousands commas, every decimal kept). */
+const tokenInput = (v: bigint, decimals: number) => fmtAsset(v, decimals, decimals).replace(/,/g, "");
+
+type Sell = ReturnType<typeof useSellState>;
+type BasketState = ReturnType<typeof useBorrowBasket>;
 
 /** Reads ?tab=repay or ?tab=collateral so links can open the panel on that action. */
-function BasketFromUrl({ p, head }: { p: Portfolio; head: ReactNode }) {
+function BasketFromUrl({ p, head, b, sell }: { p: Portfolio; head: ReactNode; b: BasketState; sell: Sell }) {
   const q = useSearchParams().get("tab");
   const tab: Tab = q === "repay" ? "repay" : q === "collateral" || q === "lock" ? "lock" : "borrow";
-  return <CollateralBasket key={tab} p={p} head={head} initialTab={tab} />;
+  return <CollateralBasket key={tab} p={p} head={head} initialTab={tab} b={b} sell={sell} />;
 }
 
 function BorrowPageInner() {
   const personal = useAccountState().mode === "personal";
   const viewer = useViewer();
   const p = usePortfolio(viewer.address);
+  const b = useBorrowBasket(p);
+
+  // Open sell orders, so taking assets out or locking them can warn about orders left unable to fill (audit S-01).
+  const sell = useSellState(viewer.address, p.vault, ALL_TOKENS);
+  const now = b.now;
   // One transaction hook per card that sends (audit IN-2), so each status shows next to its own button.
   const withdrawTx = useTx();
   const ruleTx = useTx();
   const anyBusy = withdrawTx.state.busy || ruleTx.state.busy;
   const me = viewer.address;
+  const shareId = useId();
+  const cancelId = useId();
   const [symbol, setSymbol] = useState(ASSETS[0].symbol);
-  const [ruleSymbol, setRuleSymbol] = useState(BORROWABLE[0].symbol);
+  const [ruleChoiceSymbol, setRuleSymbol] = useState<string | undefined>(undefined);
   const [withdrawAmt, setWithdrawAmt] = useState("");
+  const [cancelShort, setCancelShort] = useState(true);
   const [share, setShare] = useState("50");
   const [threshold, setThreshold] = useState("1.5");
   // Payroll v2: how far below a fresh oracle price the emergency buy may fill (0.5% to 10%, default 1%;
   // below 0.5% the contract refuses the rule, delta audit D-C-06).
   const [ruleSlippage, setRuleSlippage] = useState(String(EMERGENCY_SLIPPAGE_BPS / 100));
 
-  const pos = p.positions.find((x) => x.asset.symbol === symbol) ?? p.positions[0];
+  // usePortfolio's per-asset flags (one source of truth): withdrawing one asset never waits for another
+  // asset's read or for any price (red audit R2-A04, R2-B01).
+  const pos = b.positions.find((x) => x.asset.symbol === symbol) ?? b.positions[0];
+  const posRead = b.exit.get(pos.asset.token);
+  const ready = b.exit.settled && posRead.balancesKnown && posRead.loanKnown;
   const asset = pos.asset;
   const vault = p.vault;
   const totalHeld = pos.idle + pos.collateral;
   const withdraw = parseAmount(withdrawAmt, asset.decimals);
+  // Red audit R2-A03: "0,5" is refused with a reason, never read as 0 or 5.
+  const withdrawIssue = amountProblem(withdrawAmt, asset.decimals);
+  // Audit B-01: the real amount that can come out with the loan open (EmployeeVault._checkCap), with a margin.
+  const limit = withdrawLimit({ idle: pos.idle, collateral: pos.collateral, debt: pos.debt, fee: pos.fee, maxDebt: pos.maxDebt, capBps: p.borrowCapBps });
+  const overHeld = withdraw > totalHeld;
+  const overLimit = !overHeld && withdraw > limit.withdrawable;
+  // Audit S-01: open vault orders for this asset that the withdrawal leaves unable to fill (idle goes first).
+  const idleAfter = withdraw >= pos.idle ? 0n : pos.idle - withdraw;
+  const leftShort = ready && sell.known && withdraw > 0n && !overHeld && !overLimit ? ordersLeftShort(sell.orders, asset.token, "vault", idleAfter, now) : [];
+  const cancelIds = cancelShort ? leftShort.map((o) => o.id) : [];
+
+  // ---- emergency rule: defaults to the weakest loan (docs/BORROW-BASKET.md 2.7)
+  const sum = summarize(b.basket.legs, p.borrowCapBps);
+  const weakestPos = sum.weakestIndex !== undefined ? b.basket.positions[sum.weakestIndex] : undefined;
   const rule = p.emergencyRule;
   const ruleAsset = assetByToken(rule?.asset);
+  const ruleSymbol = ruleChoiceSymbol ?? ruleAsset?.symbol ?? weakestPos?.asset.symbol ?? BORROWABLE[0].symbol;
   const ruleChoice = BORROWABLE.find((a) => a.symbol === ruleSymbol) ?? BORROWABLE[0];
   const ruleToken = ruleChoice.token;
-  const ruleBps = Math.round(Number(share || "0") * 100);
+  const shareOk = SHARE_RE.test(share.trim());
+  const ruleBps = shareOk ? Math.round(Number(share.trim()) * 100) : NaN;
+  const shareValid = shareOk && Number.isInteger(ruleBps) && ruleBps > 0 && ruleBps <= 10000;
   const slippageBps = /^\d{0,2}(\.\d{0,2})?$/.test(ruleSlippage.trim()) && ruleSlippage.trim() !== "" ? Math.round(Number(ruleSlippage) * 100) : -1;
   const slippageError = emergencySlippageError(slippageBps);
   const slippageOk = !slippageError;
+  const legHealth = b.basket.positions.map((x, i) => ({ x, h: healthOf(b.basket.legs[i]), status: b.basket.status[i] })).filter((l) => l.x.debt > 0n);
+  // The rule protects one stock (Payroll.EmergencyRule.stock): nudge when it is no longer the weakest loan.
+  const ruleNotWeakest = rule && ruleAsset && weakestPos && weakestPos.asset.token.toLowerCase() !== ruleAsset.token.toLowerCase() && legHealth.length > 1;
 
   async function doWithdraw() {
     if (!vault || !me) return;
-    const ok = await withdrawTx.run(
-      [{ label: `Withdraw ${asset.name} to your wallet`, address: vault, abi: vaultAbi, functionName: "withdraw", args: [asset.token, withdraw, me] }],
-      `${asset.name} sent to your wallet.`,
-    );
+    // The withdrawal first, then the cancel: a rejected withdrawal never leaves the orders cancelled for nothing.
+    const calls: Call[] = [withdrawCall(vault, asset, withdraw, me), ...(cancelIds.length > 0 ? [cancelOrdersCall(cancelIds)] : [])];
+    const ok = await withdrawTx.run(calls, `${asset.symbol} sent to your wallet.${cancelIds.length ? ` ${ordersWord(cancelIds.length).replace("open ", "")} cancelled.` : ""}`);
     if (ok) setWithdrawAmt("");
   }
 
-  const saveRule = (off: boolean) =>
+  const saveRule = (off: boolean, stock = ruleToken) =>
     ruleTx.run(
-      [emergencyRuleCall(off ? null : { stock: ruleToken, bps: ruleBps, thresholdWad: BigInt(Math.round(Number(threshold) * 100)) * 10n ** 16n, slippageBps })],
+      [emergencyRuleCall(off ? null : { stock, bps: ruleBps, thresholdWad: BigInt(Math.round(Number(threshold) * 100)) * 10n ** 16n, slippageBps })],
       off ? "Emergency rule turned off." : "Emergency rule saved.",
     );
+  const switchRule = () =>
+    rule &&
+    weakestPos &&
+    ruleTx.run([emergencyRuleCall({ stock: weakestPos.asset.token, bps: Number(rule.bps), thresholdWad: rule.threshold, slippageBps: rule.slippageBps })], `The rule now protects your ${weakestPos.asset.symbol} loan.`);
 
   const connectReason = !viewer.canAct ? (me ? "Connect your own wallet" : "Connect a wallet") : anyBusy ? "Waiting for your wallet…" : undefined;
 
-  // Withdrawing is an exit: never gated by the attestation or the country check.
+  // Withdrawing is an exit: never gated by the attestation, the country check or a paused price.
   const withdrawReason =
     connectReason ??
-    (!vault ? "No vault yet" : withdraw === 0n ? "Enter an amount" : withdraw > totalHeld ? "More than you hold" : undefined);
+    (!vault
+      ? "No vault yet"
+      : !ready
+        ? b.exit.settled
+          ? `Could not read your ${pos.asset.symbol} balance`
+          : "Loading your balances…"
+        : withdrawIssue
+          ? "Fix the amount"
+          : withdraw <= 0n
+          ? "Enter an amount"
+          : overHeld
+            ? "More than you hold"
+            : overLimit
+              ? "More than your loan allows"
+              : undefined);
+  const fromHint = limit.limitedByLoan
+    ? `${fmtAsset(pos.idle, asset.decimals)} free, ${fmtAsset(limit.unlockable, asset.decimals)} can be unlocked, ${fmtAsset(limit.stays, asset.decimals)} stays locked for your loan`
+    : `${fmtAsset(pos.idle, asset.decimals)} free, ${fmtAsset(pos.collateral, asset.decimals)} locked`;
   const withdrawItems: ReviewItem[] = [
     { label: "You withdraw", value: withdraw > 0n ? `${fmtAsset(withdraw, asset.decimals)} ${asset.symbol}` : "-", emphasis: true },
-    { label: "From", value: "Your vault", hint: `${fmtAsset(pos.idle, asset.decimals)} free, ${fmtAsset(pos.collateral, asset.decimals)} locked` },
+    { label: "From", value: "Your vault", hint: fromHint },
     ...(pos.debt > 0n
       ? [
           {
-            label: `Loan against ${asset.name}`,
+            label: `Loan against ${asset.symbol}`,
             value: `$${fmtUsdc(pos.debt)}, health ${fmtHealth(pos.health)}`,
-            hint: "Locked stock comes out only as far as the loan allows. Repay first to take everything.",
+            hint: limit.limitUnknown
+              ? `Locked ${asset.symbol} comes out once this loan is repaid.`
+              : `You can take out up to ${fmtAsset(limit.withdrawable, asset.decimals)} ${asset.symbol} now. Repay first to take everything.`,
           },
         ]
+      : []),
+    ...(leftShort.length > 0
+      ? [{ label: "Open orders", value: cancelShort ? `${leftShort.length} cancelled in the same step` : `${leftShort.length} can no longer fill`, tone: cancelShort ? undefined : ("warn" as const) }]
       : []),
     { label: "Goes to", value: "Your wallet" },
     { label: "Fee", value: "None" },
@@ -107,18 +179,18 @@ function BorrowPageInner() {
       ? "Use at least 0.5%, or the buy could never go through."
       : "Choose 0.5% to 10%."
     : undefined;
-  const ruleReason =
-    connectReason ?? (ruleBps <= 0 || ruleBps > 10000 ? "Enter a salary share of 1 to 100%" : !slippageOk ? "Fix the max price drop" : undefined);
+  const ruleReason = connectReason ?? (!shareValid ? "Enter a salary share of 1 to 100%" : !slippageOk ? "Fix the max price drop" : undefined);
   const ruleItems: ReviewItem[] = [
-    { label: "Protects", value: `Your loan against ${ruleChoice.name}` },
-    { label: "Starts when", value: `Health is ${Number(threshold).toFixed(2)} or lower` },
+    { label: "Protects", value: `Your loan against ${ruleChoice.symbol}` },
+    { label: "Starts when", value: `Its health is ${Number(threshold).toFixed(2)} or lower` },
     {
       label: "Share of salary",
-      value: ruleBps > 0 && ruleBps <= 10000 ? `At least ${fmtPct(ruleBps)} of your next salary` : "-",
-      hint: `Buys more ${ruleChoice.name}, locked as collateral. If your payday stock share is larger, all of it goes here.`,
+      value: shareValid ? `At least ${fmtPct(ruleBps)} of your next salary` : "-",
+      hint: `Buys more ${ruleChoice.symbol}, locked as collateral. If your payday stock share is larger, all of it goes here.`,
     },
     { label: "Max price drop", value: slippageOk ? fmtPct(slippageBps) : "-", tip: PRICE_DROP_TIP },
-    { label: "If the price is old or too far off", value: `You get that share in ${CASH.symbol}` },
+    // A short label so the value column keeps its room on a phone (red audit R2-B13); the detail is in the tip.
+    { label: "No fresh price", value: `Paid in ${CASH.symbol}`, tip: "If the price is old, paused or too far off, the rule cannot buy, and you get that share in cash instead." },
     {
       label: "Fee",
       value: SIP_FEE_BPS > 0n ? `${feeLabel(SIP_FEE_BPS)} of that share` : "None",
@@ -135,7 +207,7 @@ function BorrowPageInner() {
         aside={
           <>
             <Badge>Variable rate</Badge>
-            <Link href="/risk" className="hit text-small font-semibold text-ink underline underline-offset-4 transition-colors hover:text-brand-ink">
+            <Link href="/risk" className="hit text-small font-medium text-brand-ink underline-offset-4 hover:underline">
               See the risks
             </Link>
           </>
@@ -143,29 +215,46 @@ function BorrowPageInner() {
       />
       <div className="mt-4">
         <GeoNotice />
+        {me && (
+          <div className="mt-3">
+            <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
+          </div>
+        )}
       </div>
     </div>
   );
 
   return (
     <>
-      {!me && (
+      {/* While a returning wallet reconnects, no "connect a wallet" flash (viewer.connecting). */}
+      {!me && viewer.connecting && (
         <>
           {head}
-          <Notice>Connect a wallet to borrow.</Notice>
+          <div aria-hidden className="skeleton h-[420px] rounded-lg" />
+        </>
+      )}
+      {!me && !viewer.connecting && (
+        <>
+          {head}
+          <Notice>
+            <span className="flex flex-wrap items-center justify-between gap-3">
+              <span>Connect a wallet to borrow.</span>
+              <ConnectButton size="sm" />
+            </span>
+          </Notice>
         </>
       )}
 
       {me && (
-        <Suspense fallback={<CollateralBasket p={p} head={head} />}>
-          <BasketFromUrl p={p} head={head} />
+        <Suspense fallback={<CollateralBasket p={p} head={head} b={b} sell={sell} />}>
+          <BasketFromUrl p={p} head={head} b={b} sell={sell} />
         </Suspense>
       )}
 
       {/* Only with a wallet (audit BR-3): nothing here a visitor could use. */}
       {me && (
         <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-2">
-          <Card title="Take assets out" tip="Sends assets from your vault to your wallet. Locked assets are released only as far as your loan allows.">
+          <Card title="Take assets out" tip="Sends assets from your vault to your wallet. Free stock comes out first; locked stock only as far as your loan allows.">
             <AssetSelect
               label="Asset"
               assets={p.positions.map((x) => x.asset)}
@@ -186,24 +275,68 @@ function BorrowPageInner() {
                 quick={[]}
                 value={withdrawAmt}
                 onChange={setWithdrawAmt}
-                invalid={withdraw > totalHeld}
+                invalid={overHeld || overLimit || !!withdrawIssue}
                 hint={
-                  withdraw > totalHeld ? (
+                  withdrawIssue ? (
+                    <span className="font-medium text-danger">{withdrawIssue}</span>
+                  ) : overHeld ? (
                     <span className="font-medium text-danger">That is more than your vault holds.</span>
+                  ) : overLimit ? (
+                    <span className="font-medium text-danger">
+                      {limit.limitUnknown
+                        ? `With your ${asset.symbol} loan open and its price not available, only free ${asset.symbol} can come out (${fmtAsset(limit.withdrawable, asset.decimals)}). Repay the loan in full to take everything.`
+                        : `With your loan open you can take out up to ${fmtAsset(limit.withdrawable, asset.decimals)} ${asset.symbol}. Repay some first to take more.`}
+                    </span>
+                  ) : !ready ? (
+                    b.exit.settled ? (
+                      <span className="font-medium text-warn">
+                        Could not read your {asset.symbol} balance just now.{" "}
+                        <button type="button" className="hit underline underline-offset-4" onClick={b.exit.refetch}>
+                          Try again
+                        </button>
+                      </span>
+                    ) : (
+                      "Loading your balances…"
+                    )
                   ) : (
                     <>
-                      In your vault:{" "}
-                      <FillAmount onFill={() => setWithdrawAmt(fmtAsset(totalHeld, asset.decimals, asset.decimals).replace(/,/g, ""))} label={`Withdraw all ${asset.name}`}>
-                        {fmtAsset(totalHeld, asset.decimals)} {asset.symbol}
+                      {limit.limitedByLoan ? "You can take out up to " : "In your vault: "}
+                      <FillAmount onFill={() => setWithdrawAmt(tokenInput(limit.withdrawable, asset.decimals))} label={`Withdraw the most ${asset.symbol} you can`}>
+                        {fmtAsset(limit.withdrawable, asset.decimals)} {asset.symbol}
                       </FillAmount>
+                      {limit.limitedByLoan ? ` of ${fmtAsset(totalHeld, asset.decimals)}. The rest backs your loan.` : ""}
                     </>
                   )
                 }
               />
+              {limit.limitUnknown && pos.collateral > 0n && (
+                <Notice tone="warn">
+                  The price for {asset.symbol} is paused or not available right now, so locked {asset.symbol} can only come out once the {asset.symbol} loan is
+                  repaid. Repay it in full to take everything, or wait for the price to return. Free {asset.symbol} can be withdrawn now.
+                </Notice>
+              )}
+              {leftShort.length > 0 && (
+                <Notice tone="warn">
+                  <p id={`${cancelId}-why`}>
+                    This leaves {ordersWord(leftShort.length)} to sell {asset.symbol} from your vault unable to fill. You can still go ahead.
+                  </p>
+                  <label htmlFor={cancelId} className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 font-medium text-ink sm:min-h-9">
+                    <input
+                      id={cancelId}
+                      type="checkbox"
+                      aria-describedby={`${cancelId}-why`}
+                      className="h-4 w-4 shrink-0 accent-cobalt"
+                      checked={cancelShort}
+                      onChange={(e) => setCancelShort(e.target.checked)}
+                    />
+                    Cancel {leftShort.length === 1 ? "that order" : `those ${leftShort.length} orders`} in the same step
+                  </label>
+                </Notice>
+              )}
               <ReviewPanel title="Your withdrawal" items={withdrawItems} />
               <div>
-                {/* Ink, so the borrow panel keeps the one chartreuse button on this page. */}
-                <Button variant="ink" size="lg" className="w-full" disabled={withdrawReason !== undefined} onClick={doWithdraw}>
+                {/* Secondary, so the borrow panel keeps the one primary button on this page. */}
+                <Button variant="secondary" size="lg" className="w-full" disabled={withdrawReason !== undefined} onClick={doWithdraw}>
                   {withdrawReason ?? `Withdraw ${fmtAsset(withdraw, asset.decimals)} ${asset.symbol}`}
                 </Button>
                 <TxStatus state={withdrawTx.state} />
@@ -219,21 +352,46 @@ function BorrowPageInner() {
             >
               {/* Two plain sentences visible, the details in the tips (audit BR-8). */}
               <p className="max-w-prose text-small text-ink-soft">
-                If your loan health drops to your threshold, this share of your next salary buys more collateral. If the price is old or too far off, you get the
-                cash instead.
+                If one loan&apos;s health drops to your threshold, this share of your next salary buys more of that stock as collateral. If the price is old or too
+                far off, you get the cash instead.
               </p>
               {rule && ruleAsset && (
                 <p className="mt-3 rounded-md bg-sunken px-3 py-2 text-caption text-ink-soft">
-                  Now on: if {ruleAsset.name} health is {fmtHealth(rule.threshold)} or lower, at least {fmtPct(rule.bps)} of your next salary buys more {ruleAsset.name}.
-                  Max price drop {fmtPct(rule.slippageBps)}.
+                  Now on: if your {ruleAsset.symbol} loan&apos;s health is {fmtHealth(rule.threshold)} or lower, at least {fmtPct(rule.bps)} of your next salary buys
+                  more {ruleAsset.symbol}. Max price drop {fmtPct(rule.slippageBps)}.
                 </p>
+              )}
+              {ruleNotWeakest && weakestPos && ruleAsset && (
+                <div className="mt-3">
+                  <Notice tone="warn">
+                    <span className="flex flex-wrap items-center justify-between gap-3">
+                      <span>
+                        Your rule protects {ruleAsset.symbol}, but {weakestPos.asset.symbol} is now your weakest loan ({fmtHealth(sum.weakest)}). Switch the rule to{" "}
+                        {weakestPos.asset.symbol}?
+                      </span>
+                      <Button variant="secondary" size="sm" disabled={!viewer.canAct || anyBusy} onClick={switchRule}>
+                        Switch to {weakestPos.asset.symbol}
+                      </Button>
+                    </span>
+                  </Notice>
+                </div>
+              )}
+              {legHealth.length > 0 && (
+                <ul className="mt-3 grid gap-1 text-caption tabular-nums text-muted" aria-label="Health of each loan">
+                  {legHealth.map((l) => (
+                    <li key={l.x.asset.symbol}>
+                      {l.x.asset.symbol} loan: health {fmtHealth(l.h)}
+                      {!l.status.usable ? " (price paused: the rule cannot buy now)" : l.status.stale ? " (price from the last market close)" : ""}
+                    </li>
+                  ))}
+                </ul>
               )}
               <div className="mt-5 grid items-start gap-4 sm:grid-cols-2">
                 <Select
                   label="Protect the loan on"
                   value={ruleSymbol}
                   onChange={setRuleSymbol}
-                  options={BORROWABLE.map((a) => ({ value: a.symbol, label: a.name }))}
+                  options={BORROWABLE.map((a) => ({ value: a.symbol, label: weakestPos?.asset.symbol === a.symbol ? `${a.symbol} (weakest loan)` : a.symbol }))}
                 />
                 <Select
                   label="Health at or below"
@@ -245,11 +403,22 @@ function BorrowPageInner() {
                     { value: "2", label: "2.00 (early)" },
                   ]}
                 />
-                <Field label="Salary share" inputMode="numeric" suffix="%" value={share} onChange={(e) => setShare(e.target.value)} />
+                <Field
+                  id={shareId}
+                  label="Salary share"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  suffix="%"
+                  value={share}
+                  onChange={(e) => setShare(e.target.value)}
+                  aria-invalid={!shareValid}
+                  hint={!shareValid ? <span className="font-medium text-danger">Enter a share of 1 to 100%, for example 25 or 12.5.</span> : undefined}
+                />
                 <Field
                   label="Max price drop"
                   tip={`${PRICE_DROP_TIP} Choose 0.5% to 10%. If the price is too old (for example a stock on a weekend) or the market is further away, the buy is skipped and that share is paid to you in ${CASH.symbol} instead.`}
                   inputMode="decimal"
+                  autoComplete="off"
                   suffix="%"
                   value={ruleSlippage}
                   onChange={(e) => setRuleSlippage(e.target.value)}
@@ -259,7 +428,7 @@ function BorrowPageInner() {
               </div>
               <ReviewPanel title="Your rule" items={ruleItems} className="mt-5" />
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button variant="ink" disabled={ruleReason !== undefined} onClick={() => saveRule(false)}>
+                <Button variant="secondary" disabled={ruleReason !== undefined} onClick={() => saveRule(false)}>
                   {ruleReason ?? (rule ? "Save changes" : "Turn on the rule")}
                 </Button>
                 {/* Turning the rule off is an exit. */}

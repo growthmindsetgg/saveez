@@ -35,7 +35,7 @@ function CopyButton({ text }: { text: string }) {
           })
           .catch(() => {});
       }}
-      className="hit inline-grid h-6 w-6 place-items-center rounded-[6px] text-muted hover:bg-hover hover:text-ink"
+      className="hit inline-grid h-6 w-6 place-items-center rounded-sm text-muted hover:bg-hover hover:text-ink"
       aria-label={done ? "Copied" : "Copy transaction hash"}
       title={done ? "Copied" : "Copy"}
     >
@@ -80,9 +80,9 @@ const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 
 export function ReceiptCard({ r, showTime = true }: { r: ChatReceipt; showTime?: boolean }) {
   const rows = r.rows.slice(0, 2);
   return (
-    <div className="rounded-[14px] border-2 border-outline bg-popover px-3 py-2.5 text-xs shadow-hard-1">
+    <div className="rounded-lg border border-line bg-popover px-3 py-2.5 text-xs">
       <div className="flex items-start gap-2">
-        <span aria-hidden className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 border-outline bg-brand text-on-brand">
+        <span aria-hidden className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-grow-soft text-grow">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 12l5 5L20 7" />
           </svg>
@@ -132,7 +132,7 @@ export function dayLabel(at: number, now = Date.now()): string {
 export function ActivityList({ receipts }: { receipts: ChatReceipt[] }) {
   if (receipts.length === 0) {
     return (
-      <div className="rounded-[14px] border-2 border-dashed border-line-strong px-4 py-6 text-center text-[13px] text-muted">
+      <div className="rounded-lg border border-line px-4 py-6 text-center text-[13px] text-muted">
         No buys, sells or loans from the chat yet. When you confirm one, it shows here with its transaction links.
       </div>
     );
@@ -149,7 +149,7 @@ export function ActivityList({ receipts }: { receipts: ChatReceipt[] }) {
       <p className="text-xs text-muted">Actions you confirmed through the chat, kept on this device. Every transaction links to {EXPLORER_NAME}.</p>
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label} className="space-y-2">
-          <h3 className="text-xs font-bold text-muted">{g.label}</h3>
+          <h3 className="text-xs font-semibold text-muted">{g.label}</h3>
           {g.items.map((r) => (
             <ReceiptCard key={`${r.at}-${r.title}`} r={r} />
           ))}

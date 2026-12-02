@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseAction } from "../../chat/intent.ts";
 import { EXPLANATIONS } from "../../chat/tools.ts";
-import { ASSETS, BORROW_CANDIDATES, EARN_FEE_BPS, SELL_ROUTER, SIP_FEE_BPS, feeLabel, type Asset } from "../../contracts.ts";
+import { ASSETS, BORROW_CANDIDATES, BORROW_FEE_BPS, EARN_FEE_BPS, SELL_ROUTER, SIP_FEE_BPS, feeLabel, type Asset } from "../../contracts.ts";
 import { DEFAULT_SELL_SLIPPAGE_BPS, LIMIT_NOTE, MARKET_CLOSED_NOTE, MAX_OPEN_ORDERS, MAX_ORDER_EXPIRY_DAYS, MAX_SELL_SLIPPAGE_BPS } from "../../sell.ts";
 import { CASH } from "../../network.ts";
 import { assetValue, fmtAsset, fmtHealth, fmtPrice, fmtUsdc } from "../../format.ts";
@@ -43,6 +43,11 @@ import {
 } from "./normalize.ts";
 import { cashLabel, normalizeWallet, prepare, type AgentIntent } from "./prepare.ts";
 import { SELL_PREPARE_TOOLS, getOrdersTool, prepareCancelTool, prepareSellTool, validateSellFields, type SellInput } from "./sell.ts";
+import { isLoanTool, loanIntent, validateLoanFields, type LoanTool } from "./borrow.ts";
+import { isPoolFee, minOutAfterPoolFee } from "../../pool-fee.ts";
+import { AGENT_POINTS_TOOL } from "../points/agent.ts";
+import type { ApiDeps } from "../points/api.ts";
+import { pointsDeps } from "../points/deps.ts";
 
 /**
  * The agent tools, shared by MCP (/mcp), A2A (/a2a), the REST mirror (/api/agent/*) and the
@@ -59,7 +64,13 @@ import { SELL_PREPARE_TOOLS, getOrdersTool, prepareCancelTool, prepareSellTool, 
  * `not_deployed`. Read-only market tools work in every case.
  */
 
-export type AgentDeps = { chain: ChainReader; markets: MarketsProvider; now?: () => number };
+export type AgentDeps = {
+  chain: ChainReader;
+  markets: MarketsProvider;
+  now?: () => number;
+  /** The weekly points reader (lib/server/points/deps.ts) for get_points; defaults to the environment's. */
+  points?: (nowMs: number) => ApiDeps;
+};
 /**
  * Counts one MCP/A2A message ("message") or one prepare_* call ("prepare") against the client's rate
  * limit. Resolves to the seconds to wait when the client is over the limit, else null.
@@ -89,6 +100,9 @@ const untrusted = (fields: string[]) => ({
 
 const NET = NET_LABEL;
 const TICKER_LIST = ACCEPTED_TICKERS.join(", ");
+/** The stocks a loan can be taken against (a lending adapter is deployed). */
+const BORROW_TICKERS_LIST = ASSETS.filter((a) => a.borrowable).map((a) => baseTicker(a));
+const BORROW_TICKERS = BORROW_TICKERS_LIST.join(", ") || "none yet";
 const DEPLOYED_AT_LOAD = contractsDeployed().ok;
 
 const wallet = z
@@ -229,6 +243,7 @@ export const TOOL_SCHEMAS = {
     attested,
   }),
   get_orders: z.strictObject({ wallet: portfolioWallet.describe("The 0x address whose open SaveEZ sell orders to read (40 hex characters). No signature or sign-in needed.") }),
+  [AGENT_POINTS_TOOL.name]: z.strictObject({ address: portfolioWallet.describe(AGENT_POINTS_TOOL.inputSchema.properties.address.description) }),
   prepare_sell: z.strictObject({ wallet, ticker: sellTicker, amount: sellAmount, percent: sellPercent, source: sellSource, proceedsTo: sellProceeds, slippageBps: sellSlippage, attested: attestedIgnored }),
   prepare_limit_sell: z.strictObject({
     wallet,
@@ -250,6 +265,66 @@ export const TOOL_SCHEMAS = {
     proceedsTo: sellProceeds,
     slippageBps: sellSlippage,
     attested: attestedIgnored,
+  }),
+  prepare_borrow: z.strictObject({
+    wallet,
+    ticker: z
+      .string()
+      .max(32)
+      .describe(
+        `One stock to borrow against (${BORROW_TICKERS}), or leave it out (or "all_collateral") to split one amount across every locked stock so each loan has the same safety, in one transaction.`,
+      )
+      .meta({ examples: ["all_collateral", "NVDA"] })
+      .optional(),
+    usdg: cashAmount.describe(`${CASH_SYMBOL} to borrow, sent to the wallet itself (never anywhere else). At most ${MAX_CASH} per request.`),
+    usdc: legacyUsdc,
+    risk: z
+      .enum(["low", "mid", "high"])
+      .describe('The person\'s risk level: "low" (no loan past 30% of its liquidation limit), "mid" (50%, the default) or "high" (65%; raises the vault\'s own cap only when needed, and is off while prices are from the last market close).')
+      .optional(),
+    lockFreeStock: z
+      .boolean()
+      .describe("true only when the person asked to lock just enough free stock (vault first, then wallet) in the same transaction when the locked collateral is not enough. Never set it for them: new buys are never locked automatically.")
+      .optional(),
+    attested,
+  }),
+  prepare_repay: z.strictObject({
+    wallet,
+    ticker: z
+      .string()
+      .max(32)
+      .describe(`One loan to repay (${BORROW_TICKERS}), or leave it out (or "every_loan") to repay across every loan, the riskiest first.`)
+      .meta({ examples: ["every_loan"] })
+      .optional(),
+    usdg: z
+      .union([z.string().max(32), z.number().positive()])
+      .describe(`${CASH_SYMBOL} to repay from the wallet (not capped: repaying only lowers risk). Or send all: true instead.`)
+      .meta({ examples: ["25"] })
+      .optional(),
+    usdc: legacyUsdc,
+    all: z.boolean().describe("true repays everything owed (each loan's SaveEZ fee first, then the loan, with room for interest until it lands).").optional(),
+  }),
+  prepare_lock: z.strictObject({
+    wallet,
+    locks: z
+      .array(
+        z.strictObject({
+          ticker: z.string().max(32).describe(`A borrowable stock (${BORROW_TICKERS}), or "weakest" for the stock behind the weakest loan.`),
+          amount: z.union([z.string().max(40), z.number().positive()]).describe("Tokens to lock (free stock in the vault). Or percent instead.").optional(),
+          percent: z.union([z.string().max(8), z.number().positive().max(100)]).describe("Share of the free stock in the vault to lock, 0.01 to 100. Or amount instead.").optional(),
+        }),
+      )
+      .min(1)
+      .max(5)
+      .describe("What to lock as collateral, 1 to 5 stocks, all in one transaction. Only stock already free in the wallet's own vault.")
+      .meta({ examples: [[{ ticker: "NVDA", percent: 50 }]] }),
+    attested,
+  }),
+  prepare_rebalance: z.strictObject({
+    wallet,
+    usdg: cashAmount.describe(`Optional: how much of the weakest loan to move to the other loans. Left out: sized to even the loans out. At most ${MAX_CASH}.`).optional(),
+    usdc: legacyUsdc,
+    attested,
   }),
   prepare_cancel_order: z.strictObject({
     wallet,
@@ -345,6 +420,13 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
     description: `Use when the person wants idle ${CASH_SYMBOL} to earn interest ("put 50 ${CASH_SYMBOL} to work"). Moves ${CASH_SYMBOL} into earning inside the wallet's own SaveEZ vault (creates the vault first if needed, exact approval, then earn). ${CASH_SYMBOL} already idle in the vault is used first. Variable interest; ${feeLabel(EARN_FEE_BPS)} a year SaveEZ fee taken only from the interest. ${WHO} ${UNSIGNED}${UNTIL_LAUNCH}`,
     example: { wallet: WALLET_PLACEHOLDER, usdg: "50" },
   },
+  get_points: {
+    name: "get_points",
+    title: "Get a wallet's weekly points",
+    readOnly: true,
+    description: `Use to answer "how many points do I have" or "what is my rank" for a wallet: ${AGENT_POINTS_TOOL.description} Needs the SaveEZ account database (code not_available without it).`,
+    example: { address: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" },
+  },
   get_orders: {
     name: "get_orders",
     title: "Get a wallet's open sell orders",
@@ -366,6 +448,34 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
     description: `Use when the person wants to sell only at a price ("sell my AAPL if it reaches 400"). Places a limit sell order: sell all of \`amount\` tokens (or \`percent\` of the holding) once it gets at least \`limitPrice\` ${CASH_SYMBOL} per token, optionally expiring after \`expiresInDays\` (up to ${MAX_ORDER_EXPIRY_DAYS}). ${LIMIT_NOTE} The SaveEZ keeper fills it when the price is reached (the person can switch the keeper off); a fill never goes below the limit. At most ${MAX_OPEN_ORDERS} open orders per wallet. Same first-time steps as prepare_sell. get_orders shows open orders, prepare_cancel_order cancels them. No SaveEZ fee. ${SELL_EXIT} ${UNSIGNED}${SELL_UNTIL_LAUNCH}`,
     example: { wallet: WALLET_PLACEHOLDER, ticker: "AAPL", amount: "1", limitPrice: "400" },
   },
+  prepare_borrow: {
+    name: "prepare_borrow",
+    title: `Prepare borrowing ${CASH_SYMBOL} against collateral`,
+    readOnly: false,
+    description: `Use when the person wants to borrow ${CASH_SYMBOL} against their stock instead of selling ("borrow 50 against my stocks"). Each stock is its own isolated Morpho loan: leave \`ticker\` out to split one amount across every locked stock so each loan has the same safety, in one transaction (EmployeeVault multicall), or name one stock. \`risk\` caps every loan at that level (low 30%, mid 50%, high 65% of its liquidation limit) with a 1% safety margin. Stocks whose price is paused by the issuer are left out; while prices are from the last market close (weekends, holidays) High is off and new borrowing is capped at Mid. The ${CASH_SYMBOL} goes to the wallet itself only. \`lockFreeStock: true\` (only if the person asked) locks just enough free stock in the same transaction. ${feeLabel(BORROW_FEE_BPS)} a year SaveEZ fee on the loan, paid on repayment; Morpho charges variable interest. ${WHO} ${UNSIGNED}${UNTIL_LAUNCH}`,
+    example: { wallet: WALLET_PLACEHOLDER, usdg: "50", risk: "mid" },
+  },
+  prepare_repay: {
+    name: "prepare_repay",
+    title: "Prepare repaying loans",
+    readOnly: false,
+    description: `Use when the person wants to repay ("repay my loans", "pay back 20 on NVDA"). Leave \`ticker\` out to repay across every loan, the riskiest first, counting each loan's SaveEZ fee (paid first). \`all: true\` repays everything owed. One exact ${CASH_SYMBOL} approval to the wallet's own vault, then one transaction. Repaying is an exit: it is never blocked by the country check or the attestation, even while a price is paused (no attested flag needed). ${UNSIGNED}${UNTIL_LAUNCH}`,
+    example: { wallet: WALLET_PLACEHOLDER, usdg: "20" },
+  },
+  prepare_lock: {
+    name: "prepare_lock",
+    title: "Prepare locking collateral",
+    readOnly: false,
+    description: `Use when the person wants to lock free stock in their vault as collateral, to borrow later or to make a loan safer ("lock half my NVDA", "make my weakest loan safer"). Up to 5 stocks in one transaction; ticker "weakest" means the stock behind the weakest loan. Only stock already free in the wallet's own vault; nothing leaves the vault. No fee. ${WHO} ${UNSIGNED}${UNTIL_LAUNCH}`,
+    example: { wallet: WALLET_PLACEHOLDER, locks: [{ ticker: "NVDA", percent: 50 }] },
+  },
+  prepare_rebalance: {
+    name: "prepare_rebalance",
+    title: "Prepare moving part of the weakest loan",
+    readOnly: false,
+    description: `Use when the person wants to make their weakest loan safer without adding money ("move some of my NVDA loan to my other loans"). One transaction: borrow on the stocks with room, to the wallet itself, then repay the weakest loan from it; the wallet ends where it started. Only while every loan's price is available. Total debt rises only by the SaveEZ fee already built up on the weakest loan. It contains a borrow, so it follows prepare_borrow's rules. ${WHO} ${UNSIGNED}${UNTIL_LAUNCH}`,
+    example: { wallet: WALLET_PLACEHOLDER, usdg: "10" },
+  },
   prepare_cancel_order: {
     name: "prepare_cancel_order",
     title: "Prepare cancelling sell orders",
@@ -380,7 +490,7 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
  * exit (a sale reduces stock exposure and the cash only goes to the person's own vault or wallet), and
  * cancelling orders moves nothing.
  */
-export const EXIT_TOOLS: readonly ToolName[] = ["prepare_sell", "prepare_limit_sell", "prepare_cancel_order"];
+export const EXIT_TOOLS: readonly ToolName[] = ["prepare_sell", "prepare_limit_sell", "prepare_cancel_order", "prepare_repay"];
 export const isExitTool = (name: unknown): boolean => typeof name === "string" && (EXIT_TOOLS as readonly string[]).includes(name);
 
 /** JSON Schema of a tool's input (draft 2020-12, without the $schema key). */
@@ -402,7 +512,8 @@ export type ErrorCode =
   | "chain_unavailable"
   | "market_unavailable"
   | "refused"
-  | "rate_limited";
+  | "rate_limited"
+  | "not_available";
 
 export type ToolError = {
   ok: false;
@@ -451,6 +562,10 @@ function acceptedFor(tool: ToolName): Record<string, unknown> {
   if (fields.includes("wallet")) out.wallet = "0x followed by 40 hex characters";
   if (fields.includes("topic")) out.topics = AGENT_TOPICS;
   if (fields.includes("attested")) out.attested = isExitTool(tool) ? "not needed: selling is an exit (accepted and ignored)" : "optional: true once the person confirmed the attestation (never set it for them)";
+  if (fields.includes("risk")) out.risk = ["low", "mid", "high"];
+  if (fields.includes("lockFreeStock")) out.lockFreeStock = "true only when the person asked to lock free stock as needed";
+  if (fields.includes("locks")) out.locks = '1 to 5 entries such as { "ticker": "NVDA", "percent": 50 } (ticker "weakest" for the weakest loan\'s stock)';
+  if (tool === "prepare_borrow" || tool === "prepare_repay") out.tickers = [...BORROW_TICKERS_LIST, tool === "prepare_borrow" ? "all_collateral" : "every_loan"];
   if (fields.includes("amount")) out.amount = 'tokens to sell, such as "2" or "0.5" (or percent instead)';
   if (fields.includes("percent")) out.percent = 'share of the holding, 0.01 to 100, such as 50 or "all" (or amount instead)';
   if (fields.includes("source")) out.source = ["vault", "wallet"];
@@ -493,6 +608,11 @@ export function validate(tool: ToolName, args: unknown): Valid | ToolError {
     } else issues.push(`${field}: ${r.problem}`);
   };
 
+  if (tool === "get_points") {
+    const p = walletProblem(a.address);
+    if (p) issues.push(`address: ${p}`);
+    else input.address = String(a.address).trim();
+  }
   if (allowed.includes("wallet")) {
     const p = walletProblem(a.wallet);
     if (p) issues.push(`wallet: ${p}`);
@@ -501,7 +621,7 @@ export function validate(tool: ToolName, args: unknown): Valid | ToolError {
       good.wallet = input.wallet;
     }
   }
-  if (allowed.includes("ticker") && tool !== "get_stock_aggregate") {
+  if (allowed.includes("ticker") && tool !== "get_stock_aggregate" && !isLoanTool(tool)) {
     const raw = typeof a.ticker === "string" ? a.ticker.trim() : "";
     if (tool === "get_quote" && raw && TICKER_INPUT.test(raw) && !notOffered(raw) && !resolveAsset(raw).ok) {
       // Any other Robinhood token can still be quoted from market data.
@@ -540,7 +660,7 @@ export function validate(tool: ToolName, args: unknown): Valid | ToolError {
       }
     }
   }
-  if (allowed.includes("usdg")) {
+  if (allowed.includes("usdg") && !isLoanTool(tool)) {
     // `usdg` is the field; `usdc` (its old name) is still accepted, never both with different values.
     const both = given(a.usdg) && given(a.usdc);
     const name = given(a.usdg) || !given(a.usdc) ? "usdg" : "usdc";
@@ -574,6 +694,7 @@ export function validate(tool: ToolName, args: unknown): Valid | ToolError {
   }
   if (tool === "explain") take("topic", normalizeTopic(a.topic));
   if ((SELL_PREPARE_TOOLS as readonly string[]).includes(tool) || tool === "prepare_cancel_order") validateSellFields(tool, a, take, issues, input, interpreted);
+  if (isLoanTool(tool)) validateLoanFields(tool, a, take, issues, input, interpreted);
   // `attested` goes into the input only, never into `good`: a corrected example must not set it for the person.
   if (allowed.includes("attested") && a.attested !== undefined && a.attested !== null) {
     const v = a.attested === true || a.attested === "true" ? true : a.attested === false || a.attested === "false" ? false : undefined;
@@ -759,6 +880,13 @@ const UNKNOWN_TOOL_ALIASES: ReadonlyMap<string, ToolName> = new Map(Object.entri
   orders: "get_orders",
   open_orders: "get_orders",
   list_orders: "get_orders",
+  borrow: "prepare_borrow",
+  loan: "prepare_borrow",
+  repay: "prepare_repay",
+  pay_back: "prepare_repay",
+  lock: "prepare_lock",
+  add_collateral: "prepare_lock",
+  rebalance: "prepare_rebalance",
 } satisfies Record<string, ToolName>));
 
 /** True for the tools that prepare transactions (and so count against the prepare_* limit). */
@@ -792,7 +920,7 @@ export function restrictedError(geo: AgentGeo): ToolError {
     jurisdiction: geoEcho(geo),
     // Read tools plus the exits: selling and cancelling orders are never refused for the country.
     availableNow: [...MARKET_TOOLS, ...EXIT_TOOLS],
-    hint: `Read-only tools still work, and so does selling (prepare_sell, prepare_limit_sell, prepare_cancel_order: exits are never refused). Do not help this person buy Robinhood stock tokens another way and do not suggest a VPN. ${JURISDICTION_RULE}`,
+    hint: `Read-only tools still work, and so does selling, and so does repaying (prepare_sell, prepare_limit_sell, prepare_cancel_order, prepare_repay: exits are never refused). Do not help this person buy Robinhood stock tokens another way and do not suggest a VPN. ${JURISDICTION_RULE}`,
   });
 }
 
@@ -898,6 +1026,19 @@ export async function runTool(name: string, args: unknown, deps: AgentDeps, opts
       return portfolio(input.wallet as string, deps, site);
     case "get_progress":
       return progress(input.wallet as string, deps, site, nowSec);
+    case "get_points": {
+      // Read only (lib/server/points/agent.ts): never prepares a transaction, needs no attested flag.
+      const nowMs = deps.now?.() ?? Date.now();
+      try {
+        const r = await AGENT_POINTS_TOOL.run((deps.points ?? pointsDeps)(nowMs), input.address as string, null);
+        if (!r.ok) return toolError(r.code, r.error, r.hint ? { hint: r.hint } : {});
+        const { ok: _ok, ...data } = r;
+        void _ok;
+        return ok({ ...echo, ...data });
+      } catch {
+        return toolError("not_available", "Points are not available right now. Try again later.");
+      }
+    }
     case "prepare_buy":
     case "prepare_sip_plan":
     case "prepare_deposit": {
@@ -921,6 +1062,21 @@ export async function runTool(name: string, args: unknown, deps: AgentDeps, opts
       const intent = parseAction(action, params);
       if (!intent.ok) return toolError("invalid_input", "Invalid input.", { issues: intent.issues.map((i) => `${i.path === "usdc" ? "usdg" : i.path}: ${i.code}`), accepted: acceptedFor(tool), example: exampleFor(tool, {}) });
       return (await prepare(intent.intent as AgentIntent, input.wallet as string, deps.chain, nowSec, { site, interpreted, tool, attested: input.attested === true })) as ToolResult;
+    }
+    case "prepare_borrow":
+    case "prepare_repay":
+    case "prepare_lock":
+    case "prepare_rebalance": {
+      // Repay is an exit (never asks for the attestation); the others follow prepare_buy's convention.
+      const exit = tool === "prepare_repay";
+      if (!exit && input.attested === false) return attestationRefused();
+      const deployed = contractsDeployed();
+      if (!deployed.ok) return notDeployedError(deployed.reason);
+      const { action, params } = loanIntent(tool as LoanTool, input);
+      // The chat assistant's own intent check, then its own builder (lib/chat/buildCalls.ts).
+      const intent = parseAction(action, params);
+      if (!intent.ok) return toolError("invalid_input", "Invalid input.", { issues: intent.issues.map((i) => `${i.path === "usdc" ? "usdg" : i.path}: ${i.code}`), accepted: acceptedFor(tool), example: exampleFor(tool, {}) });
+      return (await prepare(intent.intent as AgentIntent, input.wallet as string, deps.chain, nowSec, { site, interpreted, tool, attested: input.attested === true, exit })) as ToolResult;
     }
     case "get_orders":
     case "prepare_sell":
@@ -965,14 +1121,17 @@ async function quote(t: string, amount: string, deps: AgentDeps, echo: { interpr
       const a = r.value.asset;
       if (!contractsDeployed().ok) return { available: false, reason: `SaveEZ buys open at launch: the SaveEZ contracts are not deployed on ${NETWORK_INFO.name} yet. The market price below is live.` };
       let out: bigint | undefined;
+      let poolFee: number | undefined;
       try {
-        out = await deps.chain.quoteAtOracle(a.token, units);
+        [out, poolFee] = await Promise.all([deps.chain.quoteAtOracle(a.token, units), deps.chain.poolFee(a.token)]);
       } catch {
         out = undefined;
       }
       if (!out || out <= 0n) return { available: false, reason: `No usable Chainlink price for ${a.name} right now (Robinhood stock prices hold still while the market is closed). Try again later.` };
       const priceUnits = (units * 10n ** BigInt(a.decimals)) / out;
-      const minOut = (out * 9_900n) / 10_000n;
+      // Audit C-01: PriceGuard's own minimum, after the exchange pool fee (lib/pool-fee.ts).
+      const fee = isPoolFee(poolFee) ? poolFee : undefined;
+      const minOut = fee !== undefined ? minOutAfterPoolFee(out, fee, 100) : undefined;
       return {
         available: true,
         network: NETWORK_INFO,
@@ -983,10 +1142,11 @@ async function quote(t: string, amount: string, deps: AgentDeps, echo: { interpr
         /** @deprecated Same as usdg. */
         usdc: amount,
         estimatedTokens: fmtAsset(out, a.decimals),
-        minimumTokens: fmtAsset(minOut, a.decimals),
+        ...(fee !== undefined ? { afterPoolFeeTokens: fmtAsset((out * (1_000_000n - BigInt(fee))) / 1_000_000n, a.decimals), poolFeePct: `${fee / 10_000}%` } : {}),
+        minimumTokens: minOut !== undefined ? fmtAsset(minOut, a.decimals) : null,
         priceUsd: fmtUsdc(priceUnits).replace(/,/g, ""),
         fee: { oneTimeBuy: "none", recurringBuy: `${feeLabel(SIP_FEE_BPS)} of each buy` },
-        source: "SipRouter.quoteAtOracle (on-chain Chainlink price; the buy itself enforces the 1% minimum)",
+        source: "SipRouter.quoteAtOracle (on-chain Chainlink price) and PriceGuard.poolFeeOf; the buy itself enforces the minimum: the quote less the pool fee less 1%",
       };
     })(),
   ]);

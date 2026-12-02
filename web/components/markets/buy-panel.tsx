@@ -5,6 +5,7 @@ import type { BuyTx } from "@/lib/server/aggregator/types";
 import { Button, Card, Field, Notice, ReviewPanel, Segmented, TxStatus } from "@/components/ui";
 import { hasAttested } from "@/lib/attestation";
 import { shortAddr } from "@/lib/format";
+import { readMoney } from "@/lib/money-input";
 import { requestBuy } from "./api";
 import { Premium, Sources } from "./bits";
 import { BUY_PANEL_MIN } from "./detail-skeleton";
@@ -12,13 +13,9 @@ import { BUY_OFF_NOTE, fmtTokens, fmtUsd, fmtUsdgUnits } from "./format";
 import { useSendSteps } from "./use-send-steps";
 
 type Phase = "edit" | "review";
-const AMOUNT = /^\d{1,9}(\.\d{1,6})?$/;
-
-/** "25.5" -> 25500000n (USDG has 6 decimals). Only called on input that matched AMOUNT. */
-function usdgUnits(s: string): bigint {
-  const [whole, frac = ""] = s.split(".");
-  return BigInt(whole) * 1_000_000n + BigInt(frac.padEnd(6, "0"));
-}
+/** The smallest and largest buy, in 6-decimal USDG units (1 to 50,000). */
+const MIN_UNITS = 1_000_000n;
+const MAX_UNITS = 50_000n * 1_000_000n;
 const SLIPPAGE = [
   { value: "30", label: "0.3%" },
   { value: "50", label: "0.5%" },
@@ -49,7 +46,11 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
   const [error, setError] = useState<string | null>(null);
   const [refreshed, setRefreshed] = useState(false);
 
-  const valid = AMOUNT.test(amount.trim()) && Number(amount) >= 1 && Number(amount) <= 50_000;
+  // "1,000" is one thousand (the comma is a thousands separator), "-5" and letters are named, never guessed at (audit C-06).
+  const amountIn = readMoney(amount, { max: MAX_UNITS });
+  const valid = !amountIn.error && amountIn.value >= MIN_UNITS && amountIn.value <= MAX_UNITS;
+  /** The amount as the server wants it, rebuilt from the value read: plain digits, one point, no "$", no commas, no "5.". */
+  const typedAmount = `${amountIn.value / 1_000_000n}${amountIn.value % 1_000_000n ? "." + (amountIn.value % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "") : ""}`;
   const stale =
     !!tx &&
     (!address || !preparedFor || preparedFor.address.toLowerCase() !== address.toLowerCase() || preparedFor.chainId !== chainId || tx.sender.toLowerCase() !== address.toLowerCase());
@@ -67,10 +68,10 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
     setError(null);
     reset();
     try {
-      const typed = amount.trim();
+      const typed = typedAmount;
       const t = await requestBuy(ticker, { sender: address, usdgAmount: typed, recipient: to, slippageBps: Number(slip), ...(hasAttested(address) ? { attested: true as const } : {}) });
       setTx(t);
-      setPreparedFor({ address, chainId, usdgIn: usdgUnits(typed), to });
+      setPreparedFor({ address, chainId, usdgIn: amountIn.value, to });
       setPhase("review");
       setRefreshed(isRefresh);
     } catch (e) {
@@ -111,6 +112,12 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
     return (
       <Card className={BUY_PANEL_MIN} title="Review your buy">
         <div className="space-y-4">
+          {/* A failed re-quote shows here, in the review card, instead of nothing (audit C-06). */}
+          {error && (
+            <Notice tone="danger">
+              <span role="alert">{error} The price shown below may be out of date: go back and review the buy again.</span>
+            </Notice>
+          )}
           {refreshed && <Notice tone="info">The price was older than a minute, so it was fetched again. Check it before you confirm.</Notice>}
           {tx.simulation.reason && <Notice tone={blocked ? "danger" : "warn"}>{tx.simulation.reason}</Notice>}
           {/* The commit pattern (DECISIONS 3): every number, still, directly above one primary button. */}
@@ -199,8 +206,19 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
           inputMode="decimal"
           autoComplete="off"
           value={amount}
-          onChange={(e) => setAmount(e.target.value.replace(",", "."))}
-          hint={amount && !valid ? "Enter between 1 and 50,000 USDG." : undefined}
+          onChange={(e) => setAmount(e.target.value)}
+          aria-invalid={(!!amount.trim() && !valid) || undefined}
+          hint={
+            amountIn.error ? (
+              <span role="alert" className="font-medium text-danger">
+                {amountIn.error}
+              </span>
+            ) : amount.trim() && !valid ? (
+              <span role="alert" className="font-medium text-danger">
+                Enter between 1 and 50,000 USDG.
+              </span>
+            ) : undefined
+          }
         />
         <Segmented
           label="Send to"

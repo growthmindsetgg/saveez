@@ -32,7 +32,7 @@ export function InfoCard({ view, disabled, onPick, onInsert }: Props) {
 
 function Shell({ title, badge, icon, children }: { title: string; badge?: ReactNode; icon?: ReactNode; children: ReactNode }) {
   return (
-    <section className="w-full rounded-[14px] border-2 border-outline bg-popover p-3">
+    <section className="w-full rounded-lg border border-line bg-popover p-3">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {icon}
@@ -136,7 +136,7 @@ export function TickerCard({ view, disabled, onPick }: { view: Extract<InfoView,
     <Shell
       title={`$${view.ticker} ${view.name}`}
       icon={<AssetIcon icon={iconFor(view.symbol)} size={24} />}
-      badge={view.borrowable ? <Badge tone="brand">Borrowable</Badge> : <Badge>Invest only</Badge>}
+      badge={view.borrowable ? <Badge tone="info">Borrowable</Badge> : <Badge>Invest only</Badge>}
     >
       <Row label="Price">{view.price ?? "Not available"}</Row>
       <Row label="In your wallet">{view.wallet}</Row>
@@ -200,7 +200,7 @@ export function HelpCard({ commands, onInsert }: { commands: CommandMeta[]; onIn
               <button
                 type="button"
                 onClick={() => onInsert(c.example)}
-                className="press min-h-8 touch-manipulation rounded-[8px] border-2 border-outline bg-surface px-2 font-mono text-[11.5px] font-bold text-ink hover:bg-brand-soft"
+                className="press min-h-8 touch-manipulation rounded-sm border border-line-strong bg-surface px-2 font-mono text-[11.5px] font-semibold text-ink hover:bg-hover"
                 aria-label={`Put ${c.example} in the message box`}
               >
                 {c.example}

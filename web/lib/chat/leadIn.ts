@@ -30,13 +30,17 @@ export function leadIn(intent: Intent): string {
     case "withdraw":
       return `Here is a card to take ${nameOf(intent.params.asset)} out of your vault to your wallet. ${CHECK}`;
     case "borrow":
-      return `Here is a card to borrow against your ${nameOf(intent.params.asset)} at ${RISK[intent.params.risk]} risk. ${CHECK}`;
+      return intent.params.asset === "all_collateral"
+        ? `Here is a card to borrow against your locked stocks at ${RISK[intent.params.risk]} risk, split so each loan has the same safety. ${CHECK}`
+        : `Here is a card to borrow against your ${nameOf(intent.params.asset)} at ${RISK[intent.params.risk]} risk. ${CHECK}`;
     case "repay":
       return `Here is a card to repay ${intent.params.asset === "every_loan" ? "your loans" : `your ${nameOf(intent.params.asset)} loan`}. ${CHECK}`;
     case "lock":
-      return `Here is a card to lock ${nameOf(intent.params.asset)} in your vault as collateral for borrowing. ${CHECK}`;
+      return `Here is a card to lock ${intent.params.asset === "weakest" ? "more of the stock behind your weakest loan" : nameOf(intent.params.asset)}${intent.params.more?.length ? " and more" : ""} in your vault as collateral for borrowing. ${CHECK}`;
     case "unlock":
       return `Here is a card to unlock ${nameOf(intent.params.asset)} in your vault, so it is free again. ${CHECK}`;
+    case "rebalance":
+      return `Here is a card to move part of your weakest loan to your other loans, so it is safer. ${CHECK}`;
     case "gift":
       return `Here is a card for a gift box. ${CHECK}`;
     case "earn":

@@ -161,13 +161,16 @@ test("cancel orders: one asset or all, then lower each wallet approval to what t
   const w2 = order(2n, AAPL, shares(0.5), 1);
   const v3 = order(3n, TSLA, shares(1), 0, 100_000_000n, 1_700_000_000);
   const c = held({ sell: sellCtx({ openOrders: [w1, w2, v3], walletAllowances: { [AAPL.token.toLowerCase()]: shares(1.5) } }) });
+  // Audit S-09: an expired order is cleaned up with expireOrders (which skips anything not open), never put
+  // into cancelOrders (which would revert as a whole).
   const one = ok(buildPlan({ action: "cancel_order", params: { asset: "TSLA" } }, c));
-  assert.deepEqual(one.calls.map((x) => [x.functionName, x.args]), [["cancelOrder", [3n]]]);
+  assert.deepEqual(one.calls.map((x) => [x.functionName, x.args]), [["expireOrders", [[3n]]]]);
   assert.ok(one.rows.some((r) => /\(expired\)/.test(r.value)));
   const all = ok(buildPlan({ action: "cancel_order", params: { asset: "all" } }, c));
-  assert.deepEqual(all.calls.map((x) => x.functionName), ["cancelOrders", "approve"]);
-  assert.deepEqual(all.calls[0].args, [[1n, 2n, 3n]]);
+  assert.deepEqual(all.calls.map((x) => x.functionName), ["cancelOrders", "approve", "expireOrders"]);
+  assert.deepEqual(all.calls[0].args, [[1n, 2n]]);
   assert.deepEqual(all.calls[1].args, [SELL_ROUTER, 0n]);
+  assert.deepEqual(all.calls[2].args, [[3n]]);
   const apple = ok(buildPlan({ action: "cancel_order", params: { asset: "AAPL" } }, c));
   assert.deepEqual(apple.calls[0].args, [[1n, 2n]]);
   assert.equal(apple.destination.kind, "none");
@@ -205,4 +208,42 @@ test("pre-check of a sell card: a switched-off vault names the step and offers n
   if (s.status !== "blocked") return;
   assert.match(s.reason, /Selling is switched off for your vault/);
   assert.equal(s.hint, undefined);
+});
+
+// ---- audit S-06, S-07, S-08: open orders left unable to fill, the card cap on the real value, keeper wording
+
+test("S-06: a sale that leaves open orders unable to fill warns on the card, and the approval note is honest", () => {
+  const amount = shares(1);
+  // One wallet order of 1 AAPL, wallet holds 1 AAPL: selling it all leaves the order unable to fill.
+  const c = held({ sell: sellCtx({ openOrders: [order(9n, AAPL, shares(1), 1)], quote: { amount, minUsdcOut: usd(350), valueUsdc: usd(357) } }) });
+  const plan = ok(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "100", unit: "percent", from: "wallet" } }, c));
+  assert.ok(plan.rows.some((r) => r.label === "Open orders" && /can no longer fill/.test(r.value)));
+  assert.ok(plan.notes.some((n) => /unable to fill/.test(n)));
+  assert.ok(!plan.notes.some((n) => /so they can still fill/.test(n)), "never claims the other orders can still fill");
+  // A vault sale that leaves the wallet order funded: no warning.
+  const v = held({ sell: sellCtx({ openOrders: [order(9n, AAPL, shares(1), 1)], quote: { amount, minUsdcOut: usd(350), valueUsdc: usd(357) } }) });
+  const vp = ok(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "1", unit: "tokens" } }, v));
+  assert.ok(!vp.rows.some((r) => r.label === "Open orders"));
+});
+
+test("S-07: a limit sell priced far below the market is capped on its market value and flagged", () => {
+  // 2 AAPL at 357 each is about 714 USDG at market. A 1 cent limit would read as 0.02 USDG.
+  const c = held({ sell: sellCtx() });
+  refused(buildPlan({ action: "limit_sell", params: { asset: "AAPL", amount: "100", unit: "percent", price: "0.01" } }, c), /at most 500/);
+  // Under the cap at market value: allowed, and flagged as far below the price now.
+  const small = ok(buildPlan({ action: "limit_sell", params: { asset: "AAPL", amount: "0.5", unit: "tokens", price: "100" } }, c));
+  assert.ok(small.rows.some((r) => r.label === "Far below the price now"));
+  assert.ok(small.usdcValue >= usd(178), "the cap is checked on the market value, not the limit value");
+  // No price: refused rather than guessed.
+  refused(
+    buildPlan({ action: "limit_sell", params: { asset: "AAPL", amount: "0.5", unit: "tokens", price: "100" } }, ctx({ positions: positions({ AAPL: { idle: shares(2), price: undefined } }), sell: sellCtx() })),
+    /no price/,
+  );
+});
+
+test("S-08: under 1 USDG the keeper skips the order, and an unread keeper setting is never shown as on", () => {
+  const dust = ok(buildPlan({ action: "limit_sell", params: { asset: "AAPL", amount: "0.001", unit: "tokens", price: "400" } }, held({ sell: sellCtx() })));
+  assert.match(dust.rows.find((r) => r.label === "Who fills it")!.value, /Only you, with Fill now/);
+  const unknown = ok(buildPlan({ action: "limit_sell", params: { asset: "AAPL", amount: "0.5", unit: "tokens", price: "400" } }, held({ sell: sellCtx({ keeperAllowed: undefined }) })));
+  assert.match(unknown.rows.find((r) => r.label === "Who fills it")!.value, /Could not read/);
 });

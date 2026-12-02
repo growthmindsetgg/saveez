@@ -22,6 +22,13 @@ export type AgentPosition = PositionLike & {
   runsDone?: number;
   /** SipRouter v2 planOf: when the last recurring buy of this asset ran (unix seconds, 0 = never). */
   lastBuyAt?: number;
+  /**
+   * False when this asset's free, wallet, locked, loan or fee read failed (red audit R2-B07): those amounts
+   * read as 0 but are unknown, so no tool may act on them.
+   */
+  known?: boolean;
+  /** True when the lending market's liquidation limit read failed (its Morpho oracle reverted): no new borrowing there. */
+  limitFailed?: boolean;
 };
 
 export type WalletState = {
@@ -41,6 +48,8 @@ export type WalletState = {
   positions: AgentPosition[];
   /** SipRouter v2: true when the SaveEZ keeper may run this wallet's due buys (false when the network has no keeper). */
   keeperAllowed?: boolean;
+  /** True when any balance read the tools rely on failed (red audit R2-B07): answer chain_unavailable, never act on zeros. */
+  incomplete?: boolean;
 };
 
 /** One open order's SellRouter.canFill / canFillBy answer (reason is the FillCheck index). */
@@ -50,8 +59,8 @@ export type FillCheckRead = { ok: boolean; reason: number; minUsdcOut: bigint };
 export type SellState = {
   /** EmployeeVault.isSellRouter(SELL_ROUTER) for the wallet's vault (false without a vault). */
   vaultSellOn: boolean;
-  /** SellRouter.keeperAllowed(wallet). */
-  keeperAllowed: boolean;
+  /** SellRouter.keeperAllowed(wallet); undefined when the read failed (audit S-08: never shown as "on"). */
+  keeperAllowed?: boolean;
   /** Allowance of each asked token to SellRouter, keyed by the lower-case token address. */
   allowances: Record<string, bigint>;
   /** The wallet's open orders (SellRouter.openOrdersOf, at most MAX_OPEN_ORDERS). */
@@ -75,7 +84,22 @@ export interface ChainReader {
    * holidays, oracle paused, network paused).
    */
   sellMinimum(token: Address, amount: bigint, slippageBps: number): Promise<bigint | undefined>;
+  /**
+   * PriceGuard.priceStatus: whether PriceGuard accepts the token's price now (`ok`). Undefined when the
+   * network did not answer (audit S-10: an outage is not a market pause).
+   */
+  priceStatus(token: Address): Promise<{ ok: boolean } | undefined>;
+  /** PriceGuard.poolFeeOf: the asset's exchange pool fee in millionths (audit C-01). Undefined when the read fails. */
+  poolFee(token: Address): Promise<number | undefined>;
+  /**
+   * Each token's oraclePaused() flag (Robinhood's corporate-action pause), keyed by lower-case address. A
+   * token whose read failed is left out (unknown). Used by the loan tools to leave paused stocks out.
+   */
+  oraclePaused(tokens: readonly Address[]): Promise<Record<string, boolean>>;
 }
+
+/** Robinhood's corporate-action flag on every stock token (and on the testnet tokens). */
+const ORACLE_PAUSE_ABI = [{ type: "function", name: "oraclePaused", stateMutability: "view", inputs: [], outputs: [{ type: "bool" }] }] as const;
 
 const PER = 12;
 
@@ -96,6 +120,34 @@ export function viemChainReader(): ChainReader {
         return undefined;
       }
     },
+    async priceStatus(token) {
+      try {
+        const r = (await client.readContract({ address: ADDR.priceGuard, abi: priceGuardAbi, functionName: "priceStatus", args: [token] })) as unknown as readonly [boolean, ...unknown[]];
+        return { ok: r[0] === true };
+      } catch {
+        return undefined;
+      }
+    },
+    async poolFee(token) {
+      try {
+        return Number(await client.readContract({ address: ADDR.priceGuard, abi: priceGuardAbi, functionName: "poolFeeOf", args: [token] }));
+      } catch {
+        return undefined;
+      }
+    },
+    async oraclePaused(tokens) {
+      const out: Record<string, boolean> = {};
+      if (tokens.length === 0) return out;
+      try {
+        const res = await client.multicall({ contracts: tokens.map((t) => ({ address: t, abi: ORACLE_PAUSE_ABI, functionName: "oraclePaused" })), allowFailure: true });
+        tokens.forEach((t, i) => {
+          if (res[i]?.status === "success") out[t.toLowerCase()] = res[i].result as boolean;
+        });
+      } catch {
+        /* unknown: nothing left out by this read */
+      }
+      return out;
+    },
     async sellState(wallet, vault, tokens) {
       const router = SELL_ROUTER;
       if (!router) throw new Error("SellRouter is not deployed");
@@ -111,7 +163,7 @@ export function viemChainReader(): ChainReader {
       if (head[1]?.status !== "success") throw new Error("could not read SellRouter");
       const [ids, list] = head[1].result as unknown as [readonly bigint[], readonly OrderData[]];
       const orders = zipOrders(ids, list);
-      const keeperAllowed = head[0]?.status === "success" ? (head[0].result as boolean) : false;
+      const keeperAllowed = head[0]?.status === "success" ? (head[0].result as boolean) : undefined;
       const allowances: Record<string, bigint> = {};
       tokens.forEach((t, i) => {
         const r = head[3 + i];
@@ -186,6 +238,7 @@ export function viemChainReader(): ChainReader {
       ];
       const res = await client.multicall({ contracts: [...per, ...tail] as unknown as readonly ContractFunctionParameters[], allowFailure: true });
       const get = <T>(i: number): T | undefined => (res[i]?.status === "success" ? (res[i].result as T) : undefined);
+      const okAt = (i: number) => res[i]?.status === "success";
       const has = !!vault;
       const registryPaused = STOCK_TOKEN_REGISTRY ? get<boolean>(ASSETS.length * PER + 11) === true : false;
       const positions: AgentPosition[] = ASSETS.map((asset, n) => {
@@ -222,6 +275,8 @@ export function viemChainReader(): ChainReader {
           // Same planOf result as `recurring` above (no extra call): the XP streak inputs.
           runsDone: plan ? Number(plan[6]) : 0,
           lastBuyAt: plan ? Number(plan[7]) : 0,
+          known: okAt(o + 2) && (!has || okAt(o + 1)) && (!lend || (okAt(o + 3) && okAt(o + 4) && okAt(o + 9))),
+          limitFailed: lend && !okAt(o + 5),
         };
       });
       const t = ASSETS.length * PER;
@@ -246,6 +301,7 @@ export function viemChainReader(): ChainReader {
           : undefined,
         positions,
         keeperAllowed: get<boolean>(t + 10),
+        incomplete: positions.some((p) => p.known === false) || !okAt(t) || (has && !okAt(t + 1)),
       };
     },
   };

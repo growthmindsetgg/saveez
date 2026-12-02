@@ -59,20 +59,58 @@ export function assetForUsdc(usdc: bigint, price: bigint, tokenDecimals: number)
   return (usdc * 10n ** BigInt(tokenDecimals + 2)) / price;
 }
 
-/** Cash amount as plain text for an input field (no thousands commas). */
+/**
+ * Cash amount as plain text for an input field: every decimal the token has (6), trailing zeros
+ * trimmed, no thousands commas. "Use all" fills the exact amount, so no dust is left behind (red audit
+ * I-14; it used to cut to cents). A negative value gives "0".
+ */
 export function usdcInput(v: bigint) {
-  return fmtUsdc(v).replace(/,/g, "");
+  if (v <= 0n) return "0";
+  return formatUnits(v, USDC_DEC);
 }
 
 export function parseUsdc(s: string): bigint {
   return parseAmount(s, USDC_DEC);
 }
 
+/** Digits with an optional decimal point: "12", "12.5", ".5", "12." (no sign, no exponent, no spaces inside). */
+const PLAIN_DECIMAL = /^(\d+\.?\d*|\.\d+)$/;
+/** Thousands commas only in real groups of three: "1,000", "12,345.67". The same rule as lib/money-input.ts. */
+const GROUPED = /^\d{1,3}(,\d{3})+(\.\d*)?$/;
+
+/**
+ * Why a typed amount cannot be read, in plain words, or undefined when it can (or the field is empty).
+ * A comma is accepted only as a thousands separator in groups of three ("1,000.5"). Anything else with a
+ * comma ("0,5", "12,5", "1.000,50") is refused rather than guessed, because deleting the comma would turn
+ * "0,5" into 5 (red audit R2-A03).
+ */
+export function amountProblem(s: string, decimals: number): string | undefined {
+  if (typeof s !== "string") return "Enter a number, like 25 or 25.50.";
+  const t = s.trim();
+  if (!t) return undefined;
+  if (/^[-+]/.test(t)) return "Enter an amount above zero.";
+  if (t.includes(",") && !GROUPED.test(t)) return "Use a dot for decimals, like 0.5. Commas only separate thousands, like 1,000.";
+  const clean = t.replace(/,/g, "");
+  if (!PLAIN_DECIMAL.test(clean)) return "Enter a number, like 25 or 25.50.";
+  const frac = clean.split(".")[1] ?? "";
+  if (frac.length > decimals) return `Use at most ${decimals} decimals.`;
+  return undefined;
+}
+
+/**
+ * What someone typed, in token units, or 0n when it is not a plain positive amount (red audit I-01,
+ * R2-A03). Thousands commas are allowed only in groups of three ("1,000.5"); "0,5" or "12,5" give 0n
+ * (never 5 or 125). A sign ("-5", "+5"), an exponent ("1e6"), NaN, Infinity, letters, a second point, or
+ * more decimals than the token has all give 0n, so a negative, rounded or misread amount can never reach
+ * the maths or a money button. Show amountProblem() next to the field to say why. Never throws.
+ */
 export function parseAmount(s: string, decimals: number): bigint {
+  if (typeof s !== "string" || amountProblem(s, decimals)) return 0n;
+  const clean = s.trim().replace(/,/g, "");
+  if (!clean) return 0n;
   try {
-    const clean = s.trim().replace(/,/g, "");
-    if (!clean) return 0n;
-    return parseUnits(clean as `${number}`, decimals);
+    const v = parseUnits((clean.endsWith(".") ? clean.slice(0, -1) : clean) as `${number}`, decimals);
+    return v > 0n ? v : 0n;
   } catch {
     return 0n;
   }

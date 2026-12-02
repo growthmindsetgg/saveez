@@ -313,7 +313,10 @@ test("every chat card's calls are classified the way the chat's EXIT_ACTIONS say
     [{ action: "recurring_buy", params: { asset: P, usdc: "10", every: "weekly", buys: 12 } } as Intent, chatCtx({ routerAllowance: chatUsd(3) })],
     [{ action: "cancel_plan", params: { asset: P } } as Intent, chatCtx({ routerAllowance: chatUsd(50), positions: positions({ [P]: { recurring: aaplPlan } }) })],
     [{ action: "withdraw", params: { asset: "SPY", amount: "0.01", unit: "tokens" } } as Intent, chatCtx({ positions: positions({ SPY: { idle: shares(1) } }) })],
-    [{ action: "borrow", params: { asset: "NVDA", usdc: "1", risk: "mid" } } as Intent, chatCtx({ positions: positions({ NVDA: { idle: shares(1) } }) })],
+    // Free stock is locked only when the person asks for it (lock_free_stock), never by itself.
+    [{ action: "borrow", params: { asset: "NVDA", usdc: "1", risk: "mid", lock_free_stock: true } } as Intent, chatCtx({ positions: positions({ NVDA: { idle: shares(1) } }) })],
+    [{ action: "borrow", params: { asset: "all_collateral", usdc: "5", risk: "mid" } } as Intent, chatCtx({ positions: positions({ NVDA: { collateral: shares(1) }, AAPL: { collateral: shares(1) } }) })],
+    [{ action: "rebalance", params: {} } as Intent, chatCtx({ positions: positions({ AAPL: { collateral: shares(0.2), debt: chatUsd(30) }, NVDA: { collateral: shares(2) } }) })],
     [{ action: "repay", params: { asset: "every_loan", usdc: "0", all: true } } as Intent, chatCtx({ positions: positions({ AAPL: { collateral: shares(1), debt: chatUsd(50), fee: chatUsd(0.01) } }) })],
     [{ action: "repay", params: { asset: "every_loan", usdc: "30", all: false } } as Intent, chatCtx({ positions: positions({ AAPL: { collateral: shares(1), debt: chatUsd(60) }, NVDA: { collateral: shares(2), debt: chatUsd(40) } }) })],
     [{ action: "lock", params: { asset: "NVDA", amount: "1", unit: "usdc" } } as Intent, chatCtx({ positions: positions({ NVDA: { idle: shares(0.034), price: 19_000_000_000n } }) })],

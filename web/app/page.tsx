@@ -1,5 +1,5 @@
 import { Hero } from "@/components/landing/hero";
-import { BusinessSection, ClosingCta, FairPrices, Faq, HowItWorks, SectionHead, VaultSection } from "@/components/landing/sections";
+import { BusinessSection, ClosingCta, FairPrices, Faq, HowItWorks, ProofStrip, SectionHead, VaultSection } from "@/components/landing/sections";
 import { SipPlayground, type PlaygroundAsset } from "@/components/landing/sip-playground";
 import { MarketingShell } from "@/components/marketing-shell";
 import { ASSETS, SIP_FEE_BPS, feeLabel } from "@/lib/contracts";
@@ -13,19 +13,21 @@ const PLAYGROUND_ASSETS: PlaygroundAsset[] = PLAYGROUND_PICKS.map((icon) => ASSE
 const RECURRING_FEE = feeLabel(SIP_FEE_BPS);
 
 /**
- * The landing page, one short story: the Poster hero, how it works, the calculator, fair prices, the
- * vault only you control, payday for teams, questions and a closing call to action. Metadata and
- * structured data come from the root layout.
+ * The landing page, one short story (DIRECTION-V3 7.2): the hero ("the plan, running"), four plain
+ * facts, how it works, the calculator, fair prices, the vault only you control, payday for teams,
+ * questions and a closing call to action. Metadata and structured data come from the root layout.
  */
 export default function Home() {
   return (
     <MarketingShell>
       <Hero />
 
+      <ProofStrip />
+
       <HowItWorks />
 
-      <section id="calculator" aria-labelledby="calc-title" className="scroll-mt-20 border-t border-line bg-sunken px-4 py-16 sm:px-7 sm:py-24">
-        <div className="mx-auto max-w-[1180px]">
+      <section id="calculator" aria-labelledby="calc-title" className="scroll-mt-20 bg-sunken px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+        <div className="mx-auto max-w-[1200px]">
           <SectionHead
             id="calc-title"
             title="Play with the numbers"
@@ -37,7 +39,7 @@ export default function Home() {
         </div>
       </section>
 
-      <FairPrices />
+      <FairPrices recurringFee={RECURRING_FEE} />
 
       <VaultSection recurringFee={RECURRING_FEE} />
 

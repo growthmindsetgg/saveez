@@ -62,7 +62,7 @@ export function EligibilityNotice({ address, attested, geoBlocked }: { address: 
   return (
     <Notice tone="warn">
       <p>Before your first buy, confirm you are not a US person and not in a restricted country.</p>
-      <Link href="/start" className="hit mt-1 inline-block font-semibold text-ink underline underline-offset-4 hover:text-brand-ink">
+      <Link href="/start" className="hit mt-1 inline-block font-medium text-brand-ink underline-offset-4 hover:underline">
         Confirm where you live
       </Link>
     </Notice>

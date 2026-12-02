@@ -23,12 +23,15 @@ import {
   PageHeader,
   ReviewPanel,
   Segmented,
+  Skeleton,
   Stat,
   TxStatus,
   cx,
   type ReviewItem,
 } from "@/components/ui";
 import { PlanRunners } from "@/components/app/plan-runners";
+import { SignedOutNotice } from "@/components/wallet/signed-out-notice";
+import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
 import { factoryAbi, vaultAbi } from "@/lib/abis";
 import {
   BUY_PRESETS,
@@ -45,7 +48,6 @@ import {
   investCall,
   isUnlimited,
   lastBuyDue,
-  minOutAfterSlippage,
   oneTimeBuyApproval,
   planSetupCalls,
   plansOf,
@@ -55,13 +57,18 @@ import {
 import { ADDR, ASSETS, CASH, EARN_FEE_BPS, MAX_UINT, SELL_ROUTER, SIP_FEE_BPS, feeLabel } from "@/lib/contracts";
 import { IS_TESTNET, NETWORK_NAME } from "@/lib/network";
 import { TestnetFaucet } from "@/components/app/testnet-faucet";
-import { assetForUsdc, fmtAsset, fmtPct, fmtPrice, fmtUsdc, intervalLabel, parseUsdc, until, usdcInput } from "@/lib/format";
+import { DotGrid, dotScaleNote } from "@/components/charts/dot-grid";
+import { fmtAsset, fmtPct, fmtPrice, fmtUsdc, intervalLabel, until, usdcInput } from "@/lib/format";
 import { usePortfolio, type Position } from "@/lib/usePortfolio";
+import { readMoney, readWhole } from "@/lib/money-input";
+import { oneTimeMinOut } from "@/lib/pool-fee";
+import { planFirstBuy } from "@/lib/first-buy";
+import { usePoolFees } from "@/lib/usePoolFees";
 import { planCardStatus, slotName } from "@/lib/plan-status";
 import { useTx, type Call } from "@/lib/useTx";
 import { BRAND } from "@/lib/brand";
 import { guideHref } from "@/lib/guide";
-import { DEFAULT_SLOT, MARKET_TZ, SLOT_DAYS, nextSlot, slotLabel } from "@/lib/slots";
+import { DEFAULT_SLOT, MARKET_TZ, SLOT_DAYS, slotDayOf } from "@/lib/slots";
 
 type Mode = "schedule" | "once";
 
@@ -148,12 +155,17 @@ function InvestFromUrl() {
   const want = (q.get("asset") ?? "").toLowerCase();
   const asset = want ? (ASSETS.find((a) => a.symbol.toLowerCase() === want) ?? ASSETS.find((a) => a.realTicker.toLowerCase() === want)) : undefined;
   const mode: Mode = q.get("mode") === "once" ? "once" : "schedule";
-  return <InvestInner key={`${asset?.symbol}-${mode}`} initialSymbol={asset?.symbol} initialMode={mode} />;
+  // A new wallet starts a fresh form: typed values and results belong to the wallet that made them (audit I-12).
+  const who = useViewer().address ?? "none";
+  return <InvestInner key={`${asset?.symbol}-${mode}-${who}`} initialSymbol={asset?.symbol} initialMode={mode} />;
 }
 
 function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; initialMode: Mode }) {
   const viewer = useViewer();
   const p = usePortfolio(viewer.address);
+  // Unread data is never zero: until balances, plans and allowance are read, money buttons wait (audit I-03).
+  const ready = p.ready;
+  const fees = usePoolFees();
   // One transaction hook per card that sends (audit IN-2), so each status shows next to its own button.
   const buyTx = useTx();
   const plansTx = useTx();
@@ -173,7 +185,8 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
   const [amt, setAmt] = useState("");
   const [perBuy, setPerBuy] = useState("");
   const [interval, setIntervalDays] = useState("7");
-  const [slotDay, setSlotDay] = useState(String(DEFAULT_SLOT.day));
+  /** The weekday the person picked. Until they pick one, an existing plan keeps its own weekday (audit I-05). */
+  const [slotPicked, setSlotPicked] = useState<string>();
   const [buyChoice, setBuyChoice] = useState("12");
   const [customBuys, setCustomBuys] = useState("");
   const [earnAmt, setEarnAmt] = useState("");
@@ -192,12 +205,14 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
 
   const pos = p.positions.find((x) => x.asset.symbol === symbol) ?? p.positions[0];
   const asset = pos.asset;
-  const amount = parseUsdc(amt);
-  const recurringAmount = parseUsdc(perBuy);
+  // What was typed: a good amount, or a plain sentence about what is wrong (negative, text, too many decimals, huge).
+  const amountIn = readMoney(amt);
+  const amount = amountIn.value;
+  const recurringIn = readMoney(perBuy);
+  const recurringAmount = recurringIn.value;
   const plans = p.positions.filter((x) => x.recurring);
   const budgets = plansOf(p.positions);
-  // A one-time buy is free; only recurring buys pay the SIP fee (SipRouter.sol).
-  const min = (v: bigint) => (pos.price ? minOutAfterSlippage(assetForUsdc(v, pos.price, asset.decimals), MAX_BUY_SLIPPAGE_BPS) : 0n);
+  const poolFee = fees.feeOf(asset.token);
 
   // Why no money action can be sent right now, before looking at the form. Same order as the checks below.
   const baseReason = !viewer.canAct
@@ -208,26 +223,43 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
       ? elig.geoBlocked
         ? "Buying is off in your country"
         : "Confirm where you live first"
-      : anyBusy
-        ? "Waiting for your wallet…"
-        : undefined;
+      : !ready
+        ? "Loading your balances…"
+        : !pos.known
+          ? `Could not read your ${asset.symbol} balance`
+          : anyBusy
+          ? "Waiting for your wallet…"
+          : undefined;
 
   // ---- one-time buy
   // Manual buys work at any hour. The estimate comes from the oracle price; the buy itself refuses to
   // fill below `minOnce` (the minimum output is checked in the contract). The review row and the call
   // use this one value, so what the person reads is what is sent.
-  const estOut = amount > 0n && pos.price ? assetForUsdc(amount, pos.price, asset.decimals) : undefined;
-  const minOnce = min(amount);
-  const overWallet = amount > p.walletUsdc;
+  // The minimum counts the exchange pool's fee, as PriceGuard does (audit P-02). It is read from the oracle quote,
+  // not from PriceGuard.minOut, so a weekend one-time buy still works. No price or no fee read: no minimum, no buy.
+  const onceQuote = amount > 0n ? oneTimeMinOut(amount, pos.price, asset.decimals, poolFee, MAX_BUY_SLIPPAGE_BPS) : undefined;
+  const estOut = onceQuote?.afterFee;
+  const minOnce = onceQuote?.min ?? 0n;
+  const overWallet = ready && amount > p.walletUsdc;
   const onceReason =
     baseReason ??
-    (amount === 0n
-      ? "Enter an amount"
-      : overWallet
-        ? `Not enough ${CASH.symbol} in your wallet`
-        : !pos.price
-          ? "Waiting for the price…"
-          : undefined);
+    (amountIn.error
+      ? "Fix the amount"
+      : amount === 0n
+        ? "Enter an amount"
+        : overWallet
+          ? `Not enough ${CASH.symbol} in your wallet`
+          : pos.transfersPaused
+            ? `${asset.symbol} is paused by its issuer`
+            : !pos.price
+              ? "Waiting for the price…"
+              : poolFee === undefined
+              ? fees.failed
+                ? "Could not read the exchange fee. Reload the page."
+                : "Waiting for the exchange fee…"
+              : minOnce === 0n
+                  ? "Enter a larger amount"
+                  : undefined);
   const canBuy = onceReason === undefined;
 
   async function buyOnce() {
@@ -242,7 +274,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
 
   // ---- recurring plan
   // How long a plan runs: a set number of buys (SipRouter v2, 1 to 520), after which it ends by itself.
-  const buyCount = buyChoice === "custom" ? (/^\d{1,3}$/.test(customBuys.trim()) ? Number(customBuys.trim()) : 0) : Number(buyChoice);
+  const buyCount = buyChoice === "custom" ? (readWhole(customBuys, 1, MAX_PLAN_BUYS) ?? 0) : Number(buyChoice);
   const buyCountOk = validBuyCount(buyCount);
   const intervalSeconds = Number(interval) * 86400;
   const planBudget = recurringAmount * BigInt(buyCountOk ? buyCount : 0);
@@ -251,22 +283,32 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
   // (the shared builder in lib/actions.ts, the same one the chat card and the agent API use).
   const otherPlansNeed = stillToSpend(budgets, [asset.token]);
   const planApproval = otherPlansNeed + planBudget;
-  const firstPreview = now > 0 ? nextSlot(Number(slotDay), DEFAULT_SLOT.time, now) : 0;
+  // The first buy the way SipRouter.setPlan really schedules it (lib/first-buy.ts): never sooner than one interval
+  // after the last buy of this asset, and an edit on the same weekday keeps the plan's current slot (audit I-04, I-05).
+  const planNow = pos.recurring;
+  const planDay = planNow ? slotDayOf(planNow.nextBuyAt) : undefined;
+  const slotDay = slotPicked ?? (planDay !== undefined && SLOT_DAYS.some((d) => d.value === planDay) ? String(planDay) : String(DEFAULT_SLOT.day));
+  const keepSlot = planNow && slotDayOf(planNow.nextBuyAt) === Number(slotDay) ? { nextBuyAt: planNow.nextBuyAt } : undefined;
+  const firstBuyFor = (at: number) => planFirstBuy({ day: Number(slotDay), time: DEFAULT_SLOT.time, now: at, lastBuyAt: pos.lastBuyAt, intervalSeconds, keepSlot });
+  const firstBuy = now > 0 ? firstBuyFor(now) : undefined;
+  const firstPreview = firstBuy?.due ?? 0;
   const lastPreview = firstPreview > 0 && buyCountOk ? lastBuyDue(firstPreview, intervalSeconds, buyCount) : 0;
   // The keeper only runs buys of at least 1 per buy (audit W-02), so smaller plans would never run on their own.
   const belowBotMinimum = recurringAmount > 0n && recurringAmount < MIN_PLAN_USDC;
   // The SIP fee exactly as SipRouter takes it from each recurring buy: amount x fee / 10,000, rounded down.
   const feePerBuy = (recurringAmount * SIP_FEE_BPS) / 10_000n;
   const feeTotal = feePerBuy * BigInt(buyCountOk ? buyCount : 0);
-  const estPerBuy = recurringAmount > 0n && pos.price ? assetForUsdc(recurringAmount - feePerBuy, pos.price, asset.decimals) : undefined;
+  // About what one buy delivers: after the SaveEZ fee and the pool fee (each buy's real minimum is set on chain).
+  const planQuote = recurringAmount > 0n ? oneTimeMinOut(recurringAmount - feePerBuy, pos.price, asset.decimals, poolFee, PLAN_SLIPPAGE_BPS) : undefined;
+  const estPerBuy = planQuote?.afterFee;
   const planReason =
     baseReason ??
-    (recurringAmount === 0n
-      ? "Enter an amount"
-      : belowBotMinimum
-        ? `Enter at least 1 ${CASH.symbol} per buy`
-        : recurringAmount >= 10n ** 15n
-          ? "Enter a smaller amount"
+    (recurringIn.error
+      ? "Fix the amount"
+      : recurringAmount === 0n
+        ? "Enter an amount"
+        : belowBotMinimum
+          ? `Enter at least 1 ${CASH.symbol} per buy`
           : !buyCountOk
             ? `Choose 1 to ${MAX_PLAN_BUYS} buys`
             : undefined);
@@ -280,10 +322,12 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
     if (!canPlan) return;
     // Decided before sending: the plan list refreshes once the transaction lands.
     const isFirstPlan = !!me && plans.length === 0 && !firstPlanCelebrated(me);
-    // The first buy is the next chosen weekday at 11:00 New York time; later buys keep that slot.
-    const firstBuyAt = nextSlot(Number(slotDay), DEFAULT_SLOT.time, clockSeconds());
+    // The first buy is the next chosen weekday at 11:00 New York time (or later, if the last buy is too recent);
+    // later buys keep that slot. 0 keeps an active plan's own slot.
+    const fb = firstBuyFor(clockSeconds());
+    const firstBuyAt = fb.firstBuyAt;
     const setup = planSetupCalls([{ asset, usdcPerBuy: recurringAmount, intervalSeconds, buys: buyCount, firstBuyAt }], budgets, p.routerAllowance);
-    if (await buyTx.run(setup.calls, `Recurring plan saved: ${buyCount} ${buyCount === 1 ? "buy" : "buys"}, ${slotLabel(Number(slotDay), DEFAULT_SLOT.time)} New York time.`)) {
+    if (await buyTx.run(setup.calls, `Recurring plan saved: ${buyCount} ${buyCount === 1 ? "buy" : "buys"}. First buy ${fb.due <= clockSeconds() ? "is due now" : `on ${nyDate(fb.due)}`}, around 11:00 am New York time.`)) {
       // Confirmed on chain. The very first plan is a milestone: one burst, once (audit IN-7).
       if (isFirstPlan) fireConfettiFrom(confirmRef.current, 60);
       if (me) markFirstPlan(me);
@@ -299,7 +343,10 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
     setMode("schedule");
     setPerBuy(usdcInput(x.recurring!.usdcPerBuy));
     const days = String(Math.round(x.recurring!.interval / 86400));
-    if (INTERVALS.some((i) => i.value === days)) setIntervalDays(days);
+    // An interval that is not in the list (a plan made elsewhere) is kept, as its own choice, never swapped silently.
+    setIntervalDays(days);
+    // The plan's own weekday is used until another is picked, so changing only the amount never moves the plan.
+    setSlotPicked(undefined);
     const left = String(x.recurring!.buysLeft);
     if (BUY_CHOICES.some((c) => c.value === left)) setBuyChoice(left);
     else {
@@ -342,12 +389,29 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
   };
 
   // ---- interest on idle cash
-  const earn = parseUsdc(earnAmt);
+  const earnIn = readMoney(earnAmt);
+  const earn = earnIn.value;
   const vault = p.vault ?? p.predictedVault;
   const fromWallet = earn > p.vaultUsdc ? earn - p.vaultUsdc : 0n;
+  const earnOver = ready && fromWallet > p.walletUsdc;
+  const earnReason = !viewer.canAct
+    ? "Connect your own wallet"
+    : !elig.canBuy
+      ? "Confirm where you live first"
+      : !ready
+        ? "Loading your balances…"
+        : earnIn.error
+          ? "Fix the amount"
+          : earn === 0n
+            ? "Enter an amount"
+            : earnOver
+              ? `Not enough ${CASH.symbol}`
+              : anyBusy
+                ? "Waiting for your wallet…"
+                : undefined;
 
   async function startEarning() {
-    if (!vault || !me) return;
+    if (!vault || !me || earnReason) return;
     const calls: Call[] = [];
     if (!p.vault) calls.push({ label: "Create your vault", address: ADDR.factory, abi: factoryAbi, functionName: "createVault", args: [me] });
     calls.push(...(await earnTx.withApproval(ADDR.cash, vault, fromWallet, `Allow your vault to take the ${CASH.symbol}`)));
@@ -363,7 +427,11 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
       `${CASH.symbol} and its interest are back in your wallet.`,
     );
 
-  const intervalText = INTERVALS.find((i) => i.value === interval)?.ariaLabel ?? "";
+  // A plan made elsewhere can have a rhythm that is not in the list: it shows as its own choice, never swapped silently.
+  const intervalOptions = INTERVALS.some((i) => i.value === interval)
+    ? INTERVALS
+    : [...INTERVALS, { value: interval, label: `${interval} days`, ariaLabel: `Every ${interval} days` }];
+  const intervalText = intervalOptions.find((i) => i.value === interval)?.ariaLabel ?? "";
   const dayText = SLOT_DAYS.find((d) => String(d.value) === slotDay)?.label ?? "";
   const network: ReviewItem = { label: "Network", value: NETWORK_NAME, hint: GAS_NOTE };
 
@@ -374,12 +442,12 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
       label: "You get about",
       value: estOut !== undefined ? `${fmtAsset(estOut, asset.decimals)} ${asset.symbol}` : "-",
       hint: pos.price ? `At $${fmtPrice(pos.price)} each` : undefined,
-      tip: `Estimated from the ${PRICE_SOURCE} price right now. The pool may fill a little higher or lower.`,
+      tip: `Estimated from the ${PRICE_SOURCE} price right now, after the exchange pool's own fee${poolFee !== undefined ? ` (${fmtPct(poolFee / 100)})` : ""}. The pool may fill a little higher or lower.`,
     },
     {
       label: "You get at least",
       value: amount > 0n && pos.price ? `${fmtAsset(minOnce, asset.decimals)} ${asset.symbol}` : "-",
-      tip: `The least this buy accepts: the ${PRICE_SOURCE} price minus ${fmtPct(MAX_BUY_SLIPPAGE_BPS)}. Checked on chain. If the pool would give less, the buy fails and nothing is taken.`,
+      tip: `The least this buy accepts: the ${PRICE_SOURCE} price, minus the exchange pool's fee, minus ${fmtPct(MAX_BUY_SLIPPAGE_BPS)}. Checked on chain. If the pool would give less, the buy fails and nothing is taken.`,
     },
     { label: "Fee", value: "$0.00 (0%)", hint: `One-time buys have no ${BRAND.name} fee` },
     {
@@ -401,7 +469,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
     {
       label: "You get about",
       value: estPerBuy !== undefined ? `${fmtAsset(estPerBuy, asset.decimals)} ${asset.symbol} per buy` : "-",
-      hint: "At today's price. Each buy uses the price when it runs.",
+      hint: "At today's price, after the pool fee. Each buy uses the price when it runs.",
     },
     {
       label: "Each buy gets at least",
@@ -420,11 +488,19 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
     {
       label: "Schedule",
       value: `${intervalText}, ${dayText}s`,
-      hint: "11:00 am New York time",
-      tip: "Scheduled buys run while the US market is open, when prices move least.",
+      hint: "Around 11:00 am New York time",
+      tip: "Scheduled buys run while the US market is open, when prices move least. The hour follows New York's clock, so it can shift by an hour when the clocks change.",
     },
     // Shown from the page clock (ticks every 10s); the transaction recomputes it at send time.
-    { label: "First buy", value: firstPreview > 0 ? nyDate(firstPreview) : "-" },
+    {
+      label: "First buy",
+      value: firstPreview > 0 ? (firstPreview <= now ? "Now" : nyDate(firstPreview)) : "-",
+      hint: firstBuy?.offSlot
+        ? `The earliest this plan allows, one interval after your last buy of ${asset.symbol}. It may not fall on your chosen day.`
+        : firstBuy?.waitsForLastBuy
+          ? `Waits one interval after your last buy of ${asset.symbol}`
+          : undefined,
+    },
     {
       label: "Ends after",
       value: buyCountOk ? `${buyCount} ${buyCount === 1 ? "buy" : "buys"}` : "-",
@@ -468,13 +544,14 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
         title="Invest"
         lead="Buy into your own vault, once or on a schedule."
         aside={
-          <a href={guideHref("individuals")} className="hit text-small font-semibold text-ink underline underline-offset-4 transition-colors hover:text-brand-ink">
+          <a href={guideHref("individuals")} className="hit text-small font-medium text-brand-ink underline-offset-4 hover:underline">
             How investing works
           </a>
         }
       />
 
-      {!me && <Notice>Connect a wallet to invest.</Notice>}
+      <SignedOutNotice>Connect a wallet to invest.</SignedOutNotice>
+      <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
       <EligibilityNotice address={viewer.canAct ? me : undefined} attested={elig.attested} geoBlocked={elig.geoBlocked} />
       {/* Testnet only (renders nothing on mainnet): free test ETH and tUSDG. */}
       {!viewer.readOnly && <TestnetFaucet />}
@@ -494,7 +571,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
               In your vault: {fmtAsset(pos.idle + pos.collateral, asset.decimals)} {asset.symbol}. Wallet: ${fmtUsdc(p.walletUsdc)} {CASH.symbol}.
             </span>
             {SELL_ROUTER && viewer.canAct && pos.idle + pos.wallet > 0n && (
-              <Link href={`/sell?asset=${asset.symbol}`} className="hit font-semibold text-ink underline underline-offset-4 hover:text-brand-ink">
+              <Link href={`/sell?asset=${asset.symbol}`} className="hit font-medium text-brand-ink underline-offset-4 hover:underline">
                 Sell {asset.symbol}
               </Link>
             )}
@@ -507,10 +584,10 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
           </div>
 
           <div className="mt-6">
-            {/* The main mode switch: the one selected option allowed in chartreuse (docs/DESIGN.md section 2). */}
+            {/* The main mode switch: the "strong" tone (primary fill), DIRECTION-V3 6.3. */}
             <Segmented<Mode>
               ariaLabel="How to buy"
-              tone="brand"
+              tone="strong"
               value={mode}
               onChange={(m) => {
                 setMode(m);
@@ -529,18 +606,26 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
                 label="Amount"
                 value={amt}
                 onChange={setAmt}
-                invalid={overWallet}
+                invalid={overWallet || !!amountIn.error}
                 hint={
-                  overWallet ? (
+                  amountIn.error ? (
+                    <span role="alert" className="font-medium text-danger">
+                      {amountIn.error}
+                    </span>
+                  ) : overWallet ? (
                     <span className="font-medium text-danger">
                       Not enough {CASH.symbol} in your wallet. Lower the amount or add {CASH.symbol}.
                     </span>
                   ) : (
                     <>
                       Wallet:{" "}
-                      <FillAmount onFill={() => setAmt(usdcInput(p.walletUsdc))} label={`Use all ${CASH.symbol} in your wallet`}>
-                        ${fmtUsdc(p.walletUsdc)}
-                      </FillAmount>
+                      {ready ? (
+                        <FillAmount onFill={() => setAmt(usdcInput(p.walletUsdc))} label={`Use all ${CASH.symbol} in your wallet`}>
+                          ${fmtUsdc(p.walletUsdc)}
+                        </FillAmount>
+                      ) : (
+                        "…"
+                      )}
                       .
                     </>
                   )
@@ -560,15 +645,23 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
                 label="Each time"
                 value={perBuy}
                 onChange={setPerBuy}
-                invalid={belowBotMinimum}
-                hint={belowBotMinimum ? <span className="font-medium text-danger">Recurring buys start at 1 {CASH.symbol} per buy.</span> : undefined}
+                invalid={belowBotMinimum || !!recurringIn.error}
+                hint={
+                  recurringIn.error ? (
+                    <span role="alert" className="font-medium text-danger">
+                      {recurringIn.error}
+                    </span>
+                  ) : belowBotMinimum ? (
+                    <span className="font-medium text-danger">Recurring buys start at 1 {CASH.symbol} per buy.</span>
+                  ) : undefined
+                }
               />
-              <Segmented label="How often" value={interval} onChange={setIntervalDays} options={INTERVALS} />
+              <Segmented label="How often" value={interval} onChange={setIntervalDays} options={intervalOptions} />
               <Segmented
-                label="Day (11:00 am New York)"
+                label="Day (around 11:00 am New York)"
                 compact
                 value={slotDay}
-                onChange={setSlotDay}
+                onChange={setSlotPicked}
                 options={SLOT_DAYS.map((d) => ({ value: String(d.value), label: d.label.slice(0, 3), ariaLabel: d.label }))}
               />
               <div>
@@ -596,6 +689,20 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
                     />
                   </div>
                 )}
+                {/* A picture of the plan's length (DIRECTION-V3 6.7.1): one dot per buy, up to 52. Decorative;
+                    the count is in the chips and in the review below. */}
+                {buyCountOk && (
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2" aria-hidden>
+                    {/* 26 dots a row is 308px wide: more than a 320px phone's card. Phones get 13 a row. */}
+                    <span className="sm:hidden">
+                      <DotGrid done={0} left={buyCount} perRow={13} />
+                    </span>
+                    <span className="hidden sm:block">
+                      <DotGrid done={0} left={buyCount} perRow={26} />
+                    </span>
+                    {dotScaleNote(buyCount) && <span className="text-caption text-muted">{dotScaleNote(buyCount)}</span>}
+                  </div>
+                )}
               </div>
               <ReviewPanel title={pos.recurring ? "Your new plan" : "Your plan"} items={planItems} />
               <div>
@@ -610,7 +717,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
 
         {/* The chart sits beside the form on large screens and behind "Show chart" on phones (audit IN-3).
             While hidden it loads nothing: the TradingView frame mounts only once its box is in view. */}
-        <div className="grid gap-4 lg:sticky lg:top-24 lg:col-span-5">
+        <div className="grid gap-4 lg:sticky lg:top-28 lg:col-span-5">
           <Button
             variant="secondary"
             className="w-full lg:hidden"
@@ -640,7 +747,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
                   ? "You have no plans running, so you can remove it."
                   : `Lower it to exactly what your plans still need ($${fmtUsdc(plansNeed)}). Your plans keep running.`}
               </p>
-              <Button className="mt-3" size="sm" variant="secondary" disabled={!viewer.canAct || anyBusy} onClick={lowerApproval}>
+              <Button className="mt-3" size="sm" variant="secondary" disabled={!viewer.canAct || !ready || anyBusy} onClick={lowerApproval}>
                 {plansNeed === 0n ? "Remove approval" : "Lower approval"}
               </Button>
             </Notice>
@@ -649,7 +756,14 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
         )}
         {/* The approval box goes away once the approval is fixed, so its result then shows here. */}
         {!approvalBoxShown && <TxStatus state={approvalTx.state} />}
-        {plans.length === 0 ? (
+        {me && !ready ? (
+          <div aria-busy="true">
+            <p className="sr-only" role="status">
+              Loading your plans…
+            </p>
+            <Skeleton className="h-16" />
+          </div>
+        ) : plans.length === 0 ? (
           <Empty>No recurring buys yet. Start one above and it runs on its own.</Empty>
         ) : (
           <div className="divide-y divide-line">
@@ -661,7 +775,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
               <div className="py-3">
                 <Notice tone="warn">
                   Your wallet approval is ${fmtUsdc(plansNeed - p.routerAllowance)} short of what your plans still need, so the last buys would not run.{" "}
-                  <Button size="sm" variant="secondary" disabled={!viewer.canAct || anyBusy} onClick={fixApproval}>
+                  <Button size="sm" variant="secondary" disabled={!viewer.canAct || !ready || anyBusy} onClick={fixApproval}>
                     Approve ${fmtUsdc(plansNeed)}
                   </Button>
                 </Notice>
@@ -696,13 +810,22 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <Button size="sm" variant="secondary" disabled={!viewer.canAct || !elig.canBuy || !due || anyBusy} onClick={() => runPlan(x)}>
+                      {/* Run now waits while the price is not fresh, the wallet holds less than one buy, or the approval is
+                          smaller than one buy: the page already says why below, and the buy would only revert (audit I-10). */}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Run the ${x.asset.name} buy now`}
+                        disabled={!viewer.canAct || !elig.canBuy || !ready || !due || !!waiting || short || (!unlimitedApproval && p.routerAllowance < r.usdcPerBuy) || anyBusy}
+                        onClick={() => runPlan(x)}
+                      >
                         Run now
                       </Button>
-                      <Button size="sm" variant="ghost" disabled={!viewer.canAct || anyBusy} onClick={() => editPlan(x)}>
+                      <Button size="sm" variant="ghost" aria-label={`Change the ${x.asset.name} plan`} disabled={!viewer.canAct || anyBusy} onClick={() => editPlan(x)}>
                         Change
                       </Button>
-                      <Button size="sm" variant="danger" disabled={!viewer.canAct || anyBusy} onClick={() => cancelPlan(x)}>
+                      {/* Cancelling also lowers the approval to what the other plans need, so it waits for the plans to be read. */}
+                      <Button size="sm" variant="danger" aria-label={`Cancel the ${x.asset.name} plan`} disabled={!viewer.canAct || !ready || anyBusy} onClick={() => cancelPlan(x)}>
                         Cancel
                       </Button>
                     </div>
@@ -784,7 +907,17 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
               suffix={CASH.symbol}
               value={earnAmt}
               onChange={(e) => setEarnAmt(e.target.value)}
+              aria-invalid={!!earnIn.error || earnOver || undefined}
               hint={
+                earnIn.error ? (
+                  <span role="alert" className="font-medium text-danger">
+                    {earnIn.error}
+                  </span>
+                ) : earnOver ? (
+                  <span role="alert" className="font-medium text-danger">
+                    Your vault and wallet together hold ${fmtUsdc(p.vaultUsdc + p.walletUsdc)} {CASH.symbol}. Lower the amount.
+                  </span>
+                ) : (
                 <>
                   {fromWallet > 0n ? `${fmtUsdc(fromWallet)} ${CASH.symbol} will come from your wallet.` : `Uses ${CASH.symbol} already in your vault first.`}{" "}
                   {p.vaultUsdc > 0n && (
@@ -795,12 +928,13 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
                   Vault and wallet:{" "}
                   <FillAmount onFill={() => setEarnAmt(usdcInput(p.vaultUsdc + p.walletUsdc))}>${fmtUsdc(p.vaultUsdc + p.walletUsdc)}</FillAmount>
                 </>
+                )
               }
             />
-            <Button variant="ink" disabled={!viewer.canAct || !elig.canBuy || earn === 0n || fromWallet > p.walletUsdc || anyBusy} onClick={startEarning}>
-              Start earning
+            <Button variant="secondary" disabled={earnReason !== undefined} onClick={startEarning}>
+              {earnReason === "Waiting for your wallet…" || earnReason === undefined ? "Start earning" : earnReason}
             </Button>
-            <Button variant="secondary" disabled={!viewer.canAct || p.earning === 0n || anyBusy} onClick={stopEarning}>
+            <Button variant="secondary" disabled={!viewer.canAct || !ready || p.earning === 0n || anyBusy} onClick={stopEarning}>
               Take it all back
             </Button>
           </div>

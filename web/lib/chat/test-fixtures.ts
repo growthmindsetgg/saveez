@@ -55,9 +55,10 @@ export function ctx(over: Partial<BuildContext> = {}): BuildContext {
     routerAllowance: 0n,
     vaultUsdcAllowance: 0n,
     assetAllowance: { toVault: 0n },
-    quotes: {},
     nowSec: 1_800_000_000,
     ...over,
+    // A 0.3% pool fee unless a test says otherwise (PriceGuard.poolFeeOf, audit C-01).
+    quotes: { poolFee: 3000, ...(over.quotes ?? {}) },
   };
 }
 

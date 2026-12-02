@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount, useSignMessage } from "wagmi";
 import { buildSignInMessage } from "./signin";
 import { shortAddr } from "./format";
 import { refreshAll } from "./refresh";
 import { businessInput, firstProblem, type BusinessInput } from "./business";
+import { useWallet } from "./useWallet";
+import { normalizeSalary } from "./team-salary";
 
 /** An API error with the server's machine-readable code ("backend_not_configured", "sign_in_required", ...). */
 export class ApiError extends Error {
@@ -113,7 +115,15 @@ export async function saveUsername(username: string) {
   return api<{ username: string }>("/api/profile", { method: "POST", body: JSON.stringify({ username }) });
 }
 
-export type TeamMember = { wallet: string; name: string; role: string; salary: string; status?: "invited" | "accepted" };
+export type TeamMember = {
+  wallet: string;
+  name: string;
+  role: string;
+  salary: string;
+  status?: "invited" | "accepted";
+  /** Saved on this device but not yet in the account (its copy after sign-in failed). Show a "Not saved to your account" badge (red audit R2-A08). */
+  notSaved?: boolean;
+};
 /** A new team member: by wallet address, or by SaveEZ ID (`id`, resolved on the server; needs the database). */
 export type NewMember = { wallet?: string; id?: string; name: string; role: string; salary: string };
 
@@ -154,7 +164,49 @@ export function useTeam(employer: string | undefined, useDatabase: boolean) {
     enabled: !!employer && useDatabase,
   });
 
-  const team = useDatabase ? (remote.data ?? []) : local;
+  // With the database: the account's list, plus anyone still only on this device (their copy failed),
+  // marked notSaved so they are never silently hidden (red audit R2-A08).
+  const remoteList = remote.data ?? [];
+  const remoteWallets = new Set(remoteList.map((m) => m.wallet.toLowerCase()));
+  const team = useDatabase ? [...remoteList, ...local.filter((m) => !remoteWallets.has(m.wallet.toLowerCase())).map((m) => ({ ...m, notSaved: true }))] : local;
+  const [copyError, setCopyError] = useState<string>();
+
+  // Red audit P-06: people added while signed out ("Saved on this device until you sign in") are copied
+  // to the account database once it answers, then the device copy is cleared. Once per employer; a
+  // failed copy keeps the device list so nothing is lost and it is tried again on the next visit.
+  const copying = useRef<string | null>(null);
+  useEffect(() => {
+    if (!useDatabase || !key || !remote.isSuccess || local.length === 0 || copying.current === key) return;
+    copying.current = key;
+    const known = new Set((remote.data ?? []).map((m) => m.wallet.toLowerCase()));
+    const missing = local.filter((m) => !known.has(m.wallet.toLowerCase()));
+    void (async () => {
+      const failed: TeamMember[] = [];
+      for (const m of missing) {
+        // The salary as the database accepts it ("$100" -> "100", ".5" -> "0.5"); R2-A08.
+        const salary = normalizeSalary(m.salary);
+        if (!salary) {
+          failed.push(m);
+          continue;
+        }
+        try {
+          await api("/api/employees", { method: "POST", body: JSON.stringify({ wallet: m.wallet, name: m.name, role: m.role, salary }) });
+        } catch {
+          failed.push(m);
+        }
+      }
+      if (missing.length > 0) await queryClient.invalidateQueries({ queryKey: ["team"] });
+      // Keep only the people whose copy failed on this device; they stay listed with notSaved.
+      try {
+        if (failed.length === 0) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, JSON.stringify(failed));
+      } catch {
+        /* private window: nothing stored to update */
+      }
+      setLocal(failed);
+      setCopyError(failed.length > 0 ? `${failed.length} ${failed.length === 1 ? "person is" : "people are"} saved on this device only and could not be added to your account. Check the salary and save again.` : undefined);
+    })();
+  }, [useDatabase, key, remote.isSuccess, remote.data, local, queryClient]);
 
   const writeLocal = useCallback(
     (next: TeamMember[]) => {
@@ -171,14 +223,16 @@ export function useTeam(employer: string | undefined, useDatabase: boolean) {
   /** Add someone, or update them if they are already on the list (their invited or accepted status is kept). */
   const save = useCallback(
     async (member: NewMember) => {
-      const body = { name: member.name, role: member.role, salary: member.salary, ...(member.id ? { id: member.id } : { wallet: member.wallet }) };
+      const body = { name: member.name, role: member.role, salary: normalizeSalary(member.salary) ?? member.salary, ...(member.id ? { id: member.id } : { wallet: member.wallet }) };
       if (useDatabase) {
         await api("/api/employees", { method: "POST", body: JSON.stringify(body) });
         await queryClient.invalidateQueries({ queryKey: ["team"] });
       } else if (key) {
         if (!member.wallet) throw new Error("Without the SaveEZ database, add people by wallet address.");
         const wallet = member.wallet;
-        const next = [...local.filter((m) => m.wallet.toLowerCase() !== wallet.toLowerCase()), { wallet, name: member.name, role: member.role, salary: member.salary }];
+        // Stored in the plain form, so a later copy to the account database never fails on "$100" (R2-A08).
+        const salary = normalizeSalary(member.salary) ?? member.salary;
+        const next = [...local.filter((m) => m.wallet.toLowerCase() !== wallet.toLowerCase()), { wallet, name: member.name, role: member.role, salary }];
         writeLocal(next);
       }
     },
@@ -216,7 +270,7 @@ export function useTeam(employer: string | undefined, useDatabase: boolean) {
     update,
     remove,
     loading: useDatabase && remote.isLoading,
-    error: useDatabase && remote.error ? (remote.error as Error).message : undefined,
+    error: useDatabase && remote.error ? (remote.error as Error).message : copyError,
     saved: useDatabase ? "database" : "browser",
   };
 }
@@ -354,7 +408,8 @@ export function homeFor(modeOrRole: Mode | Role | undefined, role?: Role): strin
  *   profile opens as the owner.
  */
 export function useAccountState() {
-  const { address, isConnected } = useAccount();
+  // Stays connected while a "Switch wallet" request is open (red audit R2-A01, lib/useWallet.ts).
+  const { address, isConnected } = useWallet();
   const session = useSession();
   const local = useLocalMode(address);
   const me = useQuery({

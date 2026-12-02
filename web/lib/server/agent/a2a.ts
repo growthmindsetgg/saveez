@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { logAgentPrepare } from "../points/prepares.ts";
 import { CASH_SYMBOL, NETWORK_INFO } from "./env.ts";
 import { RPC, rpcError, type RpcResponse } from "./mcp.ts";
 import { buysFor } from "../../actions.ts";
@@ -252,6 +253,7 @@ export async function handleA2a(msg: unknown, deps: AgentDeps, opts: RunOptions 
     }
     const result = await runTool(tool, args, deps, opts);
     void trackAgentToolCall(tool, "a2a");
+    logAgentPrepare(result, { surface: "a2a", tool });
     let reply = describe(tool, result);
     // A blocked country gets the reason instead of a pre-filled transaction call.
     // Selling and cancelling orders are exits: their suggestion stays, whatever the country.

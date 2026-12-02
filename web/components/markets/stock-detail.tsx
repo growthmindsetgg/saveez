@@ -114,7 +114,7 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
               On the test network this buys {asset.symbol}, a test token, with test {CASH.symbol}. It has no value.
             </p>
           )}
-          <Link href={`/invest?asset=${encodeURIComponent(asset.symbol)}`} className={buttonClass(primary ? "primary" : "ink", "lg", "w-full")}>
+          <Link href={`/invest?asset=${encodeURIComponent(asset.symbol)}`} className={buttonClass(primary ? "primary" : "secondary", "lg", "w-full")}>
             Start a SIP
           </Link>
           <p className="text-caption text-muted">
@@ -281,7 +281,7 @@ function TokenFacts({ m }: { m: StockAggregate }) {
 }
 
 function Detail({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
-  // One chartreuse button per view: when the buy panel is live it owns it, and "Start a SIP" goes ink.
+  // One primary button per view: when the buy panel is live it owns it, and "Start a SIP" goes secondary.
   const buyLive = buyEnabled && m.token.buyable;
   const held = SELL_ROUTER ? assetBySymbol(m.ticker) : undefined;
   return (
@@ -302,7 +302,7 @@ function Detail({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
           <InvestCard m={m} primary={!buyLive} />
           {buyEnabled ? <BuyPanel ticker={m.ticker} buyEnabled={buyEnabled} buyable={m.token.buyable} /> : <BuyOffNotice />}
           {held && (
-            <Link href={`/sell?asset=${held.symbol}`} className="hit block text-center text-small font-semibold text-ink underline underline-offset-4 hover:text-brand-ink">
+            <Link href={`/sell?asset=${held.symbol}`} className="hit block text-center text-small font-medium text-brand-ink underline-offset-4 hover:underline">
               Hold {held.symbol} in {BRAND.name}? Sell it
             </Link>
           )}

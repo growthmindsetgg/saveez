@@ -45,7 +45,9 @@ export function toSipLegs(plan: Plan, shareBps: number, maxLegs = MAX_LEGS): Sip
 
 /** Splits a cash amount (USDG, 6 decimals) across the plan. The cushion part and rounding dust stay as cash. */
 export function splitAmount(plan: Plan, usdc: bigint): { buys: { ticker: string; usdc: bigint }[]; cash: bigint } {
-  if (usdc < 0n) throw new Error("amount must not be negative");
+  // A negative or zero amount splits into nothing. It never throws: this runs while a page renders, and a throw there
+  // replaces the whole page with an error screen (audit I-01). Pages also read the field through lib/money-input.ts.
+  if (usdc <= 0n) return { buys: [], cash: 0n };
   const buys = plan.holdings
     .map((h) => ({ ticker: h.ticker, usdc: (usdc * BigInt(h.bps)) / 10_000n }))
     .filter((b) => b.usdc > 0n);

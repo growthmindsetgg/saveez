@@ -44,10 +44,10 @@ export const MARKET_NET_LABEL = `${NETWORKS.robinhood.name} mainnet (chain id ${
 /** The read tools that work before the SaveEZ contracts are deployed (market data and explanations). */
 export const MARKET_TOOLS = ["list_assets", "search_markets", "get_quote", "get_stock_aggregate", "explain"] as const;
 /** The tools that need the SaveEZ contracts: they answer `not_deployed` until launch. */
-export const LAUNCH_TOOLS = ["prepare_buy", "prepare_sip_plan", "prepare_deposit", "prepare_sell", "prepare_limit_sell", "prepare_cancel_order", "get_portfolio", "get_orders"] as const;
+export const LAUNCH_TOOLS = ["prepare_buy", "prepare_sip_plan", "prepare_deposit", "prepare_sell", "prepare_limit_sell", "prepare_cancel_order", "prepare_borrow", "prepare_repay", "prepare_lock", "prepare_rebalance", "get_portfolio", "get_orders"] as const;
 
 /** The refusal every transaction tool gives while the SaveEZ contracts are not deployed. */
-export const NOT_DEPLOYED_REASON = `SaveEZ contracts are not deployed on ${NETWORK_NAME} yet; market data tools work. Transaction tools (prepare_buy, prepare_sip_plan, prepare_deposit, prepare_sell, prepare_limit_sell, prepare_cancel_order), get_portfolio and get_orders open at launch. Use ${MARKET_TOOLS.join(", ")} now.`;
+export const NOT_DEPLOYED_REASON = `SaveEZ contracts are not deployed on ${NETWORK_NAME} yet; market data tools work. Transaction tools (prepare_buy, prepare_sip_plan, prepare_deposit, prepare_sell, prepare_limit_sell, prepare_cancel_order, prepare_borrow, prepare_repay, prepare_lock, prepare_rebalance), get_portfolio and get_orders open at launch. Use ${MARKET_TOOLS.join(", ")} now.`;
 
 /**
  * True when SaveEZ contracts exist on the selected network. lib/contracts.ts exports IS_DEPLOYED;
@@ -71,7 +71,7 @@ export function contractsDeployed(): { ok: true } | { ok: false; reason: string 
 export function launchStatus(deployed = contractsDeployed().ok): string {
   return deployed
     ? `Status: live on ${NET_LABEL}. Every tool works; prepare_* return unsigned transactions.`
-    : `Status: SaveEZ contracts are not deployed on ${NETWORK_NAME} yet. Read-only market tools work now (${MARKET_TOOLS.join(", ")}). Transaction tools (prepare_buy, prepare_sip_plan, prepare_deposit, prepare_sell, prepare_limit_sell, prepare_cancel_order), get_portfolio and get_orders open at launch; until then they answer with code "not_deployed".`;
+    : `Status: SaveEZ contracts are not deployed on ${NETWORK_NAME} yet. Read-only market tools work now (${MARKET_TOOLS.join(", ")}). Transaction tools (prepare_buy, prepare_sip_plan, prepare_deposit, prepare_sell, prepare_limit_sell, prepare_cancel_order, prepare_borrow, prepare_repay, prepare_lock, prepare_rebalance), get_portfolio and get_orders open at launch; until then they answer with code "not_deployed".`;
 }
 
 /**

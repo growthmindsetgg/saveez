@@ -55,7 +55,7 @@ async function AdminGate({ searchParams }: Props) {
   if (!cfg.ok) {
     return (
       <Card>
-        <p className="text-[15px] font-bold text-ink">Admin is not configured.</p>
+        <p className="text-[15px] font-semibold text-ink">Admin is not configured.</p>
       </Card>
     );
   }
@@ -80,7 +80,7 @@ function LoginForm({ message }: { message?: string }) {
     <Card className="mx-auto max-w-[420px]">
       <form action="/api/admin/login" method="post" className="space-y-4">
         <div>
-          <label htmlFor="admin-password" className="block text-[14px] font-bold text-ink">
+          <label htmlFor="admin-password" className="block text-[14px] font-semibold text-ink">
             Password
           </label>
           <input
@@ -92,7 +92,7 @@ function LoginForm({ message }: { message?: string }) {
             autoComplete="current-password"
             autoFocus
             aria-describedby={message ? "admin-error" : undefined}
-            className="mt-2 min-h-11 w-full rounded-[12px] border-2 border-outline bg-popover px-3 text-[16px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="mt-2 min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-[16px] text-ink outline-none focus-visible:border-focus focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--focus)_18%,transparent)]"
           />
         </div>
         {message && (

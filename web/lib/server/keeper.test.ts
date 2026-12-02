@@ -30,6 +30,8 @@ import {
   pruneBook,
   refundExpiredGifts,
   scanSellOrders,
+  overcommitted,
+  fundingKey,
   scheduleDecision,
   sellOrderStep,
   simulateThenSend,
@@ -493,4 +495,25 @@ test("orders: the stored scan offset survives a round trip and older memory with
   assert.equal(parseMemory({ scheduleCursor: 1, planOffset: 0, book: {}, orderOffset: 300 }).orderOffset, 300);
   assert.deepEqual(parseMemory({ scheduleCursor: 2, planOffset: 5, book: {} }), { scheduleCursor: 2, planOffset: 5, book: {} });
   assert.equal(parseMemory({ orderOffset: -1 }).orderOffset, undefined);
+});
+
+test("orders: fills that each fit alone but not together are dropped before any send (oldest kept)", async () => {
+  const orders = [order(1n, { createdAt: 10 }), order(2n, { createdAt: 20 }), order(3n, { createdAt: 30, source: 1 })];
+  const checks = new Map<bigint, FillState | undefined>(orders.map((o) => [o.id, fillOk()]));
+  const c = fakeChain(orders, checks);
+  const free = new Map<string, bigint | undefined>([
+    [fundingKey(orders[0]), orders[0].amount],
+    [fundingKey(orders[2]), undefined],
+  ]);
+  const scan = await scanSellOrders({ ...c.deps, free: async () => free }, 0);
+  assert.deepEqual(
+    scan.fills.map((t) => t.id),
+    ["1", "3"],
+    "order 2 would only revert after order 1 fills; order 3's balance is unknown, so the simulation decides",
+  );
+  assert.equal(c.skipped.filter((s) => s === "order-no-balance-together").length, 1);
+  // A failed balance read keeps every fill.
+  const kept = await scanSellOrders({ ...fakeChain(orders, checks).deps, free: async () => Promise.reject(new Error("rpc")) }, 0);
+  assert.equal(kept.fills.length, 3);
+  assert.deepEqual([...overcommitted(orders, new Map([[fundingKey(orders[0]), 2n * orders[0].amount]]))], []);
 });

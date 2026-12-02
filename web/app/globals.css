@@ -1,132 +1,221 @@
 @import "tailwindcss";
 
 /*
-  SaveEZ design system: "Neon Block", v2 (docs/DESIGN.md, docs/design/DIRECTION-V2.md).
+  SaveEZ design system, v3 (docs/design/DIRECTION-V3.md): ink and paper.
 
-  Chartreuse, black edges, hard offset shadows that all fall the same way (down and right), cobalt as
-  the second colour. v2 rations the loud parts: every surface is Poster, Block or Flat (DESIGN.md),
-  and Flat (hairline or no border, no shadow) is the default. Every colour is a semantic token that
-  flips between light and dark, so pages never hard-code a theme.
+  A calm investing app: a dark ink sidebar, one professional sans (Hanken Grotesk), soft layered
+  depth (1px hairlines plus soft shadows, never offset black shadows), cobalt for data and links,
+  and chartreuse used only as light on ink: the logo, the active marker, the signature dot grid
+  and one highlight per chart. Every colour is a semantic token that flips between light and dark,
+  so pages never hard-code a theme.
 
   How the theme is chosen:
     1. By default the site follows the operating system (prefers-color-scheme).
     2. The theme switch sets data-theme="light" or "dark" on <html> to override it.
 
   Colour roles (use the role, not the hue):
-    canvas        page background
-    surface       cards, table containers
-    popover       tooltips, menus
-    sunken        segmented tracks, skeletons, inner review panels, neutral chips
-    ink / ink-soft / muted   text, strongest to quietest (muted passes AA on canvas, surface, sunken)
-    icon-quiet    the (i) glyph and chevrons (3:1, not for text)
-    faint         quiet small text and placeholders (AA 4.5:1 on surface, popover, canvas and sunken)
-    cents         the dimmed cents in big money figures (large text only)
-    flame         the hot streak flame tile (same in both themes, black icon on it)
-    line / line-soft  Flat card edges, hairlines and row dividers (decorative)
-    line-strong   functional edges: inputs, selects, unselected chips, checkboxes (3:1 in both themes)
-    rim           the 2px Block edge (black in both themes): primary button, the one hero card
-    outline       hard shadows (black in both themes). `bg-outline` stays black.
-    edge          what the older `border-outline` class draws: black on light, a light cobalt line on
-                  dark (3:1), so legacy outlined markup stays visible in dark mode
-    brand         chartreuse FILL: primary button, selected main option, one data highlight, Poster.
-                  Text on it is on-brand (black). Never a text colour on light surfaces: use brand-ink.
-    brand-ink     accent TEXT and links: cobalt on light, chartreuse on dark
-    cobalt        the second colour as a fill (white text on it passes AA)
+    canvas / surface / popover / sunken   page, cards, menus, tracks and review panels
+    ink / ink-soft / muted / faint        text, strongest to quietest (all pass AA on their grounds)
+    icon-quiet    icons and chevrons (3:1, not for text)
+    cents         the dimmed cents in the one hero figure (large text only)
+    line / line-soft  card edges and row dividers (decorative)
+    line-strong   functional edges: inputs, unselected chips, checkboxes (3:1 in both themes)
+    primary       the primary button: ink on light, near-white on dark (text: on-primary)
+    brand         chartreuse. Only on ink grounds (rail, dark theme, landing stage, logo tile,
+                  avatar, earned badge disc) and as one highlighted data point with an ink ring.
+                  Never a button fill, an edge or a text colour on a light surface (1.16:1).
+    brand-ink     links and accent text: cobalt on light, light cobalt on dark
+    cobalt        the second colour as a fill (white text on it passes AA); cobalt-soft for info
+    rail-*        the ink sidebar, the same in both themes
+    data-1..5     the one-hue chart ramp (cobalt family); data-highlight is the one chartreuse point
     grow/warn/danger (+ -soft)  status colours. Gains always carry a sign or arrow, never colour alone.
+    rim, edge, outline, flame   legacy names, remapped so older markup calms down by itself
 
-  Contrast (WCAG 2, computed for these values):
-    light  ink 18.3 on canvas; muted 7.2 surface / 6.7 canvas / 6.1 sunken; faint 5.4 / 5.1 / 4.7;
-           line-strong 4.0 surface / 3.7 canvas / 3.4 sunken; brand-ink 6.7 surface
-    dark   ink 17.1 on canvas; muted 7.4 surface / 6.5 popover; faint 6.0 / 5.2;
-           line-strong and edge 3.8 surface / 3.3 popover / 4.3 canvas; brand-ink 14.4 surface
+  Contrast (WCAG 2, DIRECTION-V3 3.3): light ink 17.6 on canvas, muted 6.1, faint 4.9, cobalt 6.2,
+  line-strong 3.4 on canvas. Dark ink 17.7 on canvas, muted 7.8, faint 6.1, links 8.8,
+  line-strong 4.0. Sidebar: rail-ink 17.0, rail-muted 6.9, chartreuse 16.2.
 */
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
-  --canvas: #f6f7f1;
+  /* Neutrals: a near-neutral warm grey, not cream, not green. */
+  --canvas: #f6f6f3;
   --surface: #ffffff;
   --popover: #ffffff;
-  --sunken: #eceee4;
-  --ink: #0b0b0b;
-  --ink-soft: #2b2c27;
-  --muted: #56594d;
-  --icon-quiet: #7d8170;
-  --faint: #686b5f;
-  --cents: #80846f;
-  --line: rgb(11 11 11 / 0.1);
-  --line-soft: rgb(11 11 11 / 0.06);
-  --line-strong: #7d8074;
-  --outline: #0b0b0b;
-  --rim: #0b0b0b;
-  --edge: #0b0b0b;
-  --hover: rgb(11 11 11 / 0.045);
-  --press: rgb(11 11 11 / 0.075);
+  --sunken: #eeeeea;
+  --ink: #0f100d;
+  --ink-soft: #34362f;
+  --muted: #5c5e56;
+  --faint: #6b6d65;
+  --icon-quiet: #84867e;
+  --cents: #84867e;
+  --line: rgb(15 16 13 / 0.08);
+  --line-soft: rgb(15 16 13 / 0.05);
+  --line-strong: #84867e;
+  --hover: rgb(15 16 13 / 0.04);
+  --press: rgb(15 16 13 / 0.07);
 
+  /* Action */
+  --primary: #0f100d;
+  --primary-hover: #2b2d27;
+  --on-primary: #ffffff;
+
+  /* Brand */
   --brand: #d4ff1f;
   --brand-strong: #c3f000;
-  --brand-soft: #f4ffd6;
-  --on-brand: #0b0b0b;
-  --brand-ink: #1f3bff;
+  --on-brand: #0f100d;
+  --brand-soft: #f1fbc9;
   --cobalt: #1f3bff;
   --cobalt-strong: #1530e0;
   --on-cobalt: #ffffff;
+  --brand-ink: #1f3bff;
+  --cobalt-soft: #eef0ff;
   --focus: #1f3bff;
 
-  --grow: #087a32;
-  --grow-soft: #e2f6e8;
-  --warn: #8a4f00;
-  --warn-soft: #fff1d6;
+  /* Sidebar: ink in both themes */
+  --rail: #111210;
+  --rail-ink: #f3f4ef;
+  --rail-ink-soft: #c9cbc3;
+  --rail-muted: #9c9e95;
+  --rail-line: rgb(255 255 255 / 0.08);
+  --rail-hover: rgb(255 255 255 / 0.06);
+  --rail-active: rgb(255 255 255 / 0.09);
+  --rail-card: #1b1c19;
+  --rail-glow: rgb(59 86 255 / 0.35);
+  --stage-dot: rgb(255 255 255 / 0.07);
+
+  /* Status */
+  --grow: #0a7a3b;
+  --grow-soft: #e6f4ea;
+  --warn: #8a5200;
+  --warn-soft: #fbf1de;
   --warn-dot: #e09400;
-  --danger: #c81e36;
-  --danger-soft: #fde8eb;
-  --zone-danger: #f6c5cd;
-  --zone-warn: #fbe2b0;
-  --flame: #ff7a1a;
+  --danger: #c4253a;
+  --danger-soft: #fcebec;
+  --on-danger: #ffffff;
+  --zone-danger: #f6c9cf;
+  --zone-warn: #f7e3bb;
 
-  --split-1: #0b0b0b;
-  --split-2: #1f3bff;
-  --split-3: #9fd600;
-  --split-4: #c9cdb9;
-  --chart-line: #1f3bff;
-  --chart-area: rgb(31 59 255 / 0.05);
-  --chart-grid: rgb(11 11 11 / 0.07);
+  /* Data: one cobalt ramp */
+  --data-1: #1f3bff;
+  --data-2: #5468ff;
+  --data-3: #8a99ff;
+  --data-4: #bcc5ff;
+  --data-5: #e3e7ff;
+  --data-empty: rgb(15 16 13 / 0.07);
+  --data-highlight: #d4ff1f;
+  --chart-line: var(--data-1);
+  --chart-area: rgb(31 59 255 / 0.12);
+  --chart-grid: rgb(15 16 13 / 0.06);
+  --tooltip: #0f100d;
+  --on-tooltip: #f3f4ef;
 
-  --logo-ring: rgb(0 0 0 / 0.1);
+  /* Legacy names, remapped so older markup calms down by itself. */
+  --rim: var(--line);
+  --edge: var(--line-strong);
+  --outline: #0f100d; /* only bg-outline (avatar disc, earned badges): ink in both themes */
+  --flame: var(--ink);
+
+  --split-1: var(--data-1);
+  --split-2: var(--data-2);
+  --split-3: var(--data-3);
+  --split-4: var(--data-5);
+
+  --logo-ring: rgb(15 16 13 / 0.08);
   --logo-fg: #ffffff;
-  --logo-mono-bg: #0b0b0b;
+  --logo-mono-bg: #0f100d;
   --logo-mono-fg: #ffffff;
   --logo-coin: #f7931a;
-  --mark-bg: #e8ecda;
-  --mark-fg: #0b0b0b;
+  /* The SaveEZ mark: ink tile with a chartreuse S on light grounds, chartreuse tile with an ink S on ink. */
+  --logo-tile: #0f100d;
+  --logo-s: #d4ff1f;
+  --mark-bg: #eeeeea;
+  --mark-fg: #0f100d;
 
-  /* Radius: five steps (DESIGN.md). Exposed as rounded-xs / sm / md / lg / xl in @theme below. */
+  /* Radius (DIRECTION-V3 5.2). Exposed as rounded-xs / sm / md / lg / xl / 2xl in @theme below. */
   --r-xs: 4px;
-  --r-sm: 8px;
-  --r-md: 10px;
-  --r-lg: 14px;
-  --r-xl: 20px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-2xl: 24px;
 
-  /* Responsive type steps (the --text-* theme keys below point at these). */
+  /* Responsive type steps (the --text-* theme keys below point at these). Phones first. */
   --fs-body: 15px;
-  --fs-display-2: 30px;
-  --fs-display-1: 36px;
+  --lh-body: 22px;
+  --fs-display-2: 26px;
+  --lh-display-2: 32px;
+  --fs-display-1: 32px;
+  --lh-display-1: 38px;
 
-  /* Hard offset shadows, one light direction, whole pixels only. Pressing a control pushes it into
-     its shadow. hard-1: Block controls. hard-2: the one hero Block per screen, modals. hard-3: Poster. */
-  --hard-1: 2px 2px 0 var(--outline);
-  --hard-2: 4px 4px 0 var(--outline);
-  --hard-3: 6px 6px 0 var(--outline);
-  /* Older names now mean Flat, so legacy markup calms down by itself. Promote real Blocks by hand
-     with border-2 border-rim shadow-hard-1/2. */
-  --shadow-card: 0 0 transparent;
-  --shadow-pill: 0 0 transparent;
-  --shadow-pop: 4px 4px 0 var(--outline);
-  --shadow-xs: 0 0 transparent;
-  --shadow-sm: 0 0 transparent;
-  --shadow-md: var(--shadow-pop);
-  --shadow-lg: 6px 6px 0 var(--outline);
-  --shadow-brand: var(--hard-1);
+  /* Soft, layered, ink-tinted shadows. No offset black shadows, no exceptions. */
+  --shadow-xs: 0 1px 1px rgb(15 16 13 / 0.04), 0 1px 2px -1px rgb(15 16 13 / 0.06);
+  --shadow-sm: 0 1px 1px rgb(15 16 13 / 0.04), 0 2px 4px -1px rgb(15 16 13 / 0.05), 0 6px 14px -6px rgb(15 16 13 / 0.07);
+  --shadow-md: 0 1px 2px rgb(15 16 13 / 0.06), 0 6px 12px -4px rgb(15 16 13 / 0.08), 0 16px 32px -12px rgb(15 16 13 / 0.18);
+  --shadow-lg: 0 2px 4px rgb(15 16 13 / 0.06), 0 12px 24px -8px rgb(15 16 13 / 0.12), 0 32px 64px -20px rgb(15 16 13 / 0.30);
+  /* Legacy names now point at the soft set, so every page changes at once. */
+  --hard-1: var(--shadow-xs);
+  --hard-2: var(--shadow-sm);
+  --hard-3: var(--shadow-lg);
+  --shadow-pop: var(--shadow-md);
+  --shadow-pill: none;
+  --shadow-brand: none;
+  /* The segmented thumb: a soft lift plus a hairline ring. */
+  --shadow-thumb: var(--shadow-xs), 0 0 0 1px var(--line);
+  /* The segmented thumb's fill: surface on light; a step lighter than surface on dark, so it reads on the sunken track. */
+  --thumb: #ffffff;
+
+  /* ---- Finish layer (docs/design/FINISH-LAYER.md 3.1): one light, above and slightly left. ---- */
+  --light-angle: 160deg;
+  /* Satin card */
+  --card-face: linear-gradient(180deg, #ffffff 0%, #fcfcfa 100%);
+  --line-under: rgb(15 16 13 / 0.12);
+  --shadow-card: var(--shadow-sm);
+  --shadow-card-hover: 0 1px 1px rgb(15 16 13 / 0.05), 0 3px 6px -2px rgb(15 16 13 / 0.07), 0 10px 20px -8px rgb(15 16 13 / 0.10);
+  /* Lacquer on ink */
+  --hi-ink: rgb(255 255 255 / 0.14);
+  --lo-ink: rgb(0 0 0 / 0.40);
+  --catch: rgb(255 255 255 / 0.22);
+  --catch-sheet: rgb(255 255 255 / 0.70);
+  /* Primary button (ink in light theme) */
+  --primary-face: linear-gradient(180deg, #2a2c26 0%, #0f100d 100%);
+  --primary-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 70%);
+  --primary-ring: #0f100d;
+  --primary-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    inset 0 -1px 0 rgb(0 0 0 / 0.50),
+    0 0 0 1px var(--primary-ring),
+    0 1px 2px rgb(15 16 13 / 0.24),
+    0 6px 14px -6px rgb(15 16 13 / 0.40);
+  --primary-shadow-press:
+    inset 0 2px 4px rgb(0 0 0 / 0.45),
+    0 0 0 1px var(--primary-ring);
+  /* Vault card and stage (satin metal on ink) */
+  --vault-base: linear-gradient(180deg, #1d1e1a 0%, #0e0f0c 100%);
+  --vault-key: radial-gradient(120% 90% at 0% 0%, rgb(255 255 255 / 0.10), rgb(255 255 255 / 0) 55%);
+  --vault-window: linear-gradient(115deg, transparent 0 34%, rgb(255 255 255 / 0.05) 34.5% 41%, transparent 41.5%);
+  --vault-brush: repeating-linear-gradient(0deg, rgb(255 255 255 / 0.014) 0 1px, transparent 1px 3px);
+  --vault-sweep: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.07) 50%, transparent 58%);
+  --shadow-vault: 0 1px 2px rgb(15 16 13 / 0.10), 0 10px 20px -8px rgb(15 16 13 / 0.20), 0 28px 56px -24px rgb(15 16 13 / 0.45);
+  --shadow-sheet-on-ink: 0 0 0 1px rgb(0 0 0 / 0.35), 0 18px 36px -18px rgb(0 0 0 / 0.55), 0 40px 80px -24px rgb(0 0 0 / 0.60);
+  /* Grain: white specks (about 5% average). Ink surfaces only. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .1 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* Rail */
+  --rail-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.035), rgb(255 255 255 / 0) 30%);
+  --rail-key: radial-gradient(140% 50% at 0% 0%, rgb(255 255 255 / 0.04), rgb(255 255 255 / 0) 60%);
+  --rail-key-active: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.40);
+  --rail-vignette: radial-gradient(150% 90% at 50% 40%, transparent 55%, rgb(0 0 0 / 0.28) 100%);
+  /* Static gloss for data marks and pills */
+  --gloss: rgb(255 255 255 / 0.22);
+  --gloss-pill: linear-gradient(180deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0) 55%);
+  --bead-hi: rgb(255 255 255 / 0.38);
+  --point-halo: color-mix(in oklab, var(--data-1) 16%, transparent);
+  /* Enamel and lacquer discs (R10) */
+  --disc-face: radial-gradient(80% 80% at 40% 0%, #34362f, #0f100d);
+  /* Focus light */
+  --focus-halo: 0 0 0 4px color-mix(in srgb, var(--focus) 18%, transparent);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
 
   color-scheme: light;
 }
@@ -134,173 +223,258 @@
 @media (min-width: 640px) {
   :root {
     --fs-body: 14px;
-    --fs-display-2: 36px;
-    --fs-display-1: 48px;
+    --lh-body: 20px;
+    --fs-display-2: 28px;
+    --lh-display-2: 34px;
+    --fs-display-1: 40px;
+    --lh-display-1: 44px;
   }
 }
 
-/* Dark values (ink blue night), written twice: once for "follow the system", once for the override. */
+/* Dark values (warm graphite), written twice: once for "follow the system", once for the override. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --canvas: #0a0f2e;
-    --surface: #121a45;
-    --popover: #1a2456;
-    --sunken: #0d1338;
-    --ink: #f2f4ff;
-    --ink-soft: #d3d8f0;
-    --muted: #a3abd6;
-    --icon-quiet: #8c97d4;
-    --faint: #8f98c9;
-    --cents: #8f9ad6;
-    --line: rgb(255 255 255 / 0.12);
-    --line-soft: rgb(255 255 255 / 0.07);
-    --line-strong: #6a74b3;
-    --outline: #000000;
-    --rim: #000000;
-    --edge: #6a74b3;
+    --canvas: #0b0c0a;
+    --surface: #141512;
+    --popover: #1b1c19;
+    --sunken: #10110e;
+    --ink: #f3f4ef;
+    --ink-soft: #d3d5cd;
+    --muted: #a2a49b;
+    --faint: #8e9087;
+    --icon-quiet: #6f7169;
+    --cents: #8e9087;
+    --line: rgb(255 255 255 / 0.08);
+    --line-soft: rgb(255 255 255 / 0.05);
+    --line-strong: #6f7169;
     --hover: rgb(255 255 255 / 0.05);
-    --press: rgb(255 255 255 / 0.09);
+    --press: rgb(255 255 255 / 0.08);
+
+    --primary: #f3f4ef;
+    --primary-hover: #dadcd4;
+    --on-primary: #0f100d;
 
     --brand: #d4ff1f;
     --brand-strong: #e2ff5c;
-    --brand-soft: #1f2a5c;
-    --on-brand: #0b0b0b;
-    --brand-ink: #d4ff1f;
+    --on-brand: #0f100d;
+    --brand-soft: #23281a;
     --cobalt: #3b56ff;
     --cobalt-strong: #5068ff;
     --on-cobalt: #ffffff;
-    --focus: #d4ff1f;
+    --brand-ink: #9aa8ff;
+    --cobalt-soft: #1a1f45;
+    --focus: #9aa8ff;
 
-    --grow: #5dff9a;
-    --grow-soft: #0f3a3a;
-    --warn: #ffc24d;
-    --warn-soft: #3a2f22;
-    --warn-dot: #ffc24d;
-    --danger: #ff7a8a;
-    --danger-soft: #3d1a3a;
-    --zone-danger: #5a2240;
-    --zone-warn: #4a3a20;
+    --rail: #080907;
+    --rail-card: #141512;
 
-    --split-1: #d4ff1f;
-    --split-2: #8fa2ff;
-    --split-3: #f2f4ff;
-    --split-4: #2e3b8f;
-    --chart-line: #d4ff1f;
-    --chart-area: rgb(212 255 31 / 0.07);
-    --chart-grid: rgb(255 255 255 / 0.07);
+    --logo-ring: rgb(255 255 255 / 0.1);
+    --logo-mono-bg: #f3f4ef;
+    --logo-mono-fg: #0f100d;
+    --mark-bg: #22231f;
+    --mark-fg: #f3f4ef;
+    --thumb: #262722;
+    --logo-tile: #d4ff1f;
+    --logo-s: #0f100d;
 
-    --logo-ring: rgb(255 255 255 / 0.14);
-    --logo-mono-bg: #d4ff1f;
-    --logo-mono-fg: #0b0b0b;
-    --mark-bg: #1c2a85;
-    --mark-fg: #f2f4ff;
+    --grow: #4ade80;
+    --grow-soft: #10261a;
+    --warn: #f5b544;
+    --warn-soft: #2a2214;
+    --warn-dot: #f5b544;
+    --danger: #ff7a85;
+    --danger-soft: #2e1517;
+    --on-danger: #0f100d;
+    --zone-danger: #4a1d24;
+    --zone-warn: #3d3018;
+
+    --data-1: #9aa8ff;
+    --data-2: #6f82ff;
+    --data-3: #3b56ff;
+    --data-4: #2a3bb0;
+    --data-5: #1c2566;
+    --data-empty: rgb(255 255 255 / 0.07);
+    --chart-area: rgb(154 168 255 / 0.14);
+    --chart-grid: rgb(255 255 255 / 0.06);
+    --tooltip: #f3f4ef;
+    --on-tooltip: #0f100d;
+
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.40);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.40), 0 4px 10px -4px rgb(0 0 0 / 0.45);
+    --shadow-md: 0 2px 4px rgb(0 0 0 / 0.45), 0 16px 32px -12px rgb(0 0 0 / 0.65);
+    --shadow-lg: 0 4px 8px rgb(0 0 0 / 0.45), 0 32px 64px -20px rgb(0 0 0 / 0.75);
+
+    /* Finish layer, dark (FINISH-LAYER.md 3.2) */
+    --card-face: linear-gradient(180deg, #181915 0%, #141512 100%);
+    --line-under: rgb(255 255 255 / 0.12);
+    --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.05), var(--shadow-sm);
+    --shadow-card-hover: inset 0 1px 0 rgb(255 255 255 / 0.07), var(--shadow-sm);
+    --hi-ink: rgb(255 255 255 / 0.10);
+    --lo-ink: rgb(0 0 0 / 0.50);
+    --catch: rgb(255 255 255 / 0.18);
+    --catch-sheet: rgb(255 255 255 / 0.16);
+    --primary-face: linear-gradient(180deg, #ffffff 0%, #e2e4dc 100%);
+    --primary-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 70%);
+    --primary-ring: rgb(0 0 0 / 0.60);
+    --primary-shadow: inset 0 -1px 0 rgb(15 16 13 / 0.16), 0 0 0 1px var(--primary-ring), 0 1px 2px rgb(0 0 0 / 0.50), 0 6px 16px -6px rgb(0 0 0 / 0.70);
+    --primary-shadow-press: inset 0 2px 3px rgb(15 16 13 / 0.18), 0 0 0 1px var(--primary-ring);
+    --vault-base: linear-gradient(180deg, #1a1b18 0%, #10110e 100%);
+    --shadow-vault: 0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.45), 0 28px 56px -24px rgb(0 0 0 / 0.80);
+    --shadow-sheet-on-ink: 0 0 0 1px rgb(255 255 255 / 0.06), 0 40px 80px -24px rgb(0 0 0 / 0.80);
+    --gloss: rgb(255 255 255 / 0.16);
+    --bead-hi: rgb(255 255 255 / 0.30);
+    --point-halo: color-mix(in oklab, var(--data-1) 22%, transparent);
 
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --canvas: #0a0f2e;
-  --surface: #121a45;
-  --popover: #1a2456;
-  --sunken: #0d1338;
-  --ink: #f2f4ff;
-  --ink-soft: #d3d8f0;
-  --muted: #a3abd6;
-  --icon-quiet: #8c97d4;
-  --faint: #8f98c9;
-  --cents: #8f9ad6;
-  --line: rgb(255 255 255 / 0.12);
-  --line-soft: rgb(255 255 255 / 0.07);
-  --line-strong: #6a74b3;
-  --outline: #000000;
-  --rim: #000000;
-  --edge: #6a74b3;
+  --canvas: #0b0c0a;
+  --surface: #141512;
+  --popover: #1b1c19;
+  --sunken: #10110e;
+  --ink: #f3f4ef;
+  --ink-soft: #d3d5cd;
+  --muted: #a2a49b;
+  --faint: #8e9087;
+  --icon-quiet: #6f7169;
+  --cents: #8e9087;
+  --line: rgb(255 255 255 / 0.08);
+  --line-soft: rgb(255 255 255 / 0.05);
+  --line-strong: #6f7169;
   --hover: rgb(255 255 255 / 0.05);
-  --press: rgb(255 255 255 / 0.09);
+  --press: rgb(255 255 255 / 0.08);
+
+  --primary: #f3f4ef;
+  --primary-hover: #dadcd4;
+  --on-primary: #0f100d;
 
   --brand: #d4ff1f;
   --brand-strong: #e2ff5c;
-  --brand-soft: #1f2a5c;
-  --on-brand: #0b0b0b;
-  --brand-ink: #d4ff1f;
+  --on-brand: #0f100d;
+  --brand-soft: #23281a;
   --cobalt: #3b56ff;
   --cobalt-strong: #5068ff;
   --on-cobalt: #ffffff;
-  --focus: #d4ff1f;
+  --brand-ink: #9aa8ff;
+  --cobalt-soft: #1a1f45;
+  --focus: #9aa8ff;
 
-  --grow: #5dff9a;
-  --grow-soft: #0f3a3a;
-  --warn: #ffc24d;
-  --warn-soft: #3a2f22;
-  --warn-dot: #ffc24d;
-  --danger: #ff7a8a;
-  --danger-soft: #3d1a3a;
-  --zone-danger: #5a2240;
-  --zone-warn: #4a3a20;
+  --rail: #080907;
+  --rail-card: #141512;
 
-  --split-1: #d4ff1f;
-  --split-2: #8fa2ff;
-  --split-3: #f2f4ff;
-  --split-4: #2e3b8f;
-  --chart-line: #d4ff1f;
-  --chart-area: rgb(212 255 31 / 0.07);
-  --chart-grid: rgb(255 255 255 / 0.07);
+  --logo-ring: rgb(255 255 255 / 0.1);
+  --logo-mono-bg: #f3f4ef;
+  --logo-mono-fg: #0f100d;
+  --mark-bg: #22231f;
+  --mark-fg: #f3f4ef;
+  --thumb: #262722;
+  --logo-tile: #d4ff1f;
+  --logo-s: #0f100d;
 
-  --logo-ring: rgb(255 255 255 / 0.14);
-  --logo-mono-bg: #d4ff1f;
-  --logo-mono-fg: #0b0b0b;
-  --mark-bg: #1c2a85;
-  --mark-fg: #f2f4ff;
+  --grow: #4ade80;
+  --grow-soft: #10261a;
+  --warn: #f5b544;
+  --warn-soft: #2a2214;
+  --warn-dot: #f5b544;
+  --danger: #ff7a85;
+  --danger-soft: #2e1517;
+  --on-danger: #0f100d;
+  --zone-danger: #4a1d24;
+  --zone-warn: #3d3018;
+
+  --data-1: #9aa8ff;
+  --data-2: #6f82ff;
+  --data-3: #3b56ff;
+  --data-4: #2a3bb0;
+  --data-5: #1c2566;
+  --data-empty: rgb(255 255 255 / 0.07);
+  --chart-area: rgb(154 168 255 / 0.14);
+  --chart-grid: rgb(255 255 255 / 0.06);
+  --tooltip: #f3f4ef;
+  --on-tooltip: #0f100d;
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.40);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.40), 0 4px 10px -4px rgb(0 0 0 / 0.45);
+  --shadow-md: 0 2px 4px rgb(0 0 0 / 0.45), 0 16px 32px -12px rgb(0 0 0 / 0.65);
+  --shadow-lg: 0 4px 8px rgb(0 0 0 / 0.45), 0 32px 64px -20px rgb(0 0 0 / 0.75);
+
+  /* Finish layer, dark (FINISH-LAYER.md 3.2) */
+  --card-face: linear-gradient(180deg, #181915 0%, #141512 100%);
+  --line-under: rgb(255 255 255 / 0.12);
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.05), var(--shadow-sm);
+  --shadow-card-hover: inset 0 1px 0 rgb(255 255 255 / 0.07), var(--shadow-sm);
+  --hi-ink: rgb(255 255 255 / 0.10);
+  --lo-ink: rgb(0 0 0 / 0.50);
+  --catch: rgb(255 255 255 / 0.18);
+  --catch-sheet: rgb(255 255 255 / 0.16);
+  --primary-face: linear-gradient(180deg, #ffffff 0%, #e2e4dc 100%);
+  --primary-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 70%);
+  --primary-ring: rgb(0 0 0 / 0.60);
+  --primary-shadow: inset 0 -1px 0 rgb(15 16 13 / 0.16), 0 0 0 1px var(--primary-ring), 0 1px 2px rgb(0 0 0 / 0.50), 0 6px 16px -6px rgb(0 0 0 / 0.70);
+  --primary-shadow-press: inset 0 2px 3px rgb(15 16 13 / 0.18), 0 0 0 1px var(--primary-ring);
+  --vault-base: linear-gradient(180deg, #1a1b18 0%, #10110e 100%);
+  --shadow-vault: 0 0 0 1px rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.45), 0 28px 56px -24px rgb(0 0 0 / 0.80);
+  --shadow-sheet-on-ink: 0 0 0 1px rgb(255 255 255 / 0.06), 0 40px 80px -24px rgb(0 0 0 / 0.80);
+  --gloss: rgb(255 255 255 / 0.16);
+  --bead-hi: rgb(255 255 255 / 0.30);
+  --point-halo: color-mix(in oklab, var(--data-1) 22%, transparent);
 
   color-scheme: dark;
 }
 @theme inline {
-  /* Type faces.
-     --font-display is the ONE switch for the heading face. Archivo now; to go back to Dela Gothic
-     One, change this line to: var(--font-dela), var(--font-public), ui-sans-serif, system-ui, sans-serif
-     --font-poster is Dela Gothic One: the SaveEZ wordmark and the single Poster line only.
-     UI: Public Sans. Data: Geist Mono (addresses and IDs only). */
-  --font-display: var(--font-archivo), var(--font-public), ui-sans-serif, system-ui, sans-serif;
-  --font-poster: var(--font-dela), var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-public), ui-sans-serif, system-ui, sans-serif;
+  /* One family for everything (Hanken Grotesk, loaded in app/layout.tsx as --font-hanken).
+     --font-display and --font-poster are older names that now point at the same face.
+     Geist Mono is for addresses and IDs only. */
+  --font-sans: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
+  --font-poster: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
-  /* Type scale: nine steps, whole pixels (DESIGN.md). Tailwind's own text-xs..text-3xl stay as they
-     are (INPUT_TEXT relies on text-base being 16px). */
+  /* Type scale (DIRECTION-V3 4.2), whole pixels. Tailwind's own text-xs..text-3xl stay as they are
+     (INPUT_TEXT relies on text-base being 16px). */
   --text-caption: 12px;
   --text-caption--line-height: 16px;
+  --text-caption--letter-spacing: 0.005em;
   --text-small: 13px;
   --text-small--line-height: 18px;
   --text-body: var(--fs-body);
-  --text-body--line-height: 1.5;
+  --text-body--line-height: var(--lh-body);
   --text-subhead: 16px;
-  --text-subhead--line-height: 22px;
+  --text-subhead--line-height: 24px;
+  --text-subhead--letter-spacing: -0.005em;
   --text-heading: 18px;
-  --text-heading--line-height: 24px;
-  --text-title: 24px;
+  --text-heading--line-height: 26px;
+  --text-heading--letter-spacing: -0.01em;
+  --text-title: 22px;
   --text-title--line-height: 28px;
-  --text-title--letter-spacing: -0.02em;
+  --text-title--letter-spacing: -0.015em;
   --text-display-2: var(--fs-display-2);
-  --text-display-2--line-height: 1;
-  --text-display-2--letter-spacing: -0.025em;
+  --text-display-2--line-height: var(--lh-display-2);
+  --text-display-2--letter-spacing: -0.02em;
   --text-display-1: var(--fs-display-1);
-  --text-display-1--line-height: 1;
+  --text-display-1--line-height: var(--lh-display-1);
   --text-display-1--letter-spacing: -0.025em;
-  --text-poster: clamp(56px, 12cqi, 140px);
-  --text-poster--line-height: 0.9;
+  --text-hero: clamp(40px, 5.2vw, 68px);
+  --text-hero--line-height: 1.04;
+  --text-hero--letter-spacing: -0.03em;
+  /* Older name for the retired poster size: now the hero size. */
+  --text-poster: clamp(40px, 5.2vw, 68px);
+  --text-poster--line-height: 1.04;
 
-  /* Radius: five steps. rounded-full stays for asset logos and avatars. */
   --radius-xs: var(--r-xs);
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
   --radius-lg: var(--r-lg);
   --radius-xl: var(--r-xl);
+  --radius-2xl: var(--r-2xl);
 
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-popover: var(--popover);
   --color-sunken: var(--sunken);
+  --color-thumb: var(--thumb);
   --color-icon-quiet: var(--icon-quiet);
   --color-faint: var(--faint);
   --color-cents: var(--cents);
@@ -318,6 +492,8 @@
   --color-split-4: var(--split-4);
   --color-mark: var(--mark-bg);
   --color-mark-fg: var(--mark-fg);
+  --color-logo-tile: var(--logo-tile);
+  --color-logo-s: var(--logo-s);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
   --color-muted: var(--muted);
@@ -326,16 +502,18 @@
   --color-rim: var(--rim);
   --color-edge: var(--edge);
 
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+
   --color-brand: var(--brand);
   --color-on-brand: var(--on-brand);
   --color-cobalt: var(--cobalt);
   --color-cobalt-strong: var(--cobalt-strong);
+  --color-cobalt-soft: var(--cobalt-soft);
   --color-on-cobalt: var(--on-cobalt);
-  /* outline: black in both themes for fills, strokes and shadows (bg-outline stays a black cutout,
-     so chartreuse text on it keeps 17:1). Borders and dividers drawn with the older border-outline /
-     divide-outline classes use --edge instead (Tailwind reads --border-color-* before --color-*), so
-     they reach 3:1 in dark mode. New markup: border-rim for Block edges, border-line-strong for
-     functional edges, border-line for Flat. */
+  /* outline: ink in both themes, for fills only (bg-outline: the avatar disc, earned badges).
+     Borders drawn with the older border-outline / divide-outline classes use --edge (line-strong). */
   --color-outline: var(--outline);
   --border-color-outline: var(--edge);
   --color-chart-line: var(--chart-line);
@@ -345,12 +523,32 @@
   /* Older name, kept so existing pages keep compiling. Means accent text. */
   --color-brand-dark: var(--brand-ink);
 
+  --color-rail: var(--rail);
+  --color-rail-ink: var(--rail-ink);
+  --color-rail-ink-soft: var(--rail-ink-soft);
+  --color-rail-muted: var(--rail-muted);
+  --color-rail-line: var(--rail-line);
+  --color-rail-hover: var(--rail-hover);
+  --color-rail-active: var(--rail-active);
+  --color-rail-card: var(--rail-card);
+
+  --color-data-1: var(--data-1);
+  --color-data-2: var(--data-2);
+  --color-data-3: var(--data-3);
+  --color-data-4: var(--data-4);
+  --color-data-5: var(--data-5);
+  --color-data-empty: var(--data-empty);
+  --color-data-highlight: var(--data-highlight);
+  --color-tooltip: var(--tooltip);
+  --color-on-tooltip: var(--on-tooltip);
+
   --color-grow: var(--grow);
   --color-grow-soft: var(--grow-soft);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-on-danger: var(--on-danger);
 
   --shadow-card: var(--shadow-card);
   --shadow-pill: var(--shadow-pill);
@@ -360,12 +558,16 @@
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
   --shadow-brand: var(--shadow-brand);
+  --shadow-thumb: var(--shadow-thumb);
+  --shadow-vault: var(--shadow-vault);
+  --shadow-card-hover: var(--shadow-card-hover);
+  --shadow-sheet-on-ink: var(--shadow-sheet-on-ink);
   --shadow-hard-1: var(--hard-1);
   --shadow-hard-2: var(--hard-2);
   --shadow-hard-3: var(--hard-3);
 
-  /* Motion. Enter/exit: ease-out. Moving on screen: ease-in-out. UI stays under 300ms.
-     ease-back overshoots a little: only for rare celebratory pops (badges, streak flame). */
+  /* Motion. Enter/exit: ease-out. Moving on screen: ease-in-out. UI stays under 200ms.
+     ease-back overshoots a little: only for rare celebratory pops (badges). */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -376,7 +578,7 @@
 
   --animate-rise: rise 0.42s var(--ease-out) both;
   --animate-fade: fade 0.3s ease-out both;
-  --animate-pop: pop 0.22s var(--ease-out) both;
+  --animate-pop: pop 0.12s var(--ease-out) both;
   --animate-shimmer: shimmer 1.4s linear infinite;
   --animate-spin-slow: spin 0.7s linear infinite;
 
@@ -401,11 +603,11 @@
   @keyframes pop {
     from {
       opacity: 0;
-      transform: scale(0.97) translateY(3px);
+      transform: translateY(4px);
     }
     to {
       opacity: 1;
-      transform: scale(1) translateY(0);
+      transform: translateY(0);
     }
   }
   @keyframes shimmer {
@@ -419,11 +621,11 @@
 }
 
 /*
-  Spacing: Tailwind's 4px grid, steps 4, 8, 12, 16, 24, 32, 48, 64, 96 only. Page gutters 16px
-  (phone) / 28px (desktop), content 1120px wide. Card padding 16 / 24, section gap 32.
-  Radius: rounded-xs 4 (bars, tracks), sm 8 (badges, chips), md 10 (buttons, inputs, nav items,
-  segmented), lg 14 (cards, panels, notices, menus), xl 20 (sheets, modals, the Poster slab), full
-  (asset logos, avatars). Nested: inner = outer minus the padding between them.
+  Spacing: Tailwind's 4px grid, steps 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96. App sheet padding
+  32px (desktop) / 16px (phone), content max 1200px. Card padding 20 / 16, 24px between cards.
+  Radius: rounded-xs 4 (bars, segments), sm 6 (small tiles, items in a 12px panel), md 8 (buttons,
+  inputs, nav items), lg 12 (cards, menus, notices), xl 16 (the app sheet, sheets, modals), 2xl 24
+  (the landing stage), full (chips, badges, avatars, asset logos). Nested: inner = outer minus gap.
 */
 
 html {
@@ -439,10 +641,11 @@ body {
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
-  /* Body: 15px on phones, 14px from 640px up (--fs-body), regular weight. */
+  /* Body: 15/22 on phones, 14/20 from 640px up (--fs-body), regular weight. */
   font-size: var(--fs-body);
   font-weight: 400;
-  line-height: 1.5;
+  line-height: var(--lh-body);
+  font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -459,8 +662,8 @@ p {
 }
 
 ::selection {
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--cobalt-soft);
+  color: var(--ink);
 }
 
 /* Controls respond on press and never get their label selected on long-press. */
@@ -494,25 +697,38 @@ summary {
   }
 
   input[type="range"] {
-    accent-color: var(--brand);
+    accent-color: var(--primary);
   }
 
-  /* Keyboard focus is always visible: a crisp blue ring with a gap, in both themes. The outline
-     follows the element's own corner radius, so focus never changes a control's shape. */
+  /* Keyboard focus is always visible: a crisp cobalt ring with a gap (light cobalt on dark). The
+     outline follows the element's own corner radius, so focus never changes a control's shape.
+     Inside menus, lists and the rail the ring is drawn inset (.focus-inset). */
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
 }
 
-/* Coloured bands: the default ring (cobalt on light, chartreuse on dark) disappears on a chartreuse
-   or cobalt field, so controls inside one get a ring that stands out from the band in both themes.
-   Black on chartreuse (17:1); white on cobalt (6.7:1 light, 5.3:1 dark; black would be 2.9:1). */
-.focus-on-brand {
-  --focus: var(--outline);
+/* Ink grounds (the rail, the landing stage, the closing band): cobalt is only about 2.8:1 on ink,
+   so controls there get a chartreuse ring (16:1). The chat bubble keeps a white ring on cobalt. */
+.focus-on-ink {
+  --focus: var(--brand);
 }
 .focus-on-cobalt {
   --focus: var(--on-cobalt);
+}
+/* Rows inside menus, lists and the rail: the ring is drawn inside, so it never pokes out. */
+.focus-inset:focus-visible,
+.focus-inset :focus-visible {
+  outline-offset: -2px;
+}
+
+/* While the theme is applied (components/theme.tsx), nothing fades between the old and new colours. */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
 }
 
 /* Skip link: hidden until focused by keyboard. */
@@ -539,10 +755,10 @@ summary {
   font-variant-numeric: tabular-nums;
 }
 
-/* The figure style for money, prices and quantities: Public Sans, tabular digits, slightly tight. */
+/* The figure style for money, prices and quantities: Hanken Grotesk, tabular digits, slightly tight. */
 .figure {
   font-family: var(--font-sans);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
@@ -585,6 +801,11 @@ summary {
   }
 }
 
+/* The hatched "put in" fill for charts (DIRECTION-V3 6.7.3): planned or put-in amounts, next to solid data-1. */
+.hatch {
+  background-image: repeating-linear-gradient(135deg, var(--data-3) 0 1.5px, var(--data-5) 1.5px 4px);
+}
+
 /* Data tables: hairline rows, opaque header, quiet hover. */
 .dtable {
   width: 100%;
@@ -600,12 +821,12 @@ summary {
   color: var(--muted);
   white-space: nowrap;
   background: var(--surface);
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line);
 }
 .dtable td {
-  height: 56px;
+  height: 52px;
   padding: 0 20px;
-  font-size: 13px;
+  font-size: 14px;
   vertical-align: middle;
   border-bottom: 1px solid var(--line-soft);
 }
@@ -661,10 +882,10 @@ summary {
   z-index: 60;
   max-width: min(264px, calc(100vw - 16px));
   padding: 10px 12px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
   background: var(--popover);
-  box-shadow: var(--hard-1);
+  box-shadow: var(--shadow-md);
   color: var(--ink-soft);
   font-size: 12px;
   line-height: 16px;
@@ -714,14 +935,14 @@ dialog.sheet {
   width: 100%;
   max-width: 32rem;
   max-height: 88dvh;
-  /* Phone sheet: a 2px edge on top and sides (light cobalt in dark mode so it stays visible), no shadow. */
-  border: 2px solid var(--edge);
+  /* Phone sheet: a 1px hairline on top and sides and the modal shadow. */
+  border: 1px solid var(--line);
   border-bottom: 0;
   padding: 0;
   border-radius: var(--r-xl) var(--r-xl) 0 0;
-  background: var(--surface);
+  background: var(--popover);
   color: var(--ink);
-  box-shadow: none;
+  box-shadow: var(--shadow-lg);
   overscroll-behavior: contain;
   opacity: 1;
   transform: translateY(0);
@@ -742,7 +963,35 @@ dialog.sheet:not([open]) {
   }
 }
 dialog.sheet::backdrop {
-  background: rgb(0 0 0 / 0.4);
+  background: rgb(15 16 13 / 0.4);
+}
+/* The same sheet as a centred panel from sm up (wallet picker, full notices). A bottom sheet on phones. */
+@media (min-width: 640px) {
+  dialog.sheet.sheet-center {
+    margin: auto;
+    max-width: 26rem;
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--r-xl);
+  }
+  dialog.sheet.sheet-center.sheet-wide {
+    max-width: 36rem;
+  }
+  dialog.sheet.sheet-center:not([open]) {
+    transform: translateY(12px);
+  }
+  @starting-style {
+    dialog.sheet.sheet-center[open] {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet,
+  dialog.sheet:not([open]) {
+    transition: none;
+    transform: none;
+  }
 }
 
 /* Small controls get a 44px touch area on touch screens without changing their look. */
@@ -810,15 +1059,14 @@ dialog.sheet::backdrop {
   height: 120px;
   transform-origin: 50% 100%;
 }
-/* Neon Block box: chartreuse body and lid, a 3px black edge (1.5px on the half-size list box),
-   hard offset shadows down and right, a cobalt ribbon and bow. */
+/* The box is an illustration: chartreuse body and lid with a thin 2px ink line (chartreuse is
+   allowed here because it always has the ink stroke), a cobalt ribbon and bow, no offset shadows. */
 .gift-body {
   position: absolute;
   inset: 34px 8px 0;
-  border: 3px solid var(--outline);
-  border-radius: 14px;
+  border: 2px solid var(--outline);
+  border-radius: 12px;
   background: var(--brand);
-  box-shadow: 5px 5px 0 var(--outline);
 }
 .gift-lid {
   position: absolute;
@@ -826,10 +1074,9 @@ dialog.sheet::backdrop {
   right: 0;
   top: 18px;
   height: 26px;
-  border: 3px solid var(--outline);
-  border-radius: 10px;
+  border: 2px solid var(--outline);
+  border-radius: 8px;
   background: var(--brand);
-  box-shadow: 4px 4px 0 var(--outline);
   transform-origin: 50% 100%;
 }
 .gift-ribbon-v {
@@ -840,8 +1087,8 @@ dialog.sheet::backdrop {
   width: 20px;
   transform: translateX(-50%);
   background: var(--cobalt);
-  border-left: 3px solid var(--outline);
-  border-right: 3px solid var(--outline);
+  border-left: 2px solid var(--outline);
+  border-right: 2px solid var(--outline);
 }
 .gift-bow {
   position: absolute;
@@ -861,10 +1108,10 @@ dialog.sheet::backdrop {
   height: 18px;
   border: 5px solid var(--cobalt);
   border-radius: 50% 50% 0 50%;
-  /* Black edge on both sides of the loop. */
+  /* Thin ink edge on both sides of the loop. */
   box-shadow:
-    0 0 0 2.5px var(--outline),
-    inset 0 0 0 2.5px var(--outline);
+    0 0 0 2px var(--outline),
+    inset 0 0 0 2px var(--outline);
 }
 .gift-bow::before {
   left: 0;
@@ -875,15 +1122,15 @@ dialog.sheet::backdrop {
   border-radius: 50% 50% 50% 0;
   transform: rotate(20deg);
 }
-/* The open top of the box, seen once the lid is off: a flat cobalt slot with a black edge. It
-   stays as the "opened" cue. No glow: the design system uses hard edges only. */
+/* The open top of the box, seen once the lid is off: a flat cobalt slot with a thin ink edge. It
+   stays as the "opened" cue. No glow. */
 .gift-light {
   position: absolute;
   left: 20px;
   right: 20px;
   top: 30px;
   height: 14px;
-  border: 3px solid var(--outline);
+  border: 2px solid var(--outline);
   border-radius: 7px;
   background: var(--cobalt);
   opacity: 0;
@@ -908,7 +1155,6 @@ dialog.sheet::backdrop {
   margin: -2px -4px;
   border-radius: 1px;
   background: var(--bit);
-  box-shadow: 0 0 0 1px var(--outline);
   opacity: 0;
 }
 .gift-particle[data-shape="chip"] {
@@ -1245,7 +1491,7 @@ dialog.gift-sheet {
   overscroll-behavior: contain;
 }
 dialog.gift-sheet::backdrop {
-  background: rgb(0 0 0 / 0.45);
+  background: rgb(15 16 13 / 0.45);
 }
 @media (min-width: 640px) {
   dialog.gift-sheet {
@@ -1254,9 +1500,9 @@ dialog.gift-sheet::backdrop {
     /* fit-content, not auto: a modal dialog is fixed with both insets set, so auto would stretch it. */
     height: fit-content;
     max-height: 90dvh;
-    border: 2px solid var(--edge);
+    border: 1px solid var(--line);
     border-radius: var(--r-xl);
-    box-shadow: var(--hard-2);
+    box-shadow: var(--shadow-lg);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1284,10 +1530,10 @@ dialog.gift-sheet::backdrop {
 .chat-backdrop {
   background: rgb(0 0 0 / 0.4);
 }
-/* The sheet floats, so it keeps an edge all round (the top edge on phones): black on light, a light
-   cobalt line on dark so it stays visible. */
+/* The sheet floats: a hairline all round (the top edge on phones) plus the modal shadow. */
 .chat-sheet {
-  border-color: var(--edge);
+  border-color: var(--line);
+  box-shadow: var(--shadow-lg);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .chat-backdrop {
@@ -1306,6 +1552,10 @@ dialog.gift-sheet::backdrop {
   }
   body:has([data-action-bar]:not([hidden])) .chat-launcher {
     bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  }
+  /* With an action bar the pill sits 6rem up and is 44px tall, so the footer needs room for both (red audit R2-A12). */
+  body:has(.chat-launcher):has([data-action-bar]:not([hidden])) .site-footer {
+    padding-bottom: calc(10rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -1348,99 +1598,54 @@ dialog.gift-sheet::backdrop {
 
 
 /* ------------------------------------------------------------------------------------------------
-   Neon Block layer.
-
-   A Block gets its edge from explicit classes (border-2 border-rim plus shadow-hard-1/2), never from
-   a side effect. The old rule that forced a black edge onto anything with shadow-card/pop/lg/brand is
-   gone; those shadow names now mean Flat (see the tokens at the top).
+   Display type and press feedback (DIRECTION-V3 4 and 6.1).
 ------------------------------------------------------------------------------------------------ */
 
-/* The display face (Archivo, --font-display): heavy, a little wide, tight. In the base layer so a
-   utility on the element can still change it. With Dela Gothic One (single weight) the weight and
-   width are ignored and no fake bold is drawn. */
+/* Headings: the same face as the UI, at 600, a little tight. Never 800, never stretched. In the base
+   layer so a utility on the element can still change it. */
 @layer base {
   .font-display {
-    font-weight: 800;
-    font-stretch: 115%;
-    letter-spacing: -0.025em;
-    font-synthesis-weight: none;
-  }
-  h1.font-display,
-  h2.font-display,
-  h3.font-display {
-    line-height: 1;
+    font-weight: 600;
+    font-stretch: normal;
+    letter-spacing: -0.02em;
   }
 }
 
-/* Money figures keep tabular digits in Public Sans (the figure style), even inside font-display. */
-.font-display.tabular-nums,
-.font-display .tabular-nums {
-  font-family: var(--font-sans);
-  font-weight: 650;
-  font-stretch: normal;
-  letter-spacing: -0.02em;
-}
-
-/* Poster lettering (one per screen at most, never next to a balance, price, fee or transaction
-   step): chartreuse block letters in Dela Gothic One with a heavy black edge and a hard drop. */
-.block-type {
-  font-family: var(--font-poster);
-  font-weight: 400;
-  font-stretch: normal;
-  font-synthesis-weight: none;
-  color: var(--brand);
-  -webkit-text-stroke: 0.06em var(--outline);
-  paint-order: stroke fill;
-  text-shadow: 0.06em 0.07em 0 var(--outline);
-  letter-spacing: 0.01em;
-  line-height: 0.9;
-}
+/* The retired poster lettering. Older markup that still asks for it renders as plain display text:
+   no stroke, no drop, the colour of its parent. */
+.block-type,
 .block-type-ink {
-  font-family: var(--font-poster);
-  font-weight: 400;
+  font-family: var(--font-sans);
+  font-weight: 600;
   font-stretch: normal;
-  font-synthesis-weight: none;
-  color: var(--ink);
-  letter-spacing: 0;
-  line-height: 0.92;
+  letter-spacing: -0.03em;
+  line-height: 1.04;
+  color: inherit;
 }
 .highlight {
-  background: var(--brand);
-  color: var(--on-brand);
-  box-shadow: 0 0 0 0.08em var(--brand);
+  background: var(--cobalt-soft);
+  color: var(--ink);
+  box-shadow: 0 0 0 0.08em var(--cobalt-soft);
   border-radius: 0.12em;
 }
 
-/* Press: the control sinks into its own shadow. Hover changes colour only, never lifts. */
-.press {
-  transition-property: transform, box-shadow, background-color, color, border-color;
-  transition-duration: 140ms;
-  transition-timing-function: var(--ease-out);
-}
-.press:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 0 var(--outline);
-}
-/* Flat controls (secondary, chips, tabs) have no shadow to sink into: they move 1px down. */
+/* Press: every control moves 1px down for a moment. Hover changes colour only, never lifts. */
+.press,
 .press-flat {
-  transition-property: transform, background-color, color, border-color;
+  transition-property: transform, background-color, color, border-color, box-shadow;
   transition-duration: 120ms;
   transition-timing-function: var(--ease-out);
 }
+.press:active:not(:disabled),
 .press-flat:active:not(:disabled) {
   transform: translateY(1px);
+  transition-duration: 100ms;
 }
 @media (prefers-reduced-motion: reduce) {
   .press:active:not(:disabled),
   .press-flat:active:not(:disabled) {
     transform: none;
   }
-}
-
-/* Dotted halftone field used behind hero art and empty states. */
-.dots {
-  background-image: radial-gradient(color-mix(in srgb, var(--ink) 16%, transparent) 1.2px, transparent 1.3px);
-  background-size: 14px 14px;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -1488,21 +1693,6 @@ dialog.gift-sheet::backdrop {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-/* Gentle idle float for decorative hero pieces (never on data). */
-.fx-float {
-  animation: fx-float 5.5s ease-in-out infinite;
-  animation-delay: calc(var(--i, 0) * -1.3s);
-}
-@keyframes fx-float {
-  0%,
-  100% {
-    transform: translateY(0) rotate(var(--r, 0deg));
-  }
-  50% {
-    transform: translateY(-10px) rotate(calc(var(--r, 0deg) + 2deg));
   }
 }
 
@@ -1566,18 +1756,17 @@ dialog.gift-sheet::backdrop {
   }
 }
 
-/* Streak flame: plays once when it appears (when the streak grows), never loops. */
+/* Streak flame: one 400ms scale-in when it appears (when the streak grows), never loops. */
 .fx-flame {
   transform-origin: 50% 90%;
-  animation: fx-flame 1.6s ease-in-out 1;
+  animation: fx-flame 0.4s var(--ease-out) 1;
 }
 @keyframes fx-flame {
-  0%,
-  100% {
-    transform: scale(1) rotate(-2deg);
+  from {
+    transform: scale(0.8);
   }
-  50% {
-    transform: scale(1.08) rotate(2deg);
+  to {
+    transform: scale(1);
   }
 }
 
@@ -1610,12 +1799,11 @@ dialog.gift-sheet::backdrop {
   position: absolute;
   left: var(--ox, 50%);
   top: var(--oy, 40%);
-  width: 10px;
-  height: 14px;
-  border: 1px solid var(--outline);
+  width: 8px;
+  height: 12px;
   border-radius: 2px;
   opacity: 0;
-  animation: fx-confetti 0.95s var(--ease-out) var(--d, 0ms) forwards;
+  animation: fx-confetti 0.7s var(--ease-out) var(--d, 0ms) forwards;
 }
 @keyframes fx-confetti {
   0% {
@@ -1643,7 +1831,6 @@ dialog.gift-sheet::backdrop {
     animation-timeline: auto !important;
     animation-duration: 0.2s !important;
   }
-  .fx-float,
   .fx-marquee,
   .fx-flame,
   .fx-shake {
@@ -1666,5 +1853,431 @@ dialog.gift-sheet::backdrop {
   .fx-check-tick {
     animation: none;
     stroke-dashoffset: 0;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Finish layer (docs/design/FINISH-LAYER.md 4): one light above and slightly left. Paper surfaces get
+   a satin face and a two-part contact shadow; ink objects are lacquered. Never on numbers, review
+   panels, transaction steps, form fields, notices or the testnet strip (FINISH-LAYER 2.4).
+------------------------------------------------------------------------------------------------ */
+
+/* R1. Satin card: near-flat face, darker bottom hairline (the shade side), two-part shadow. */
+.surface-card {
+  background: var(--card-face), var(--surface);
+  border: 1px solid var(--line);
+  border-bottom-color: var(--line-under);
+  box-shadow: var(--shadow-card);
+}
+.surface-card[data-variant="block"] {
+  box-shadow: var(--shadow-md);
+}
+/* Dark: the brighter edge is the lit TOP edge. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .surface-card {
+    border-bottom-color: var(--line);
+    border-top-color: var(--line-under);
+  }
+}
+:root[data-theme="dark"] .surface-card {
+  border-bottom-color: var(--line);
+  border-top-color: var(--line-under);
+}
+@media (hover: hover) and (pointer: fine) {
+  .surface-card[data-clickable] {
+    transition: box-shadow 150ms ease;
+  }
+  .surface-card[data-clickable]:hover {
+    box-shadow: var(--shadow-card-hover);
+  }
+}
+
+/* Secondary button: the satin face with the shade-side bottom hairline. */
+.face-secondary {
+  background: var(--card-face), var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line-strong) 45%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--line-strong) 75%, transparent);
+  box-shadow: var(--shadow-xs);
+}
+.face-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+}
+.face-secondary:disabled {
+  box-shadow: none;
+}
+
+/* R2. Edge catch light: a 1px white hairline that brightens near the top-left corner and fades. */
+.finish-catch {
+  position: relative;
+  isolation: isolate;
+}
+.finish-catch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  border: 1px solid var(--catch);
+  -webkit-mask: radial-gradient(260px 180px at 0 0, #000 0%, rgb(0 0 0 / 0.6) 30%, rgb(0 0 0 / 0.2) 50%, transparent 70%);
+  mask: radial-gradient(260px 180px at 0 0, #000 0%, rgb(0 0 0 / 0.6) 30%, rgb(0 0 0 / 0.2) 50%, transparent 70%);
+}
+.finish-catch[data-catch="sheet"]::before {
+  border-color: var(--catch-sheet);
+}
+
+/* R3. Lacquered primary button. Hover sheen animates opacity only; press sinks. */
+.face-primary {
+  position: relative;
+  isolation: isolate;
+  background: var(--primary-face), var(--primary);
+  color: var(--on-primary);
+  box-shadow: var(--primary-shadow);
+  transition:
+    box-shadow 120ms ease,
+    transform 100ms ease;
+}
+.face-primary::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--primary-sheen);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .face-primary:hover::before {
+    opacity: 1;
+  }
+}
+.face-primary:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--primary-shadow-press);
+}
+.face-primary:active::before {
+  opacity: 0;
+}
+.face-primary:disabled {
+  background: var(--sunken);
+  color: var(--faint);
+  box-shadow: none;
+  transform: none;
+}
+.face-primary:disabled::before {
+  content: none;
+}
+.face-primary:focus-visible {
+  box-shadow: var(--primary-shadow), var(--focus-halo);
+}
+@media (prefers-reduced-motion: reduce) {
+  .face-primary,
+  .face-primary::before {
+    transition: none;
+  }
+  .face-primary:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* The inverted primary on ink grounds (closing band, stage): the dark-theme face values, scoped. */
+.on-ink {
+  --primary: #f3f4ef;
+  --on-primary: #0f100d;
+  --focus: var(--brand);
+  --primary-face: linear-gradient(180deg, #ffffff 0%, #e2e4dc 100%);
+  --primary-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 70%);
+  --primary-ring: rgb(0 0 0 / 0.6);
+  --primary-shadow: inset 0 -1px 0 rgb(15 16 13 / 0.16), 0 0 0 1px var(--primary-ring), 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 16px -6px rgb(0 0 0 / 0.7);
+  --primary-shadow-press: inset 0 2px 3px rgb(15 16 13 / 0.18), 0 0 0 1px var(--primary-ring);
+}
+
+/* R4. The ink rail and its frame: a top sheen, a key light, a soft vignette and grain. Static. */
+.rail-finish {
+  background-color: var(--rail);
+  background-image: var(--rail-sheen), var(--rail-key), var(--rail-vignette), var(--grain);
+  background-size:
+    auto,
+    auto,
+    auto,
+    160px 160px;
+}
+.rail-finish a[aria-current="page"] {
+  box-shadow: var(--rail-key-active);
+}
+.lacquer-hi {
+  box-shadow: inset 0 1px 0 var(--hi-ink);
+}
+
+/* The ink frame behind the app sheet and the light sheet resting on it: lg and up only (phones have no
+   ink frame, so they get neither). */
+@media (min-width: 1024px) {
+  .rail-frame {
+    background-color: var(--rail);
+    background-image: var(--rail-sheen), var(--rail-key), var(--rail-vignette), var(--grain);
+    background-size:
+      auto,
+      auto,
+      auto,
+      160px 160px;
+  }
+  .sheet-on-ink {
+    box-shadow: var(--shadow-sheet-on-ink);
+  }
+}
+@media (max-width: 1023px) {
+  .catch-lg-only::before {
+    display: none;
+  }
+}
+/* The sheet's catch light sits above its sticky top bar (a 1px edge line, never over content). */
+.sheet-on-ink.finish-catch::before {
+  z-index: 31;
+}
+/* The logo's ink tile on light grounds: a lacquer top highlight. In the dark theme the same tile is
+   chartreuse, so it gets the enamel highlight instead. */
+.logo-lacquer {
+  box-shadow: inset 0 1px 0 var(--hi-ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-lacquer {
+    background-image: radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / 0.45), transparent 60%);
+    box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18);
+  }
+}
+:root[data-theme="dark"] .logo-lacquer {
+  background-image: radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / 0.45), transparent 60%);
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18);
+}
+
+/* R5. The vault card: an ink satin-metal object for the one hero figure. The token remap flips text
+   colours inside it. Reflection and the hover sweep live only in the right window (.vault-shine),
+   faded out before the figure column, so every number sits on a static, evenly lit plate. */
+.vault {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--r-xl);
+  --ink: var(--rail-ink);
+  --ink-soft: var(--rail-ink-soft);
+  --muted: var(--rail-muted);
+  --faint: var(--rail-muted);
+  --icon-quiet: var(--rail-muted);
+  --cents: var(--rail-muted);
+  --focus: var(--brand);
+  --line: var(--rail-line);
+  --line-under: var(--rail-line);
+  --data-1: var(--brand);
+  --data-empty: rgb(255 255 255 / 0.1);
+  --logo-ring: rgb(255 255 255 / 0.1);
+  /* Status colours for an ink ground (the dark-theme values), so signs and deltas keep AA on the card. */
+  --grow: #4ade80;
+  --grow-soft: #10261a;
+  --warn: #f5b544;
+  --warn-soft: #2a2214;
+  --warn-dot: #f5b544;
+  --danger: #ff7a85;
+  --danger-soft: #2e1517;
+  --sunken: #10110e;
+  --brand-ink: #9aa8ff;
+  color: var(--rail-ink);
+  border: 0;
+  background-color: var(--rail);
+  background-image: var(--vault-key), var(--vault-brush), var(--grain), var(--vault-base);
+  background-size:
+    auto,
+    auto,
+    160px 160px,
+    auto;
+  box-shadow:
+    var(--shadow-vault),
+    inset 0 1px 0 var(--hi-ink),
+    inset 0 -1px 0 var(--lo-ink);
+}
+.vault > :not(.vault-shine):not(.vault-aside) {
+  position: relative;
+  z-index: 1;
+}
+/* The vault card's right side (the plan dots): inside the shine window, never over the figure column. */
+.vault-aside {
+  position: relative;
+  z-index: 1;
+}
+@media (min-width: 640px) {
+  .vault-aside {
+    position: absolute;
+    right: 20px;
+    bottom: 16px;
+    max-width: 40%;
+  }
+}
+/* No sweep while a value is loading or changing. */
+.vault-busy .vault-shine > i {
+  display: none;
+}
+/* Inside the vault the value bar is light on ink, so the plan dots stay the one chartreuse highlight. */
+.vault .compare-value {
+  background-color: var(--rail-ink-soft);
+}
+.vault-shine {
+  position: absolute !important;
+  top: 0;
+  bottom: 0;
+  left: 55%;
+  right: 0;
+  z-index: 0 !important;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--vault-window);
+  -webkit-mask: linear-gradient(90deg, transparent, #000 25%);
+  mask: linear-gradient(90deg, transparent, #000 25%);
+}
+.vault-shine > i {
+  position: absolute;
+  inset: 0 -100%;
+  background: var(--vault-sweep);
+  opacity: 0;
+  transform: translateX(-50%);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .vault:hover .vault-shine > i {
+    opacity: 1;
+    transform: translateX(50%);
+    transition:
+      transform 1100ms var(--ease-out-quart),
+      opacity 200ms ease;
+  }
+}
+@media (max-width: 639px) {
+  .vault-shine {
+    display: none;
+  }
+}
+
+/* The landing stage and the closing band: the vault material without the shine window or remap. */
+.stage-metal {
+  background-color: var(--rail);
+  background-image: var(--vault-key), var(--grain), var(--vault-base);
+  background-size:
+    auto,
+    160px 160px,
+    auto;
+  box-shadow:
+    var(--shadow-vault),
+    inset 0 1px 0 var(--hi-ink),
+    inset 0 -1px 0 var(--lo-ink);
+}
+
+/* R7. Floor, contact shadow and reflection on the landing stage. Static, aria-hidden, no clone. */
+.stage-floor {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 45%;
+  pointer-events: none;
+  background: radial-gradient(60% 70% at 50% 100%, rgb(255 255 255 / 0.07), transparent 70%);
+}
+.stage-contact {
+  position: absolute;
+  height: 28px;
+  pointer-events: none;
+  background: radial-gradient(50% 50% at 50% 50%, rgb(0 0 0 / 0.55), transparent 70%);
+}
+.stage-reflection {
+  position: absolute;
+  height: 72px;
+  pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--canvas) 14%, transparent), transparent);
+  -webkit-mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+  mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+}
+
+/* R11. The one glass chip (landing NextBuyCard). Solid ink twin first; glass only where supported. */
+.glass-smoke {
+  background: var(--rail-card);
+  color: var(--rail-ink);
+  --ink: var(--rail-ink);
+  --muted: var(--rail-muted);
+  --logo-ring: rgb(255 255 255 / 0.1);
+  border: 1px solid var(--rail-line);
+  box-shadow:
+    inset 0 1px 0 var(--hi-ink),
+    var(--shadow-md);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-smoke {
+    background: rgb(20 21 18 / 0.58);
+    -webkit-backdrop-filter: blur(12px) saturate(1.4);
+    backdrop-filter: blur(12px) saturate(1.4);
+    border-color: rgb(255 255 255 / 0.1);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      inset 0 -1px 0 rgb(0 0 0 / 0.3),
+      var(--shadow-md);
+  }
+}
+
+/* R9. Static gloss on filled data pills and segments, and the specular bead on filled dot-grid dots. */
+.bead {
+  background-image: radial-gradient(circle at 34% 30%, var(--bead-hi) 0 1.4px, transparent 1.9px);
+}
+.gloss-pill {
+  background-image: var(--gloss-pill);
+}
+
+/* R10. Enamel (the chartreuse logo tile on ink) and lacquer discs (earned badge, avatar). */
+.enamel {
+  background-image: radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / 0.45), transparent 60%);
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18);
+}
+.disc-face {
+  background-image: var(--disc-face);
+  box-shadow: inset 0 1px 0 var(--hi-ink);
+}
+
+/* R12. Focus light on buttons: the 2px outline plus a soft halo. */
+.face-secondary:focus-visible {
+  box-shadow: var(--shadow-xs), var(--focus-halo);
+}
+
+/* Fallbacks (FINISH-LAYER 3.3). */
+@media (prefers-contrast: more) {
+  /* (0,3,0) beats both dark blocks whatever the source order. */
+  :root:root:root {
+    --card-face: none;
+    --primary-face: none;
+    --primary-sheen: none;
+    --grain: none;
+    --vault-window: none;
+    --vault-brush: none;
+    --vault-sweep: none;
+    --rail-sheen: none;
+    --rail-key: none;
+    --rail-vignette: none;
+    --gloss-pill: none;
+    --disc-face: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass-smoke {
+    background: var(--rail-card) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .finish-catch::before,
+  .face-primary::before,
+  .vault-shine,
+  .stage-floor,
+  .stage-contact,
+  .stage-reflection {
+    content: none;
+    display: none;
+  }
+  .face-primary {
+    box-shadow: none;
+    border: 1px solid ButtonText;
   }
 }

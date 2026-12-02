@@ -12,6 +12,7 @@ import { explainTxError, withKnownErrors } from "./txError";
 import { useTxEligibility } from "./useTxEligibility";
 import { actionOfCalls, trackEvent } from "@/components/analytics-beacon";
 import { WRONG_NETWORK } from "./walletChain";
+import { atomicBatchSupported, CAPABILITIES_TIMEOUT_MS, isWaitTimeout, RECEIPT_TIMEOUT_MS, STILL_WAITING, withTimeout } from "./tx-timeouts";
 
 export type Call = {
   label: string;
@@ -50,12 +51,15 @@ export async function canBatchAtomically(
   walletClient: WalletClient,
   account: Address,
 ): Promise<boolean> {
-  try {
-    const caps = (await walletClient.getCapabilities({ account, chainId: CHAIN_ID })) as { atomic?: { status?: string } };
-    return caps.atomic?.status === "supported" || caps.atomic?.status === "ready";
-  } catch {
-    return false; // the wallet does not support EIP-5792: send the steps one by one
-  }
+  // A wallet that never answers counts as "cannot batch" after 3 seconds (red audit R2-A06). A wallet
+  // that throws, answers nothing, or answers in any other shape counts as "cannot batch" too: the steps
+  // are then sent one by one (round 2 blocker: "Cannot read properties of undefined (reading 'atomic')").
+  const caps = await withTimeout<unknown>(
+    Promise.resolve().then(() => walletClient.getCapabilities({ account, chainId: CHAIN_ID })),
+    CAPABILITIES_TIMEOUT_MS,
+    undefined,
+  );
+  return atomicBatchSupported(caps, CHAIN_ID);
 }
 
 export function useTx() {
@@ -68,10 +72,15 @@ export function useTx() {
   const [state, setState] = useState<TxState>({ busy: false });
   // The hashes of the last run, readable right after `run` resolves (state updates land later).
   const lastHashes = useRef<`0x${string}`[]>([]);
-  const checking = useRef(false);
+  // One run at a time (red audit X-01). Set before the first await and cleared only when the run ends,
+  // so a second click during the eligibility check, the batching question or any wallet prompt is
+  // ignored and the wallet never opens twice. A ref, not state: it is read in the same tick as the click.
+  const running = useRef(false);
 
   const run = useCallback(
     async (calls: Call[], doneMessage = "Done.") => {
+      // A second click while a run is going is ignored before anything else, so it cannot reset the status.
+      if (running.current) return false;
       if (!address || !publicClient) {
         setState({ busy: false, error: "Connect your wallet first." });
         return false;
@@ -82,78 +91,90 @@ export function useTx() {
         setState({ busy: false, error: WRONG_NETWORK });
         return false;
       }
-      // The one jurisdiction gate for every page and chat card that sends through here. A second click
-      // while it runs (it may fetch /api/geo) is ignored, so the wallet never opens twice.
-      if (checking.current) return false;
-      checking.current = true;
-      let block;
+      running.current = true;
       try {
-        block = await eligibility(calls.map(toRaw), address);
-      } finally {
-        checking.current = false;
-      }
-      if (block) {
-        setState({ busy: false, error: block.message, blocked: block.reason });
-        return false;
-      }
-      const action = actionOfCalls(calls);
-      trackEvent({ event: "tx_prepared", action, source: "app" });
-      let hash: `0x${string}` | undefined;
-      const hashes: `0x${string}`[] = [];
-      lastHashes.current = hashes;
-      try {
-        if (calls.length > 1 && walletClient && (await canBatchAtomically(walletClient, address))) {
-          setState({ busy: true, step: `${calls.length} steps in one signature` });
-          // viem does not stop sendCalls on another network (it passes the chain id and the wallet
-          // must honour it), so read the wallet's live network right before asking it to sign.
-          if ((await walletClient.getChainId()) !== CHAIN_ID) throw new Error(WRONG_NETWORK);
-          const { id } = await walletClient.sendCalls({
-            account: address,
-            chain: CHAIN,
-            forceAtomic: true,
-            calls: calls.map((c) => ({ to: c.address, abi: withKnownErrors(c.abi), functionName: c.functionName, args: c.args ?? [] })),
-          });
-          const result = await walletClient.waitForCallsStatus({ id, timeout: 180_000 });
-          hash = result.receipts?.at(-1)?.transactionHash;
-          for (const r of result.receipts ?? []) if (r.transactionHash && !hashes.includes(r.transactionHash)) hashes.push(r.transactionHash);
-          if (result.status !== "success") throw new Error("The batch failed on-chain. Nothing in it was applied.");
+        // Busy from the first moment, so pages disable their buttons before any await.
+        setState({ busy: true, step: "Preparing…" });
+        // The one jurisdiction gate for every page and chat card that sends through here (it may fetch /api/geo).
+        let block;
+        try {
+          block = await eligibility(calls.map(toRaw), address);
+        } catch {
+          setState({ busy: false, error: "Could not check this transaction right now. Try again." });
+          return false;
+        }
+        if (block) {
+          setState({ busy: false, error: block.message, blocked: block.reason });
+          return false;
+        }
+        const action = actionOfCalls(calls);
+        trackEvent({ event: "tx_prepared", action, source: "app" });
+        let hash: `0x${string}` | undefined;
+        const hashes: `0x${string}`[] = [];
+        lastHashes.current = hashes;
+        // Set once a batch went to the wallet, so a failure or timeout afterwards still refreshes (X-02).
+        let sent = false;
+        try {
+          if (calls.length > 1 && walletClient && (await canBatchAtomically(walletClient, address))) {
+            setState({ busy: true, step: `${calls.length} steps in one signature` });
+            // viem does not stop sendCalls on another network (it passes the chain id and the wallet
+            // must honour it), so read the wallet's live network right before asking it to sign.
+            if ((await walletClient.getChainId()) !== CHAIN_ID) throw new Error(WRONG_NETWORK);
+            sent = true;
+            const { id } = await walletClient.sendCalls({
+              account: address,
+              chain: CHAIN,
+              forceAtomic: true,
+              calls: calls.map((c) => ({ to: c.address, abi: withKnownErrors(c.abi), functionName: c.functionName, args: c.args ?? [] })),
+            });
+            const result = await walletClient.waitForCallsStatus({ id, timeout: RECEIPT_TIMEOUT_MS });
+            hash = result.receipts?.at(-1)?.transactionHash;
+            for (const r of result.receipts ?? []) if (r.transactionHash && !hashes.includes(r.transactionHash)) hashes.push(r.transactionHash);
+            if (result.status !== "success") throw new Error("The batch failed on-chain. Nothing in it was applied.");
+            await refreshAll(queryClient);
+            setState({ busy: false, hash, hashes, done: doneMessage });
+            trackEvent({ event: "tx_confirmed", action, source: "app" });
+            return hash ?? true;
+          }
+          for (const [i, call] of calls.entries()) {
+            setState({ busy: true, step: calls.length > 1 ? `Step ${i + 1} of ${calls.length}: ${call.label}` : call.label, hashes: [...hashes] });
+            // The call's ABI plus every SaveEZ error, so a revert from a contract it calls (PriceGuard's
+            // StalePrice / SequencerDown inside SipRouter.executePlan, for example) gets a plain message.
+            const request = {
+              account: address,
+              address: call.address,
+              abi: withKnownErrors(call.abi),
+              functionName: call.functionName,
+              args: call.args ?? [],
+            };
+            await publicClient.simulateContract(request);
+            const gas = await publicClient.estimateContractGas(request);
+            hash = await writeContractAsync({
+              address: request.address,
+              abi: request.abi,
+              functionName: request.functionName,
+              args: request.args,
+              chainId: CHAIN.id,
+              gas: (gas * 16n) / 10n,
+            });
+            hashes.push(hash);
+            const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+            if (receipt.status !== "success") throw new Error(`"${call.label}" failed on-chain.`);
+          }
           await refreshAll(queryClient);
           setState({ busy: false, hash, hashes, done: doneMessage });
           trackEvent({ event: "tx_confirmed", action, source: "app" });
           return hash ?? true;
+        } catch (e) {
+          // Red audit X-02: an earlier step may have gone through (an approval, the sell switch), so read
+          // the chain again now instead of showing the old allowance until the next poll.
+          if (hashes.length > 0 || sent) void refreshAll(queryClient);
+          // Sent but not confirmed in time: hand control back with a calm note, never a failure (R2-A06).
+          setState({ busy: false, error: isWaitTimeout(e) ? STILL_WAITING : explainTxError(e), hash, hashes });
+          return false;
         }
-        for (const [i, call] of calls.entries()) {
-          setState({ busy: true, step: calls.length > 1 ? `Step ${i + 1} of ${calls.length}: ${call.label}` : call.label, hashes: [...hashes] });
-          // The call's ABI plus every SaveEZ error, so a revert from a contract it calls (PriceGuard's
-          // StalePrice / SequencerDown inside SipRouter.executePlan, for example) gets a plain message.
-          const request = {
-            account: address,
-            address: call.address,
-            abi: withKnownErrors(call.abi),
-            functionName: call.functionName,
-            args: call.args ?? [],
-          };
-          await publicClient.simulateContract(request);
-          const gas = await publicClient.estimateContractGas(request);
-          hash = await writeContractAsync({
-            address: request.address,
-            abi: request.abi,
-            functionName: request.functionName,
-            args: request.args,
-            chainId: CHAIN.id,
-            gas: (gas * 16n) / 10n,
-          });
-          hashes.push(hash);
-          const receipt = await publicClient.waitForTransactionReceipt({ hash });
-          if (receipt.status !== "success") throw new Error(`"${call.label}" failed on-chain.`);
-        }
-        await refreshAll(queryClient);
-        setState({ busy: false, hash, hashes, done: doneMessage });
-        trackEvent({ event: "tx_confirmed", action, source: "app" });
-        return hash ?? true;
-      } catch (e) {
-        setState({ busy: false, error: explainTxError(e), hash, hashes });
-        return false;
+      } finally {
+        running.current = false;
       }
     },
     [address, chainId, publicClient, writeContractAsync, walletClient, queryClient, eligibility],

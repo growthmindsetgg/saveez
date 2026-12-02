@@ -12,6 +12,8 @@
     { "path": "/api/research/weekly/run?slot=8", "schedule": "0 19 * * 1" },
     { "path": "/api/research/weekly/run?slot=9", "schedule": "0 20 * * 1" },
     { "path": "/api/research/weekly/run?slot=10", "schedule": "0 21 * * 1" },
-    { "path": "/api/research/scores/run", "schedule": "0 23 * * 1-5" }
+    { "path": "/api/research/scores/run", "schedule": "0 23 * * 1-5" },
+    { "path": "/api/cron/points?run=weekly", "schedule": "0 2 * * 1" },
+    { "path": "/api/cron/points?run=daily", "schedule": "0 3 * * *" }
   ]
 }

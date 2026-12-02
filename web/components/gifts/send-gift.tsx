@@ -9,7 +9,8 @@ import { SuccessCheck } from "@/components/fx/game-ui";
 import { BRAND } from "@/lib/brand";
 import { CASH, NETWORK_NAME } from "@/lib/network";
 import { ASSETS, ADDR, GIFT_BOX, type Address } from "@/lib/contracts";
-import { fmtUsdc, parseUsdc, shortAddr } from "@/lib/format";
+import { fmtUsdc, shortAddr } from "@/lib/format";
+import { readMoney } from "@/lib/money-input";
 import { buildCreateCalls, createdGiftId } from "@/lib/gifts/calls";
 import {
   BOX_LABEL,
@@ -272,11 +273,14 @@ function MixPreview({ legs, amount }: { legs: MixLeg[]; amount: bigint }) {
 export function SendGift({
   me,
   walletUsdc,
+  walletReady = true,
   onSent,
   initial = {},
 }: {
   me?: Address;
   walletUsdc: bigint;
+  /** False while the wallet's balance has not been read: an unread balance is never treated as zero. */
+  walletReady?: boolean;
   onSent?: () => void;
   /** Amount and box type from a link (the chat's gift card), see giftLinkPrefill. */
   initial?: { usdc?: string; box?: BoxType };
@@ -298,6 +302,8 @@ export function SendGift({
   // True once the gift transaction is confirmed on chain (not on submit): drives the check mark.
   // No confetti here: sending is a routine money action; a first gift's badge gets its own toast.
   const [confirmed, setConfirmed] = useState(false);
+  const sendingRef = useRef(false);
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -310,8 +316,10 @@ export function SendGift({
     };
   }, []);
 
-  const amount = parseUsdc(amt);
-  const amountError = amt.trim() ? amountProblem(amount, me ? walletUsdc : undefined) : null;
+  const amountIn = readMoney(amt);
+  const amount = amountIn.value;
+  const knownWallet = me && walletReady ? walletUsdc : undefined;
+  const amountError = amountIn.error ?? (amt.trim() ? amountProblem(amount, knownWallet) : null);
   const amountShake = useRef<HTMLDivElement>(null);
   const mine = legsFromRatios(ratios);
   const legs: MixLeg[] | "research" | null =
@@ -332,9 +340,11 @@ export function SendGift({
     ? "Gift boxes are not deployed on this network."
     : !me
       ? "Connect your wallet first."
-      : !recipient
-        ? "Choose who the gift is for."
-        : (amountProblem(amount, walletUsdc) ?? mixError ?? (legs ? null : (research?.reason ?? "There is no approved research to pick from yet.")));
+      : !walletReady
+        ? "Loading your balances…"
+        : !recipient
+          ? "Choose who the gift is for."
+          : (amountIn.error ?? amountProblem(amount, walletUsdc) ?? mixError ?? (legs ? null : (research?.reason ?? "There is no approved research to pick from yet.")));
 
   function pickType(t: BoxType) {
     setType(t);
@@ -342,7 +352,22 @@ export function SendGift({
   }
 
   async function send() {
-    if (problem || !GIFT_BOX || !me || !recipient || !legs || !publicClient) return;
+    if (problem || !GIFT_BOX || !me || !recipient || !legs || !publicClient || tx.state.busy || sendingRef.current) return;
+    // One gift at a time, from the click until the message is saved: a second click can never send a second gift.
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      await sendOne(GIFT_BOX, me, recipient, legs, publicClient);
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
+  async function sendOne(GIFT_BOX_ADDR: Address, me: Address, recipient: Recipient, legs: MixLeg[] | "research", publicClient: NonNullable<ReturnType<typeof usePublicClient>>) {
+    const GIFT_BOX = GIFT_BOX_ADDR;
+    // Read before the form is cleared below.
+    const text = message.trim();
     setSent(null);
     setConfirmed(false);
     let calls;
@@ -367,6 +392,10 @@ export function SendGift({
     if (typeof hash !== "string") return;
     // The receipt is confirmed at this point: show the check before the (slower) message save.
     setConfirmed(true);
+    // The gift is wrapped: clear the form now, before the slower receipt and message steps (audit R2-C10, I-11).
+    setMessage("");
+    setRecipient(null);
+    setAmt("");
     let id: bigint | null = null;
     try {
       id = createdGiftId(GIFT_BOX, (await publicClient.getTransactionReceipt({ hash })).logs);
@@ -374,7 +403,6 @@ export function SendGift({
       /* the gift exists on chain either way; only the message needs the id */
     }
     let note: string | undefined;
-    const text = message.trim();
     if (text && id !== null) {
       // The server reads the gift from the chain first. A node a block behind answers "does not exist",
       // so a 404 is tried again a few times before giving up.
@@ -390,7 +418,6 @@ export function SendGift({
       }
     }
     setSent({ id, note });
-    setMessage("");
     onSent?.();
   }
 
@@ -406,14 +433,26 @@ export function SendGift({
             suffix={USDC_WORD}
             value={amt}
             onChange={(e) => {
-              const next = e.target.value.replace(/[^0-9.]/g, "");
+              // Typed as it comes: a minus sign or a letter shows its own message instead of being silently dropped.
+              const next = e.target.value;
               // Shake only when this edit crosses into "more than the wallet holds", never from a balance refresh.
-              const over = (v: bigint) => !!me && v > 0n && v > walletUsdc;
-              if (over(parseUsdc(next)) && !over(amount)) shake(amountShake.current);
+              const over = (v: bigint) => !!me && walletReady && v > 0n && v > walletUsdc;
+              if (over(readMoney(next).value) && !over(amount)) shake(amountShake.current);
               setAmt(next);
               setConfirmed(false);
             }}
-            hint={amountError ? <span className="text-danger">{amountError}</span> : me ? `1 to 500. In your wallet: $${fmtUsdc(walletUsdc)}` : `1 to 500 ${USDC_WORD}.`}
+            aria-invalid={!!amountError || undefined}
+            hint={
+              amountError ? (
+                <span role="alert" className="text-danger">
+                  {amountError}
+                </span>
+              ) : me ? (
+                `1 to 500. In your wallet: ${walletReady ? `$${fmtUsdc(walletUsdc)}` : "…"}`
+              ) : (
+                `1 to 500 ${USDC_WORD}.`
+              )
+            }
           />
         </div>
 
@@ -528,8 +567,8 @@ export function SendGift({
             {session.busy ? "Signing in…" : "Sign in to attach the message"}
           </Button>
         ) : (
-          <Button className="w-full" size="lg" onClick={send} disabled={!!problem || tx.state.busy}>
-            {tx.state.busy ? "Sending…" : amount > 0n ? `Send $${fmtUsdc(amount)} gift` : "Send gift"}
+          <Button className="w-full" size="lg" onClick={send} disabled={!!problem || tx.state.busy || sending}>
+            {tx.state.busy || sending ? "Sending…" : amount > 0n ? `Send $${fmtUsdc(amount)} gift` : "Send gift"}
           </Button>
         )}
         {problem && recipient && <p className="text-center text-caption text-muted">{problem}</p>}

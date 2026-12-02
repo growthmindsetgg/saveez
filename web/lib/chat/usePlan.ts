@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { erc20Abi, type ReadContractParameters } from "viem";
 import { usePublicClient } from "wagmi";
 import { factoryAbi, priceGuardAbi, routerAbi, sellRouterAbi, vaultAbi } from "../abis";
-import { ADDR, ASSETS, EARN_FEE_BPS, GIFT_BOX, SELL_ROUTER, ZERO, type Address } from "../contracts";
+import { ADDR, ASSETS, BORROWABLE, EARN_FEE_BPS, GIFT_BOX, SELL_ROUTER, ZERO, type Address } from "../contracts";
 import { parseUsdc } from "../format";
 import { surpriseMix } from "../gifts/mix";
 import { searchPeople } from "../useAccount";
@@ -16,6 +16,8 @@ import { makeCard, type CardReads } from "./plan";
 import { decidePrecheck, needsPrecheck, PRECHECK_TIMEOUT_MS, type PrecheckState, type SimOutcome } from "./precheck";
 import { pickRecipient, typedAddress } from "./recipient";
 import { withKnownErrors } from "../txError";
+import { portfolioReady } from "../portfolio-ready";
+import { ORACLE_PAUSE_ABI } from "../useBorrowBasket";
 
 type Client = NonNullable<ReturnType<typeof usePublicClient>>;
 type Read = <T>(c: ReadContractParameters) => Promise<T | undefined>;
@@ -146,7 +148,8 @@ export function usePlan(intent: Intent | null, nonce: number, p: Portfolio, me: 
   useEffect(() => {
     latest.current = { p, userText };
   });
-  const ready = !!intent && !!me && !!client && !p.loading;
+  // Build once the shared reads settled (ready, or failed: the card then says it could not read the balances).
+  const ready = !!intent && !!me && !!client && (p.ready || p.error);
 
   useEffect(() => {
     if (!intent || !me || !client || !ready) return;
@@ -163,13 +166,42 @@ export function usePlan(intent: Intent | null, nonce: number, p: Portfolio, me: 
           .catch(() => undefined);
       const quotes: BuildContext["quotes"] = {};
       const reads: CardReads = { quotes, toVault: 0n, vaultUsdcAllowance: 0n };
+      // Audit C-03: a card is never built on balances that could not be read (they would read as zero).
+      // usePortfolio's per-asset `known` is the one source of truth: the intent's own asset must have been read,
+      // and a card that splits across every loan (all collateral, every loan, rebalance, weakest) needs every loan.
+      const known = (sym: string | undefined) => !sym || p.positions.find((x) => x.asset.symbol === sym)?.known !== false;
+      const everyLoan =
+        (intent.action === "borrow" && intent.params.asset === "all_collateral") ||
+        (intent.action === "repay" && intent.params.asset === "every_loan") ||
+        intent.action === "rebalance" ||
+        (intent.action === "lock" && intent.params.asset === "weakest");
+      reads.balancesKnown = portfolioReady(p) && known(asset?.symbol) && (!everyLoan || p.positions.every((x) => !x.asset.borrowable || x.known));
       if (intent.action === "buy" && asset) {
-        quotes.oracleOut = await read<bigint>({ address: ADDR.router, abi: routerAbi, functionName: "quoteAtOracle", args: [asset.token, parseUsdc(intent.params.usdc)] });
+        const [out, fee] = await Promise.all([
+          read<bigint>({ address: ADDR.router, abi: routerAbi, functionName: "quoteAtOracle", args: [asset.token, parseUsdc(intent.params.usdc)] }),
+          // Audit C-01: the buy minimum counts the exchange pool's fee, as PriceGuard does.
+          read<number | bigint>({ address: ADDR.priceGuard, abi: priceGuardAbi, functionName: "poolFeeOf", args: [asset.token] }),
+        ]);
+        quotes.oracleOut = out;
+        if (fee !== undefined) quotes.poolFee = Number(fee);
       }
-      if (intent.action === "borrow" && asset && vault && vault !== ZERO) {
-        reads.toVault = (await read<bigint>({ address: asset.token, abi: erc20Abi, functionName: "allowance", args: [me, vault] })) ?? 0n;
+      // The borrow basket: each borrowable token's price pause flag, and (borrow) its allowance to the vault.
+      // Red audit R2-B03: a lock, a withdrawal or a borrow that locks free stock warns about open sell orders it
+      // leaves unable to fill, so those cards read the open orders too (no read, no warning: the card still works).
+      if (SELL_ROUTER && (intent.action === "lock" || intent.action === "withdraw" || (intent.action === "borrow" && intent.params.lock_free_stock === true))) {
+        const page = await read<readonly [readonly bigint[], readonly OrderData[]]>({ address: SELL_ROUTER, abi: sellRouterAbi, functionName: "openOrdersOf", args: [me, 0n, BigInt(ORDER_PAGE)] });
+        if (page) reads.sell = { vaultSellOn: false, walletAllowances: {}, openOrders: zipOrders(page[0], page[1]) };
       }
-      if ((intent.action === "repay" || intent.action === "earn") && vault && vault !== ZERO) {
+      if (intent.action === "borrow" || intent.action === "lock" || intent.action === "rebalance") {
+        const flags = await Promise.all(BORROWABLE.map((a) => read<boolean>({ address: a.token, abi: ORACLE_PAUSE_ABI, functionName: "oraclePaused" })));
+        reads.oraclePaused = Object.fromEntries(BORROWABLE.flatMap((a, i) => (flags[i] === undefined ? [] : [[a.token.toLowerCase(), flags[i]!]])));
+      }
+      if (intent.action === "borrow" && vault && vault !== ZERO) {
+        const allow = await Promise.all(BORROWABLE.map((a) => read<bigint>({ address: a.token, abi: erc20Abi, functionName: "allowance", args: [me, vault] })));
+        reads.assetAllowances = Object.fromEntries(BORROWABLE.map((a, i) => [a.token.toLowerCase(), allow[i] ?? 0n]));
+        if (asset) reads.toVault = reads.assetAllowances[asset.token.toLowerCase()] ?? 0n;
+      }
+      if ((intent.action === "repay" || intent.action === "earn" || intent.action === "rebalance") && vault && vault !== ZERO) {
         reads.vaultUsdcAllowance = (await read<bigint>({ address: ADDR.cash, abi: erc20Abi, functionName: "allowance", args: [me, vault] })) ?? 0n;
       }
       if (intent.action === "earn" || intent.action === "stop_earning") {
@@ -181,8 +213,9 @@ export function usePlan(intent: Intent | null, nonce: number, p: Portfolio, me: 
             read<bigint>({ address: p.vault, abi: vaultAbi, functionName: "earnFeeOwed" }),
             read<number>({ address: p.vault, abi: vaultAbi, functionName: "earnFeeUpdatedAt" }),
           ]);
-          if (balance !== undefined && principal !== undefined) {
-            reads.earning = { balance, principal, feeOwed: earnFeeNow(owed ?? 0n, principal, BigInt(at ?? 0), EARN_FEE_BPS, Math.floor(Date.now() / 1000)) };
+          // Red audit C-03: an unread fee is never taken as 0 (the card would understate it): no earning read, no card.
+          if (balance !== undefined && principal !== undefined && owed !== undefined && at !== undefined) {
+            reads.earning = { balance, principal, feeOwed: earnFeeNow(owed, principal, BigInt(at), EARN_FEE_BPS, Math.floor(Date.now() / 1000)) };
           }
         }
       }

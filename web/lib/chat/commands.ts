@@ -1,5 +1,5 @@
 import { ASSETS, type Asset } from "../contracts.ts";
-import { fmtAsset } from "../format.ts";
+import { amountProblem, fmtAsset } from "../format.ts";
 import { CASH, NETWORK_NAME } from "../network.ts";
 import { assetBySymbol, type PositionLike } from "./buildCalls.ts";
 import { commandChip, type Chip } from "./chips.ts";
@@ -64,7 +64,7 @@ type Risk = "low" | "mid" | "high";
 type AmountForm = "usdc" | "percent" | "all";
 type Amount = { kind: "usdc"; value: string } | { kind: "percent"; value: string } | { kind: "all" };
 type Recipient = { kind: "id"; id: string } | { kind: "address"; address: string };
-type Pieces = { cmd: Cmd; asset?: string; amount?: Amount; recipient?: Recipient; from?: "wallet" | "vault"; risk?: Risk; /** Limit price in USDG per share (/limit-sell). */ price?: string };
+type Pieces = { cmd: Cmd; asset?: string; amount?: Amount; recipient?: Recipient; from?: "wallet" | "vault"; risk?: Risk; /** Limit price in USDG per share (/limit-sell). */ price?: string; /** /borrow ... lock: lock just enough free stock in the same step (the person's own choice). */ lock?: boolean };
 type Slot =
   | { s: "asset"; required: boolean; usdc?: boolean }
   | { s: "amount"; required: boolean; forms: AmountForm[] }
@@ -74,6 +74,8 @@ type Slot =
   | { s: "recipient" }
   | { s: "from" }
   | { s: "risk" }
+  /** "lock" (borrow): lock just enough free stock in the same step. Never implied. */
+  | { s: "lock" }
   /** "at <price>" (limit sell): a USDG price per share. */
   | { s: "at" };
 type Def = { names: string[]; slots: Slot[]; usage: string; description: string; example: string };
@@ -132,9 +134,9 @@ const DEFS: Record<Cmd, Def> = {
   },
   borrow: {
     names: ["/borrow"],
-    slots: [{ s: "asset", required: true }, { s: "amount", required: false, forms: ["usdc"] }, { s: "risk" }],
-    usage: "/borrow $TICKER [amount] [low|mid|high]",
-    description: `See how much you can borrow against an asset, or borrow ${CASH_SYM} against it (mid risk if you do not say).`,
+    slots: [{ s: "asset", required: true }, { s: "amount", required: false, forms: ["usdc"] }, { s: "risk" }, { s: "lock" }],
+    usage: "/borrow $TICKER [amount] [low|mid|high] [lock]",
+    description: `See how much you can borrow against an asset, or borrow ${CASH_SYM} against it (mid risk if you do not say). Add lock to lock just enough free stock in the same step.`,
     example: "/borrow $NVDA 20$ low",
   },
   repay: {
@@ -198,7 +200,7 @@ const fail = (message: string): never => {
 export const tickerOf = tickerOfSymbol;
 export const symbolOfTicker = symbolOf;
 
-const KEYWORDS = new Set(["to", "from", "low", "mid", "high", "all", "of", "at"]);
+const KEYWORDS = new Set(["to", "from", "low", "mid", "high", "all", "of", "at", "lock"]);
 const isKeyword = (t: string) => KEYWORDS.has(t.toLowerCase());
 /** Looks like an amount: a number (with $ before or after), a percent, or "all". */
 const isAmountish = (t: string) => (/^[-+$\d.,]/.test(t) && !/^\$[^\d.,]/.test(t) && !/^0x/i.test(t)) || /%$/.test(t) || t.toLowerCase() === "all";
@@ -226,7 +228,11 @@ function parseAmountToken(t: string, forms: AmountForm[], cmd: Cmd): Amount {
     return { kind: "percent", value: String(Number(m[1])) + (m[2] ?? "") };
   }
   const m = /^(\$)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(\$)?$/.exec(t);
-  if (!m || (m[1] && m[4])) return fail(`Amounts are positive numbers in ${CASH_SYM}, like 5, 5$, $5 or 5.50. ${usageLine(cmd)}`);
+  if (!m || (m[1] && m[4])) {
+    // Red audit R2-A03: "0,5" says why (a comma is not a decimal point), the same words as every amount field.
+    const problem = amountProblem(t.replace(/^\$|\$$/g, ""), CASH.decimals);
+    return fail(`${problem ?? `Amounts are positive numbers in ${CASH_SYM}, like 5, 5$, $5 or 5.50.`} ${usageLine(cmd)}`);
+  }
   const frac = m[3] ?? "";
   if (frac.length > 6) return fail(`${CASH_SYM} has at most 6 decimals.`);
   const whole = m[2].replace(/,/g, "").replace(/^0+(?=\d)/, "");
@@ -319,6 +325,12 @@ function readPieces(cmd: Cmd, tokens: string[]): { pieces: Pieces; missing: Need
           i++;
         }
         break;
+      case "lock":
+        if (t !== undefined && t.toLowerCase() === "lock") {
+          pieces.lock = true;
+          i++;
+        }
+        break;
       case "at":
         if (t !== undefined && t.toLowerCase() === "at") {
           const v = tokens[i + 1];
@@ -347,6 +359,7 @@ function render(p: Pieces): string {
     if (slot.s === "recipient" && p.recipient) out.push(recipientText(p.recipient));
     if (slot.s === "from" && p.from) out.push("from", p.from);
     if (slot.s === "risk" && p.risk) out.push(p.risk);
+    if (slot.s === "lock" && p.lock) out.push("lock");
     if (slot.s === "at" && p.price) out.push("at", p.price);
   }
   return out.join(" ");
@@ -448,7 +461,7 @@ function toIntent(p: Pieces): CommandResult {
       [name, params] = ["stop_earning", { usdc: amt.kind === "all" ? "all" : usdc }];
       break;
     case "borrow":
-      [name, params] = ["borrow", { asset: p.asset, usdc, risk: p.risk ?? "mid" }];
+      [name, params] = ["borrow", { asset: p.asset, usdc, risk: p.risk ?? "mid", ...(p.lock ? { lock_free_stock: true } : {}) }];
       break;
     case "repay":
       [name, params] = ["repay", { asset: p.asset ?? "every_loan", usdc: amt.kind === "all" ? "0" : usdc, all: amt.kind === "all" }];

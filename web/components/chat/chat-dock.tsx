@@ -136,7 +136,7 @@ export function ChatDock() {
       ref={launcher}
       type="button"
       onClick={() => setOpen(true)}
-      className="chat-launcher press fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex h-11 w-11 items-center justify-center gap-2 rounded-md border-2 border-rim bg-popover text-small font-semibold text-ink shadow-hard-1 hover:bg-sunken max-lg:data-typing:hidden lg:bottom-6 lg:right-6 lg:h-10 lg:w-auto lg:px-3.5"
+      className="chat-launcher press-flat fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex h-11 w-11 items-center justify-center gap-2 rounded-full border border-line bg-popover text-small font-medium text-ink shadow-md hover:bg-sunken max-lg:data-typing:hidden lg:bottom-6 lg:right-6 lg:h-10 lg:w-auto lg:pl-3.5 lg:pr-4"
       aria-label="Open the SaveEZ assistant"
     >
       <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -159,7 +159,7 @@ function IconButton({ label, onClick, disabled, pressed, children }: { label: st
       title={label}
       className={cx(
         "press-flat grid h-11 w-11 place-items-center rounded-md text-ink-soft transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent",
-        pressed && "bg-ink text-canvas hover:bg-ink hover:text-canvas",
+        pressed && "bg-primary text-on-primary hover:bg-primary hover:text-on-primary",
       )}
     >
       <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -348,7 +348,7 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
       setChips([]);
 
       // Commands are answered in code first: no network call, no model.
-      const ctx = { held: heldSymbols(p.positions), info: me && !p.loading ? infoContext(p, me) : undefined };
+      const ctx = { held: heldSymbols(p.positions), info: me && p.ready ? infoContext(p, me) : undefined };
       const open = draft.current;
       draft.current = null;
       let r: CommandResult = open ? completeDraft(open, userText, ctx) : null;
@@ -527,7 +527,7 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
         tabIndex={-1}
         onKeyDown={trapTab}
         className={cx(
-          "chat-sheet fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-xl border-2 border-b-0 bg-surface outline-none sm:inset-x-auto sm:bottom-6 sm:right-6 sm:h-[640px] sm:max-h-[calc(100dvh-48px)] sm:min-h-0 sm:w-[400px] sm:rounded-xl sm:border-b-2 sm:shadow-hard-2",
+          "chat-sheet fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-xl border border-b-0 bg-popover outline-none sm:inset-x-auto sm:bottom-6 sm:right-6 sm:h-[640px] sm:max-h-[calc(100dvh-48px)] sm:min-h-0 sm:w-[400px] sm:rounded-xl sm:border-b",
           tall ? "min-h-[88dvh]" : "min-h-[45dvh]",
         )}
       >

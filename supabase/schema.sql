@@ -429,3 +429,81 @@ $$;
 drop trigger if exists businesses_touch on businesses;
 create trigger businesses_touch before update on businesses for each row execute function businesses_touch();
 -- No policies: only the server (service role) reads or writes businesses, like every table above.
+
+-- ---------------------------------------------------------------------------------------------------
+-- Weekly points (December 2, 2026; docs/POINTS-PROGRAM.md). Safe to run again. Points are a record of
+-- what a wallet did on SaveEZ: no cash value, not a token, not a promise of one. They are worked out by
+-- web/app/api/cron/points from SaveEZ contract events (public chain data) and written only by the server
+-- (service role). Epochs run Monday 00:00 UTC to the next Monday 00:00 UTC, numbered per chain id.
+-- ---------------------------------------------------------------------------------------------------
+
+-- One row per chain and epoch. `final` rows are never rewritten by the job; `provisional` rows are the
+-- running week (refreshed daily) or a closed week the chain has not finalised yet. The hashes let anyone
+-- recompute the epoch from the chain (web/scripts/verify-points.mjs).
+create table if not exists points_epochs (
+  chain_id      integer not null,
+  epoch         integer not null check (epoch >= 0),
+  starts_at     timestamptz not null,
+  ends_at       timestamptz not null,
+  from_block    bigint,
+  to_block      bigint,
+  rules_version integer not null,
+  status        text not null check (status in ('provisional', 'final')),
+  events_hash   text,
+  scores_hash   text,
+  computed_at   timestamptz not null default now(),
+  primary key (chain_id, epoch)
+);
+
+-- One row per chain, epoch and wallet. `breakdown` is the per-category count, USDG amount and points plus
+-- the bonuses. `flagged` hides a wallet from the public leaderboards (set by a human, never by the job;
+-- a recompute does not touch it). `track` and `agent_share` come from the agent prepare log below and
+-- never change `points`.
+create table if not exists points_scores (
+  chain_id      integer not null,
+  epoch         integer not null check (epoch >= 0),
+  wallet        text not null check (wallet ~ '^0x[0-9a-f]{40}$'),
+  points        integer not null check (points >= 0),
+  track         text not null check (track in ('person', 'agent')),
+  agent_share   numeric(4, 3) not null default 0 check (agent_share >= 0 and agent_share <= 1),
+  breakdown     jsonb not null,
+  flagged       boolean not null default false,
+  primary key (chain_id, epoch, wallet)
+);
+create index if not exists points_scores_rank_idx on points_scores (chain_id, epoch, points desc);
+create index if not exists points_scores_wallet_idx on points_scores (chain_id, wallet, epoch desc);
+
+-- What the agent API prepared, for the person or agent track label only (calldata is never stored, only
+-- its hash). Pruned by the job after 30 days.
+create table if not exists agent_prepares (
+  id            bigserial primary key,
+  chain_id      integer not null,
+  wallet        text not null check (wallet ~ '^0x[0-9a-f]{40}$'),
+  surface       text not null check (surface in ('mcp', 'rest', 'a2a', 'chat')),
+  tool          text not null check (char_length(tool) <= 60),
+  to_address    text not null check (to_address ~ '^0x[0-9a-f]{40}$'),
+  calldata_hash text not null check (char_length(calldata_hash) <= 80),
+  at            timestamptz not null default now()
+);
+create index if not exists agent_prepares_wallet_idx on agent_prepares (wallet, at);
+create index if not exists agent_prepares_chain_at_idx on agent_prepares (chain_id, at);
+
+alter table points_epochs  enable row level security;
+alter table points_scores  enable row level security;
+alter table agent_prepares enable row level security;
+-- No policies: only the server (service role) reads or writes these tables, like every table above.
+
+-- All-time totals over final epochs, per chain, wallet and track (no second table to drift). The view runs
+-- with the caller's rights (security_invoker), so row level security above still applies, and nobody but
+-- the service role can read it.
+create or replace view points_totals with (security_invoker = true) as
+  select s.chain_id, s.wallet, s.track, sum(s.points)::integer as points, count(*)::integer as weeks
+  from points_scores s
+  join points_epochs e on e.chain_id = s.chain_id and e.epoch = s.epoch
+  where e.status = 'final' and not s.flagged
+  group by s.chain_id, s.wallet, s.track;
+revoke all on points_totals from anon, authenticated;
+
+-- Points round 2 (December 2, 2026). Safe to run again. The hash of the settings an epoch was scored with
+-- (rules version, exclusion list, epoch 0, streak inputs), so a verifier can check them too.
+alter table points_epochs add column if not exists inputs_hash text;

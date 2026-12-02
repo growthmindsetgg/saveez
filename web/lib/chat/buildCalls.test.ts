@@ -53,7 +53,7 @@ test("the test deployment is what these tests assume: 22 Robinhood tokens, USDG 
   assert.notEqual(ADDR.factory, ZERO);
 });
 
-test("buy: approval then SipRouter.invest, minOut is the oracle quote less 1%, no fee, receiver is the wallet", () => {
+test("buy: approval then SipRouter.invest, minOut is the oracle quote less the pool fee less 1%, no fee, receiver is the wallet", () => {
   const quote = shares(0.056);
   const plan = ok(buildPlan({ action: "buy", params: { asset: "AAPL", usdc: "20" } }, ctx({ quotes: { oracleOut: quote } })));
   assert.equal(plan.calls.length, 2);
@@ -61,7 +61,9 @@ test("buy: approval then SipRouter.invest, minOut is the oracle quote less 1%, n
   assert.equal(plan.calls[0].address, ADDR.cash);
   assert.deepEqual(plan.calls[0].args, [ADDR.router, usd(20)]);
   assert.equal(plan.calls[1].functionName, "invest");
-  assert.deepEqual(plan.calls[1].args, [asset("AAPL").token, usd(20), (quote * 9900n) / 10_000n]);
+  // Audit C-01: PriceGuard's own formula, after the pool fee (0.3% in the fixtures).
+  assert.deepEqual(plan.calls[1].args, [asset("AAPL").token, usd(20), (quote * 997_000n * 9900n) / 10_000_000_000n]);
+  refused(buildPlan({ action: "buy", params: { asset: "AAPL", usdc: "20" } }, ctx({ quotes: { oracleOut: quote, poolFee: undefined } })), /exchange fee/);
   assert.equal(plan.receiver, ME);
   assert.match(plan.fee, /free/);
   // Plain words with the price: 20 USDG buys 0.056 AAPL, so about 357.14 per token.
@@ -145,7 +147,9 @@ test("withdraw: one vault call to the connected wallet, not capped (it is the pe
 test("borrow: locks what the chosen risk level needs, borrows to my wallet, shows health and liquidation price", () => {
   const a = asset("AAPL"); // 357 USD, 62.5% limit
   const c = ctx({ positions: positions({ AAPL: { idle: shares(2) } }) });
-  const plan = ok(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "100", risk: "mid" } }, c));
+  // Free stock is locked only when the person asks for it (never by itself).
+  refused(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "100", risk: "mid" } }, c), /lock what is needed/);
+  const plan = ok(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "100", risk: "mid", lock_free_stock: true } }, c));
   const inner = flatten(plan.calls);
   assert.deepEqual(inner.map((x) => x.functionName), ["addCollateral", "borrow"]);
   const locked = inner[0].args[1] as bigint;
@@ -153,15 +157,15 @@ test("borrow: locks what the chosen risk level needs, borrows to my wallet, show
   assert.ok((maxDebt * WAD) / usd(100) >= minHealthFor("mid"), "health after is at least 2.0");
   assert.deepEqual(inner[1].args, [a.token, 0n, usd(100), ME]);
   assert.ok(plan.rows.some((r) => r.label === "Liquidation price"));
-  assert.ok(plan.rows.some((r) => r.label === "Health after"));
+  assert.ok(plan.rows.some((r) => r.label === "Weakest loan after"));
   assertOnlyMine(plan.calls);
 });
 
 test("borrow: refused, not warned, when the risk level cannot be met; invest-only assets refused", () => {
   const c = ctx({ positions: positions({ AAPL: { idle: shares(0.5) } }) }); // about 178 USDG of Apple
-  refused(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "100", risk: "low" } }, c), /At Low risk/);
+  refused(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "100", risk: "low", lock_free_stock: true } }, c), /At Low risk, even with your free stock locked/);
   refused(buildPlan({ action: "borrow", params: { asset: "TSLA", usdc: "10", risk: "mid" } }, c), /invest only/);
-  refused(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "10", risk: "mid" } }, ctx({ positions: positions({ AAPL: { idle: shares(1), liquidity: usd(5) } }) })), re(`can lend only 5.00 ${C}`));
+  refused(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "10", risk: "mid", lock_free_stock: true } }, ctx({ positions: positions({ AAPL: { idle: shares(1), liquidity: usd(5) } }) })), /can lend only \$5\.00/);
 });
 
 test("borrow at High risk raises the vault cap to 65% only when the amount needs it", () => {
@@ -174,7 +178,7 @@ test("borrow at High risk raises the vault cap to 65% only when the amount needs
 
 test("borrow with wallet stock: approve the vault, deposit, lock, borrow (18-decimal ETF token)", () => {
   const c = ctx({ positions: positions({ SPY: { wallet: shares(1) } }) });
-  const plan = ok(buildPlan({ action: "borrow", params: { asset: "SPY", usdc: "200", risk: "mid" } }, c));
+  const plan = ok(buildPlan({ action: "borrow", params: { asset: "SPY", usdc: "200", risk: "mid", lock_free_stock: true } }, c));
   const fns = flatten(plan.calls).map((x) => x.functionName);
   assert.deepEqual(fns, ["approve", "depositStock", "addCollateral", "borrow"]);
   assertOnlyMine(plan.calls);
@@ -185,7 +189,8 @@ test("repay all: covers loan and fee with headroom, sends MAX so the contract cl
   const plan = ok(buildPlan({ action: "repay", params: { asset: "every_loan", usdc: "0", all: true } }, c));
   const inner = flatten(plan.calls);
   const total = usd(50.01);
-  assert.deepEqual(inner[0].args, [VAULT, total + total / 100n + 1000n]);
+  // A small margin for interest until it lands (0.05% and one cent), so little is left approved (R2-B14).
+  assert.deepEqual(inner[0].args, [VAULT, total + total / 2_000n + 10_000n]);
   assert.deepEqual(inner[1].args, [asset("AAPL").token, MAX_UINT]);
   assert.equal(plan.rows.find((r) => r.label === "Owed after")!.value, `0 ${C}`);
   refused(buildPlan({ action: "repay", params: { asset: "NVDA", usdc: "5", all: false } }, c), /no loan against NVIDIA/);
@@ -225,7 +230,8 @@ test("every card from every intent names only the connected wallet as receiver",
     { action: "recurring_buy", params: { asset: "AAPL", usdc: "5", every: "every_2_weeks", buys: 13 } },
     { action: "cancel_plan", params: { asset: "AAPL" } },
     { action: "withdraw", params: { asset: "AAPL", amount: "10", unit: "usdc" } },
-    { action: "borrow", params: { asset: "SPY", usdc: "100", risk: "low" } },
+    { action: "borrow", params: { asset: "SPY", usdc: "100", risk: "low", lock_free_stock: true } },
+    { action: "borrow", params: { asset: "all_collateral", usdc: "50", risk: "mid", lock_free_stock: true } },
     { action: "repay", params: { asset: "AAPL", usdc: "10", all: false } },
   ];
   for (const i of intents) {
@@ -240,7 +246,7 @@ test("every card from every intent names only the connected wallet as receiver",
 test("borrow locks a 1% buffer so interest before the transaction lands cannot cross the cap", () => {
   const a = asset("AAPL");
   const c = ctx({ positions: positions({ AAPL: { idle: shares(2) } }) });
-  const plan = ok(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "100", risk: "mid" } }, c));
+  const plan = ok(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "100", risk: "mid", lock_free_stock: true } }, c));
   const locked = flatten(plan.calls)[0].args[1] as bigint;
   const capLimit = (((assetValue(locked, priceOf("AAPL"), DEC) * a.lltv) / WAD) * 5000n) / 10_000n;
   assert.ok(capLimit >= usd(101), `cap limit ${capLimit} leaves room for 1% interest`);
@@ -253,7 +259,7 @@ test("lock: one vault call from free assets; unlock: refused when the loan would
   assert.deepEqual(lock.calls.map((x) => x.functionName), ["addCollateral"]);
   assert.equal(lock.calls[0].address, VAULT);
   assert.equal((lock.calls[0].args as unknown[])[0], nv.token);
-  assert.match(lock.rows[0].value, /^0\.00526\d* NVDA \(NVIDIA\), worth about \$1\.00$/);
+  assert.match(lock.rows[0].value, /^0\.00526\d* NVDA, worth about \$1\.00$/);
   assertOnlyMine(lock.calls);
   refused(buildPlan({ action: "lock", params: { asset: "TSLA", amount: "10", unit: "percent" } }, c), /invest only/);
   refused(buildPlan({ action: "lock", params: { asset: "NVDA", amount: "1", unit: "tokens" } }, c), /free/);
@@ -262,8 +268,8 @@ test("lock: one vault call from free assets; unlock: refused when the loan would
   const small = ok(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "10", unit: "percent" } }, locked));
   assert.deepEqual(small.calls.map((x) => x.functionName), ["removeCollateral"]);
   assert.ok(small.rows.some((r) => r.label === "Health after"));
-  refused(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "100", unit: "percent" } }, locked), /safety cap/);
-  refused(buildPlan({ action: "unlock", params: { asset: "AAPL", amount: "10", unit: "percent" } }, locked), /no Apple locked/);
+  refused(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "100", unit: "percent" } }, locked), /needs this collateral\. You can unlock up to/);
+  refused(buildPlan({ action: "unlock", params: { asset: "AAPL", amount: "10", unit: "percent" } }, locked), /no AAPL locked/);
   assert.ok(small.health!.before! > small.health!.after!);
   assert.match(small.notes[0], /withdraw, send or gift/);
 });
@@ -280,8 +286,8 @@ test("every card has a headline and a destination", () => {
   const plan = ok(buildPlan({ action: "buy", params: { asset: "NVDA", usdc: "5" } }, ctx({ quotes: { oracleOut: shares(0.0274) } })));
   assert.match(plan.headline, /^You buy \$5\.00 of NVIDIA at \$182\.4\d each$/);
   assert.deepEqual(plan.destination, { kind: "own_vault", address: VAULT });
-  const borrow = ok(buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "1", risk: "mid" } }, ctx({ positions: positions({ NVDA: { idle: shares(1) } }) })));
-  assert.equal(borrow.headline, `You borrow $1.00 ${C} against NVIDIA`);
+  const borrow = ok(buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "1", risk: "mid", lock_free_stock: true } }, ctx({ positions: positions({ NVDA: { idle: shares(1) } }) })));
+  assert.equal(borrow.headline, `You borrow $1.00 ${C} against NVDA`);
   assert.equal(borrow.destination.kind, "own_wallet");
   assert.equal(borrow.health!.before, null);
   assert.ok(borrow.health!.after! >= 2);
@@ -477,7 +483,7 @@ test("card copy: amounts say USDG, never USDC, test prices or mock", () => {
   const c = ctx({ quotes: { oracleOut: shares(0.05) }, yieldAdapter: YIELD, positions: positions({ NVDA: { idle: shares(2) } }) });
   const cards = [
     buildPlan({ action: "buy", params: { asset: "AAPL", usdc: "20" } }, c),
-    buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "20", risk: "mid" } }, c),
+    buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "20", risk: "mid", lock_free_stock: true } }, c),
     buildPlan({ action: "earn", params: { usdc: "20" } }, c),
     buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "1", unit: "tokens" } }, c),
   ].map(ok);
@@ -486,4 +492,124 @@ test("card copy: amounts say USDG, never USDC, test prices or mock", () => {
     assert.doesNotMatch(text, /USDC|testnet|test price|mock|Base Sepolia/i, p.action);
   }
   assert.ok(cards.some((p) => JSON.stringify(p.rows).includes(C)));
+});
+
+// ---- docs/BORROW-BASKET.md: one amount across every locked stock, paused legs left out, rebalance, multi-asset lock
+
+const PAUSE = (sym: string) => ({ [asset(sym).token.toLowerCase()]: true });
+
+test("borrow all_collateral splits one amount across the locked stocks in one vault batch, USDG only to me", () => {
+  const c = ctx({ positions: positions({ AAPL: { collateral: shares(1) }, NVDA: { collateral: shares(1) } }) });
+  const plan = ok(buildPlan({ action: "borrow", params: { asset: "all_collateral", usdc: "60", risk: "mid" } }, c));
+  const borrows = flatten(plan.calls).filter((x) => x.functionName === "borrow");
+  assert.equal(borrows.length, 2, "both loans take part");
+  assert.equal(
+    borrows.reduce((s, b) => s + (b.args[2] as bigint), 0n),
+    usd(60),
+    "parts add up exactly",
+  );
+  for (const b of borrows) assert.equal(b.args[3], ME);
+  assert.equal(plan.calls.length, 1, "one signature: a single vault multicall");
+  assert.ok(plan.rows.some((r) => r.label === "Split"));
+  assert.ok(plan.notes.some((n) => /its own loan/.test(n)));
+  assertOnlyMine(plan.calls);
+});
+
+test("borrow leaves out a stock whose price is paused, and refuses that stock alone; repay still works", () => {
+  const pos = positions({ AAPL: { collateral: shares(1), debt: usd(10) }, NVDA: { collateral: shares(1) } });
+  const c = ctx({ positions: pos, oraclePaused: PAUSE("AAPL") });
+  const plan = ok(buildPlan({ action: "borrow", params: { asset: "all_collateral", usdc: "20", risk: "mid" } }, c));
+  const borrows = flatten(plan.calls).filter((x) => x.functionName === "borrow");
+  assert.deepEqual(
+    borrows.map((b) => b.args[0]),
+    [asset("NVDA").token],
+  );
+  assert.ok(plan.notes.some((n) => /AAPL is left out of new borrowing: its price is paused/.test(n)));
+  refused(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "5", risk: "mid" } }, c), /paused by the issuer/);
+  ok(buildPlan({ action: "repay", params: { asset: "AAPL", usdc: "0", all: true } }, c));
+});
+
+test("weekend: prices older than 26 hours refuse High and cap new borrowing at Mid", () => {
+  const old = BigInt(1_800_000_000 - 30 * 3600);
+  const c = ctx({ positions: positions({ AAPL: { collateral: shares(1), priceUpdatedAt: old } }) });
+  refused(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "10", risk: "high" } }, c), /High risk is off/);
+  const mid = ok(buildPlan({ action: "borrow", params: { asset: "AAPL", usdc: "10", risk: "mid" } }, c));
+  assert.ok(mid.notes.some((n) => /last market close/.test(n)));
+});
+
+test("rebalance: borrow on the strong loan to my wallet, then repay the weak one; gated like a borrow and capped", () => {
+  const c = ctx({ positions: positions({ AAPL: { collateral: shares(0.2), debt: usd(30), fee: usd(0.01) }, NVDA: { collateral: shares(2) } }) });
+  const plan = ok(buildPlan({ action: "rebalance", params: {} }, c));
+  const inner = flatten(plan.calls);
+  assert.deepEqual(
+    inner.filter((x) => x.address.toLowerCase() === VAULT.toLowerCase()).map((x) => x.functionName),
+    ["borrow", "repay"],
+  );
+  const b = inner.find((x) => x.functionName === "borrow")!;
+  const r = inner.find((x) => x.functionName === "repay")!;
+  assert.equal(b.args[3], ME);
+  assert.equal(b.args[2], r.args[1], "what is borrowed is what is repaid");
+  assert.ok(plan.health!.after! > plan.health!.before!);
+  assert.equal(capFor("rebalance"), usd(500));
+  refused(buildPlan({ action: "rebalance", params: {} }, ctx({ ...c, oraclePaused: PAUSE("AAPL") })), /every loan's price is available/);
+  refused(buildPlan({ action: "rebalance", params: {} }, ctx({ positions: positions({ AAPL: { collateral: shares(1), debt: usd(10) } }) })), /at least two stocks/);
+  assertOnlyMine(plan.calls);
+});
+
+test("lock several assets, or the weakest loan's stock, in one signature (free vault stock only)", () => {
+  const c = ctx({ positions: positions({ AAPL: { idle: shares(1), collateral: shares(0.1), debt: usd(20) }, NVDA: { idle: shares(1), collateral: shares(1), debt: usd(5) } }) });
+  const both = ok(buildPlan({ action: "lock", params: { asset: "AAPL", amount: "50", unit: "percent", more: [{ asset: "NVDA", amount: "1", unit: "tokens" }] } }, c));
+  assert.deepEqual(
+    flatten(both.calls).map((x) => x.functionName),
+    ["addCollateral", "addCollateral"],
+  );
+  assert.equal(both.calls.length, 1);
+  const weakest = ok(buildPlan({ action: "lock", params: { asset: "weakest", amount: "10", unit: "percent" } }, c));
+  assert.equal(flatten(weakest.calls)[0].args[0], asset("AAPL").token, "AAPL's loan is the weakest");
+  refused(buildPlan({ action: "lock", params: { asset: "AAPL", amount: "1", unit: "tokens", more: [{ asset: "AAPL", amount: "1", unit: "tokens" }] } }, c), /named twice/);
+});
+
+test("balances that could not be read refuse every card (audit C-03)", () => {
+  refused(buildPlan({ action: "repay", params: { asset: "every_loan", usdc: "0", all: true } }, ctx({ balancesKnown: false })), /Could not read your balances/);
+});
+
+// ---- red audit round 2 (area B)
+
+test("R2-B09: chat unlock with an unread liquidation limit (0 with stock locked) and a loan open unlocks nothing", () => {
+  const c = ctx({ positions: positions({ NVDA: { collateral: shares(1), debt: usd(10), maxDebt: 0n } }) });
+  refused(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "1", unit: "percent" } }, c), /price for NVDA is not available/);
+  // With the limit read, the same small unlock goes through, and health comes from the basket leg.
+  const ok2 = ok(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "1", unit: "percent" } }, ctx({ positions: positions({ NVDA: { collateral: shares(1), debt: usd(10), maxDebt: usd(118.75) } }) })));
+  assert.ok(ok2.health!.before! > ok2.health!.after!);
+});
+
+test("R2-B03: chat lock, withdraw and lock-and-borrow warn about open orders they leave unable to fill", () => {
+  const nv = asset("NVDA");
+  const order = { id: 5n, owner: ME, expiresAt: 0, maxSlippageBps: 100, source: 0, proceedsTo: 0, status: 1, stock: nv.token, createdAt: 1, amount: shares(1), limitPrice: 1n };
+  const sell = { vaultSellOn: true, walletAllowances: {}, openOrders: [order] };
+  const c = ctx({ positions: positions({ NVDA: { idle: shares(1) } }), sell });
+  for (const card of [
+    buildPlan({ action: "lock", params: { asset: "NVDA", amount: "50", unit: "percent" } }, c),
+    buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "0.5", unit: "tokens" } }, c),
+    buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "20", risk: "mid", lock_free_stock: true } }, c),
+  ].map(ok))
+    assert.ok(card.rows.some((r) => r.label === "Open orders"), card.action);
+});
+
+test("C-03: cancelling orders is never refused for unread balances; other cards are", () => {
+  const nv = asset("NVDA");
+  const order = { id: 5n, owner: ME, expiresAt: 0, maxSlippageBps: 100, source: 0, proceedsTo: 0, status: 1, stock: nv.token, createdAt: 1, amount: shares(1), limitPrice: 1n };
+  const c = ctx({ balancesKnown: false, sell: { vaultSellOn: true, walletAllowances: {}, openOrders: [order] } });
+  ok(buildPlan({ action: "cancel_order", params: { asset: "all" } }, c));
+  refused(buildPlan({ action: "buy", params: { asset: "NVDA", usdc: "5" } }, c), /Could not read your balances/);
+});
+
+test("R2-B01: chat borrow leaves out a market whose liquidation limit read failed (0 with stock locked)", () => {
+  const c = ctx({ positions: positions({ AAPL: { collateral: shares(1), maxDebt: 0n }, NVDA: { collateral: shares(1), maxDebt: usd(118.75) } }) });
+  const plan = ok(buildPlan({ action: "borrow", params: { asset: "all_collateral", usdc: "10", risk: "mid" } }, c));
+  const borrows = flatten(plan.calls).filter((x) => x.functionName === "borrow");
+  assert.deepEqual(
+    borrows.map((b) => b.args[0]),
+    [asset("NVDA").token],
+  );
 });

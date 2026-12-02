@@ -4,6 +4,9 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState, type ReactNode } from "react";
 import { GiftBoxArt, OpenGiftSheet, boxTypeOf, GiftNotices } from "@/components/gifts/gift-box";
 import { SendGift } from "@/components/gifts/send-gift";
+import { NETWORK_NAME } from "@/lib/network";
+import { SignedOutNotice } from "@/components/wallet/signed-out-notice";
+import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
 import { useViewer } from "@/components/providers";
 import { AssetStack, Badge, Button, Card, Empty, Notice, PageHeader, PillTabs, Skeleton, TxStatus } from "@/components/ui";
 import { BRAND } from "@/lib/brand";
@@ -98,7 +101,9 @@ type Prefill = { usdc?: string; box?: BoxType };
 function GiftsFromUrl() {
   const q = useSearchParams();
   const prefill = giftLinkPrefill(q.get("usdc"), q.get("box"));
-  return <Gifts key={`${prefill.usdc ?? ""}|${prefill.box ?? ""}`} prefill={prefill} />;
+  // A new wallet starts a fresh page: no typed recipient, amount or open sheet from the last one (audit I-12).
+  const who = useViewer().address ?? "none";
+  return <Gifts key={`${prefill.usdc ?? ""}|${prefill.box ?? ""}|${who}`} prefill={prefill} />;
 }
 
 export default function GiftsPage() {
@@ -138,7 +143,12 @@ function Gifts({ prefill }: { prefill: Prefill }) {
       </div>
 
       {!GIFT_BOX && <Notice tone="warn">Gift boxes are not deployed on this network yet.</Notice>}
-      {!me && <Notice>Connect a wallet to send and open gifts.</Notice>}
+      {gifts.error && tab !== "send" && <Notice tone="warn">Could not read your gifts from the network. Reload the page to try again.</Notice>}
+      {gifts.partial && tab !== "send" && !gifts.error && (
+        <Notice>The network would not search your whole gift history, so only the newest gifts are shown. Older ones may be missing here.</Notice>
+      )}
+      <SignedOutNotice>Connect a wallet to send and open gifts.</SignedOutNotice>
+      {tab === "send" && <PortfolioReadNotice p={portfolio} networkName={NETWORK_NAME} />}
 
       <PillTabs<Tab>
         ariaLabel="Gifts"
@@ -184,11 +194,22 @@ function Gifts({ prefill }: { prefill: Prefill }) {
                     actions={
                       state === "pending" && canAct ? (
                         <>
-                          <Button size="sm" variant="secondary" disabled={tx.state.busy} onClick={() => tx.run([buildDeclineCall(GIFT_BOX!, g.id)], `Declined. The ${CASH.symbol} went back to the sender.`)}>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            aria-label={`Decline the $${fmtUsdc(g.usdc)} gift ${names.display(g.sender) ? `from ${names.display(g.sender)}` : ""} (number ${g.id.toString()})`}
+                            disabled={tx.state.busy}
+                            onClick={() => tx.run([buildDeclineCall(GIFT_BOX!, g.id)], `Declined. The ${CASH.symbol} went back to the sender.`)}
+                          >
                             Decline
                           </Button>
-                          {/* One chartreuse button per view: the first gift to open; the rest are ink. */}
-                          <Button size="sm" variant={g.id === pendingIn[0]?.id ? "primary" : "ink"} onClick={() => setOpening(g)}>
+                          {/* One primary button per view: the first gift to open; the rest are secondary. */}
+                          <Button
+                            size="sm"
+                            variant={g.id === pendingIn[0]?.id ? "primary" : "secondary"}
+                            aria-label={`Open the $${fmtUsdc(g.usdc)} gift ${names.display(g.sender) ? `from ${names.display(g.sender)}` : ""} (number ${g.id.toString()})`}
+                            onClick={() => setOpening(g)}
+                          >
                             Open
                           </Button>
                         </>
@@ -232,7 +253,13 @@ function Gifts({ prefill }: { prefill: Prefill }) {
                     hideMix={state === "pending"}
                     actions={
                       (state === "pending" || state === "expired") && canAct ? (
-                        <Button size="sm" variant="secondary" disabled={tx.state.busy} onClick={() => tx.run([buildRevokeCall(GIFT_BOX!, g.id)], `Taken back. The ${CASH.symbol} is in your wallet again.`)}>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`${state === "expired" ? "Refund" : "Take back"} the $${fmtUsdc(g.usdc)} gift to ${names.display(g.recipient)} (number ${g.id.toString()})`}
+                          disabled={tx.state.busy}
+                          onClick={() => tx.run([buildRevokeCall(GIFT_BOX!, g.id)], `Taken back. The ${CASH.symbol} is in your wallet again.`)}
+                        >
                           {state === "expired" ? "Refund now" : "Revoke"}
                         </Button>
                       ) : undefined
@@ -254,7 +281,13 @@ function Gifts({ prefill }: { prefill: Prefill }) {
               check and send.
             </Notice>
           )}
-          <SendGift me={viewer.canAct && !geoBlocked ? me : undefined} walletUsdc={portfolio.walletUsdc} onSent={() => gifts.refetch()} initial={prefill} />
+          <SendGift
+            me={viewer.canAct && !geoBlocked ? me : undefined}
+            walletUsdc={portfolio.walletUsdc}
+            walletReady={portfolio.ready}
+            onSent={() => gifts.refetch()}
+            initial={prefill}
+          />
         </div>
       )}
 

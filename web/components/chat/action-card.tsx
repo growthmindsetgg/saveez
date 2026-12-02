@@ -28,7 +28,7 @@ function PrecheckNote({ check, onRefresh }: { check: PrecheckState; onRefresh?: 
         </Notice>
         {onRefresh && (
           <div className="mt-1.5 flex justify-end">
-            <button type="button" onClick={onRefresh} className="hit text-xs font-semibold text-ink underline underline-offset-2 hover:text-brand-ink">
+            <button type="button" onClick={onRefresh} className="hit text-xs font-medium text-brand-ink underline-offset-4 hover:underline">
               Check again
             </button>
           </div>
@@ -44,17 +44,26 @@ function PrecheckNote({ check, onRefresh }: { check: PrecheckState; onRefresh?: 
   );
 }
 
-/** Whether the connected wallet signs every step at once (EIP-5792). Null while checking. */
+/**
+ * Whether the connected wallet signs every step at once (EIP-5792). Null while checking. Audit C-02: with
+ * no wallet client (wrong chain, a slow connector) or no answer within 5 seconds it settles on false, so
+ * the card says "N steps" instead of "Checking your wallet..." forever.
+ */
 function useOneSignature(steps: number): boolean | null {
   const { address } = useAccount();
   const { data: walletClient } = useWalletClient();
   const [one, setOne] = useState<boolean | null>(steps <= 1 ? true : null);
   useEffect(() => {
-    if (steps <= 1 || !walletClient || !address) return;
+    if (steps <= 1) return;
     let live = true;
-    canBatchAtomically(walletClient, address).then((ok) => live && setOne(ok));
+    const timer = setTimeout(() => live && setOne((v) => (v === null ? false : v)), walletClient && address ? 5_000 : 1_500);
+    if (walletClient && address)
+      canBatchAtomically(walletClient, address)
+        .then((ok) => live && setOne(ok))
+        .catch(() => live && setOne(false));
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [steps, walletClient, address]);
   return one;
@@ -105,7 +114,7 @@ const fmtH = (h: number | null) => (h === null || !isFinite(h) ? "No loan" : h >
 function HealthChange({ before, after }: { before: number | null; after: number | null }) {
   const tone = after === null ? "grow" : after < 1 ? "danger" : after < 1.25 ? "warn" : before !== null && after < before ? "brand" : "grow";
   return (
-    <div className="mt-3 rounded-[12px] border-2 border-outline px-3 py-2.5">
+    <div className="mt-3 rounded-md border border-line px-3 py-2.5">
       <div className="flex items-center justify-between gap-3 text-[13px]">
         <span className="text-muted">Loan health</span>
         <BeforeAfter from={fmtH(before)} to={fmtH(after)} tone={tone} />
@@ -124,7 +133,7 @@ function HealthChange({ before, after }: { before: number | null; after: number 
 /** The card's place while the plan builds: the same shape, in grey. */
 export function ActionCardSkeleton() {
   return (
-    <div className="rounded-[16px] border-2 border-outline bg-popover p-3.5" role="status" aria-label="Preparing the card with live prices">
+    <div className="rounded-lg border border-line bg-popover p-3.5" role="status" aria-label="Preparing the card with live prices">
       <div className="flex justify-between gap-2">
         <Skeleton className="h-3 w-24" />
         <Skeleton className="h-4 w-28 rounded-full" />
@@ -138,8 +147,8 @@ export function ActionCardSkeleton() {
         <Skeleton className="h-4 w-[70%]" />
       </div>
       <div className="mt-4 flex justify-end gap-2">
-        <Skeleton className="h-9 w-16 rounded-[9px]" />
-        <Skeleton className="h-9 w-32 rounded-[9px]" />
+        <Skeleton className="h-9 w-16 rounded-md" />
+        <Skeleton className="h-9 w-32 rounded-md" />
       </div>
       <span className="sr-only">Preparing the card with live prices...</span>
     </div>
@@ -218,7 +227,7 @@ export function ActionCard({
   if (!result.ok) {
     // A refusal is said calmly: what cannot be done here, then the reason. Chips below offer next steps.
     return (
-      <div className="rounded-[16px] border-2 border-outline bg-popover p-3.5" role="note">
+      <div className="rounded-lg border border-line bg-popover p-3.5" role="note">
         <div className="flex items-start gap-2.5 rounded-xl bg-warn-soft px-3 py-2.5 text-warn">
           <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0">
             <circle cx="12" cy="12" r="9" />
@@ -274,12 +283,12 @@ export function ActionCard({
   const showFooter = !plan.handoff && !finished;
 
   return (
-    <div className="rounded-[16px] border-2 border-outline bg-popover shadow-hard-2" aria-label={`Confirm: ${plan.title}`}>
+    <div className="rounded-lg border border-line bg-popover shadow-md" aria-label={`Confirm: ${plan.title}`}>
       <div className="p-3.5 pb-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-xs font-bold text-muted">{plan.title}</span>
+          <span className="min-w-0 truncate text-xs font-semibold text-muted">{plan.title}</span>
         </div>
-        <h3 className="mt-1.5 text-[16px] font-extrabold leading-snug tracking-[-0.01em] text-ink">{finished ? `Done. ${headline}` : headline}</h3>
+        <h3 className="mt-1.5 text-[16px] font-semibold leading-snug tracking-[-0.01em] text-ink">{finished ? `Done. ${headline}` : headline}</h3>
 
         <DestinationLine d={dest} />
         {plan.health && <HealthChange before={plan.health.before} after={plan.health.after} />}
@@ -291,14 +300,14 @@ export function ActionCard({
         </div>
 
         {(rest.length > 0 || plan.notes.length > 0 || (multi && !plan.handoff)) && (
-          <details className="chat-details group mt-1 rounded-[12px] border-2 border-outline">
+          <details className="chat-details group mt-1 rounded-md border border-line">
             <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-3 text-xs font-medium text-ink-soft hover:text-ink sm:min-h-9">
               Details
               <svg aria-hidden width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="text-muted transition-transform group-open:rotate-180">
                 <path d="M6 9l6 6 6-6" />
               </svg>
             </summary>
-            <div className="border-t-2 border-outline px-3 pb-2 pt-1">
+            <div className="border-t border-line px-3 pb-2 pt-1">
               {rest.map((r) => (
                 <Row key={r.label} label={r.label}>
                   {rowValue(r)}
@@ -342,7 +351,7 @@ export function ActionCard({
               maxLength={suffix.length + 4}
               required
               aria-invalid={typed.length > 0 && !suffixOk}
-              className="mt-1.5 h-11 w-full rounded-[12px] border-2 border-outline bg-popover px-3 font-mono text-base text-ink transition-shadow duration-150 placeholder:text-muted focus:shadow-hard-1 sm:h-10 sm:text-sm"
+              className="mt-1.5 h-11 w-full rounded-md border border-line bg-popover px-3 font-mono text-base text-ink transition-shadow duration-150 placeholder:text-muted focus:border-focus sm:h-10 sm:text-sm"
               placeholder={`${suffix.length} characters`}
             />
             {typed.length >= suffix.length && !suffixOk && <p className="mt-1 text-xs text-danger">That does not match the end of the address.</p>}
@@ -354,7 +363,7 @@ export function ActionCard({
             <Notice>{plan.handoff}</Notice>
             <div className="mt-2 flex items-center justify-end gap-3">
               {plan.link && (
-                <Link href={plan.link.href} className="text-xs font-semibold text-ink underline hover:text-brand-ink">
+                <Link href={plan.link.href} className="text-xs font-medium text-brand-ink underline-offset-4 hover:underline">
                   {plan.link.label}
                 </Link>
               )}
@@ -385,7 +394,7 @@ export function ActionCard({
 
       {showFooter && (
         // Sticks to the bottom of the chat while the card scrolls, so Confirm stays in reach on a phone.
-        <div className="sticky bottom-0 z-[1] flex items-center justify-between gap-2 rounded-b-[14px] border-t-2 border-outline bg-popover px-3.5 py-2.5">
+        <div className="sticky bottom-0 z-[1] flex items-center justify-between gap-2 rounded-b-lg border-t border-line bg-popover px-3.5 py-2.5">
           {/* The countdown is not announced every second; only the change to expired is (below). */}
           <span className="min-w-0 text-xs tabular-nums text-muted" aria-hidden>
             {expired ? "Expired" : `Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}

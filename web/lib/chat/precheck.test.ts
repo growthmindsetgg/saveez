@@ -141,7 +141,7 @@ test("an arithmetic underflow (Panic 0x11) says the balances changed, with no sm
 });
 
 test("hints speak Robinhood Chain: a borrow names the lending market and USDG, a refused sell is never pre-checked", () => {
-  const borrow = buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "20", risk: "mid" } }, ctx({ positions: positions({ NVDA: { idle: shares(2) } }) }));
+  const borrow = buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "20", risk: "mid", lock_free_stock: true } }, ctx({ positions: positions({ NVDA: { idle: shares(2) } }) }));
   assert.ok(borrow.ok);
   if (!borrow.ok) return;
   const s = decidePrecheck({ kind: "results", results: borrow.calls.map(() => fail(requireMsg("not enough liquidity"))) }, borrow);

@@ -23,16 +23,16 @@ export function AssetStrip({ className = "" }: { className?: string }) {
       <p className="text-small text-muted">
         {ASSETS.length} Robinhood stock and ETF tokens{IS_TESTNET ? " (test versions on testnet)" : ""}, including
       </p>
-      <ul className="flex items-center gap-1.5" aria-label="Some of the tokens you can buy">
+      <ul className="flex items-center gap-1" aria-label="Some of the tokens you can buy">
         {shown.map((a) => (
           <li key={a.symbol} title={`${a.name} (${a.kind === "fund" ? KIND_TAG.fund : KIND_TAG.stock})`}>
-            <AssetIcon icon={a.icon} size={32} />
+            <AssetIcon icon={a.icon} size={28} />
             <span className="sr-only">{a.name}</span>
           </li>
         ))}
       </ul>
       {more > 0 && (
-        <Link href="/markets" className="hit text-small font-semibold text-brand-ink underline decoration-brand-ink/30 underline-offset-2 hover:decoration-brand-ink">
+        <Link href="/markets" className="hit text-small font-medium text-brand-ink underline decoration-brand-ink/30 underline-offset-4 hover:decoration-brand-ink">
           +{more} more on Markets
         </Link>
       )}

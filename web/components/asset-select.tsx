@@ -170,7 +170,7 @@ export function AssetSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 z-30 mt-2 origin-top animate-[var(--animate-pop)] rounded-lg border-2 border-rim bg-popover shadow-pop">
+        <div className="absolute left-0 right-0 z-30 mt-2 origin-top animate-[var(--animate-pop)] rounded-lg border border-line bg-popover shadow-md">
           {searchable && (
             <div className="border-b border-line p-2">
               <label htmlFor={`${baseId}-search`} className="sr-only">

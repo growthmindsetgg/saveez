@@ -2,15 +2,22 @@
 
 import { useEffect, useMemo, useRef, useState, type AnimationEvent } from "react";
 import { useViewer } from "@/components/providers";
-import { DEFAULT_SLOT, nextSlot } from "@/lib/slots";
+import { DEFAULT_SLOT, MARKET_TZ } from "@/lib/slots";
+import { planFirstBuy } from "@/lib/first-buy";
 import { AssetIcon, Badge, Button, Card, Chip, Field, InfoTip, LabelTip, Notice, PageHeader, ReviewPanel, Segmented, Select, SplitBar, TxStatus, cx, splitColor, type ReviewItem } from "@/components/ui";
 import { GeoNotice, useGeo } from "@/components/geo-notice";
 import { BRAND } from "@/lib/brand";
 import { guideHref } from "@/lib/guide";
 import { ResearchTabs } from "@/components/research/bits";
+import { NETWORK_NAME } from "@/lib/network";
+import { SignedOutNotice } from "@/components/wallet/signed-out-notice";
+import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
 import { payrollAbi, routerAbi } from "@/lib/abis";
-import { ADDR, ASSETS, CASH, MAX_PRICE_AGE, SIP_FEE_BPS, type Asset } from "@/lib/contracts";
-import { assetForUsdc, fmtAsset, fmtPct, fmtUsdc, parseUsdc } from "@/lib/format";
+import { ADDR, ASSETS, CASH, SIP_FEE_BPS, type Asset } from "@/lib/contracts";
+import { fmtAsset, fmtPct, fmtUsdc } from "@/lib/format";
+import { readMoney } from "@/lib/money-input";
+import { oneTimeMinOut } from "@/lib/pool-fee";
+import { usePoolFees } from "@/lib/usePoolFees";
 import {
   assetOf,
   buildPlan,
@@ -28,7 +35,7 @@ import snapshotJson from "@/lib/themes/mood-snapshot.json";
 import { proposalToSipLegs, proposeNewMoney } from "@/lib/themes/rebalance";
 import { usePortfolio, type Portfolio } from "@/lib/usePortfolio";
 import { useTx, type Call } from "@/lib/useTx";
-import { oneTimeBuyApproval, planSetupCalls, plansOf } from "@/lib/actions";
+import { MAX_BUY_SLIPPAGE_BPS, MIN_PLAN_USDC, oneTimeBuyApproval, planSetupCalls, plansOf } from "@/lib/actions";
 
 /** Buys per plan when a theme split is put on a schedule (SipRouter v2 ends each plan after its buys). */
 const THEME_PLAN_BUYS = 12;
@@ -124,13 +131,6 @@ function MoodCard({ picked }: { picked: string[] }) {
 const usd = (v: bigint) => Number(v) / 1e6;
 /** Policy: skip buys under $5. */
 const MIN_TRADE_USD = 5;
-/**
- * Oldest price a stock buy may use: the deployment's allowed price age (lib/contracts.ts MAX_PRICE_AGE,
- * 26 hours in deployments/robinhood.template.json), the same bound the contracts check on chain, so the
- * page never offers a buy that would revert. Robinhood stock feeds hold their last price over weekends
- * and market holidays (42 to 62 hours old on a normal Sunday), so buys wait for the market to reopen then.
- */
-const MAX_PRICE_AGE_S = MAX_PRICE_AGE;
 
 /** Wobbles the wrapped input once each time `bad` turns true (not enough balance). Never on every keystroke. */
 function useShakeWhen(bad: boolean) {
@@ -154,26 +154,17 @@ const endShake = (e: AnimationEvent<HTMLDivElement>) => {
 /** Unix time right now, read only inside event handlers (on click), never during render. */
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-/** Current unix time, ticking every 30 seconds. 0 until the page is in the browser (no clock during prerender). */
-function useNow() {
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    const tick = () => setNow(Math.floor(Date.now() / 1000));
-    tick();
-    const id = setInterval(tick, 30_000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
-
-/** Holdings that must not be bought right now: frozen price feed, paused transfers, missing or stale price. */
-function blockedHoldings(p: Portfolio, tickers: string[], now: number) {
+/**
+ * Holdings a one-time buy cannot be made for right now: no price read yet, no exchange fee read yet, or the issuer
+ * paused transfers. A stale price does NOT block: SipRouter.invest has no oracle floor (only the minimum the page
+ * sends), so a weekend one-time buy works, the same as on the Invest page (audit I-13).
+ */
+function blockedHoldings(p: Portfolio, tickers: string[], feeOf: (token: string) => number | undefined) {
   return tickers.filter((t) => {
-    const a = ASSETS.find((x) => x.symbol === t);
+    const a = assetFor(t);
     const pos = a && p.positions.find((x) => x.asset.symbol === a.symbol);
     if (!pos) return false;
-    if (pos.feedFrozen || pos.transfersPaused || !pos.price) return true;
-    return now > 0 && pos.priceUpdatedAt !== undefined && now - Number(pos.priceUpdatedAt) > MAX_PRICE_AGE_S;
+    return !pos.price || !!pos.transfersPaused || feeOf(pos.asset.token) === undefined;
   });
 }
 
@@ -181,7 +172,7 @@ function PriceBlock({ tickers }: { tickers: string[] }) {
   if (tickers.length === 0) return null;
   return (
     <div className="mt-3">
-      <Notice tone="warn">Buying paused: no fresh price for {tickers.map((t) => assetOf(t)?.name ?? t).join(", ")}.</Notice>
+      <Notice tone="warn">Buying is waiting for {tickers.map((t) => assetOf(t)?.name ?? t).join(", ")}: the price or exchange fee is not read yet, or the issuer paused transfers.</Notice>
     </div>
   );
 }
@@ -206,14 +197,18 @@ function overTarget(holdingsUsd: Record<string, number>, risk: RiskLevel) {
   return out;
 }
 
-function RebalanceCard({ plan, p, share, risk }: { plan: Plan; p: Portfolio; share: number; risk: RiskLevel }) {
+function RebalanceCard({ plan, p, share, risk, tx, otherBusy }: { plan: Plan; p: Portfolio; share: number; risk: RiskLevel; tx: ReturnType<typeof useTx>; otherBusy: boolean }) {
   const viewer = useViewer();
-  const tx = useTx();
   const geoBlocked = !!useGeo().data?.blocked;
+  const ready = p.ready;
+  const fees = usePoolFees();
   const [amt, setAmt] = useState("");
-  const newMoney = usd(parseUsdc(amt));
+  // Text, a minus sign or a huge number never reach the maths below (audit I-01, I-02).
+  const newMoneyIn = readMoney(amt);
+  const newMoney = usd(newMoneyIn.value);
+  const busy = tx.state.busy || otherBusy;
   const holdingsUsd: Record<string, number> = {};
-  for (const x of p.positions) if (x.value > 0n) holdingsUsd[x.asset.symbol] = usd(x.value);
+  for (const x of p.positions) if (x.value > 0n) holdingsUsd[x.asset.realTicker] = usd(x.value);
   const invested = Object.values(holdingsUsd).reduce((s, v) => s + v, 0);
   // The cushion lives in the wallet, not the vault, so rebalance over the invested part only:
   // the same holdings, scaled up to 100 percent, and the new money is what the person wants to invest.
@@ -228,18 +223,24 @@ function RebalanceCard({ plan, p, share, risk }: { plan: Plan; p: Portfolio; sha
   const before = Object.fromEntries(proposal.before.map((r) => [r.ticker, r]));
 
   const drifted = overTarget(holdingsUsd, risk);
-  const now = useNow();
-  const rebalanceBlocked = blockedHoldings(p, proposal.buys.map((b) => b.ticker), now);
+  const rebalanceBlocked = blockedHoldings(p, proposal.buys.map((b) => b.ticker), fees.feeOf);
+  const overWallet = ready && newMoneyIn.value > p.walletUsdc;
+  /** The minimum of one buy, counting the pool fee. One-time buys pay no SaveEZ fee, so none is taken off. */
+  const minFor = (a: Asset, usdc: bigint) => {
+    const price = p.positions.find((x) => x.asset.symbol === a.symbol)?.price;
+    return oneTimeMinOut(usdc, price, a.decimals, fees.feeOf(a.token), MAX_BUY_SLIPPAGE_BPS)?.min ?? 0n;
+  };
 
   async function buyNow() {
+    if (!ready || newMoneyIn.error || overWallet || rebalanceBlocked.length > 0 || busy) return;
     const buys = proposal.buys.map((b) => ({ a: assetFor(b.ticker)!, usdc: BigInt(Math.floor(b.usd * 1e6)) })).filter((b) => b.a && b.usdc > 0n);
+    // Never a buy with a minimum of 0: a buy whose minimum could not be worked out is not sent.
+    if (buys.some((b) => minFor(b.a, b.usdc) === 0n)) return;
     const total = buys.reduce((s, b) => s + b.usdc, 0n);
     // Same rule as the Invest page: cover exactly the running plans' remaining need plus these buys.
     const calls: Call[] = [...oneTimeBuyApproval(total, plansOf(p.positions), p.routerAllowance, `Allow ${BRAND.name} to take the ${CASH.symbol} for these buys`)];
     for (const b of buys) {
-      const price = p.positions.find((x) => x.asset.symbol === b.a.symbol)?.price;
-      const min = price ? (assetForUsdc(b.usdc - (b.usdc * SIP_FEE_BPS) / 10_000n, price, b.a.decimals) * 99n) / 100n : 0n;
-      calls.push({ label: `Buy ${b.a.name}`, address: ADDR.router, abi: routerAbi, functionName: "invest", args: [b.a.token, b.usdc, min] });
+      calls.push({ label: `Buy ${b.a.name}`, address: ADDR.router, abi: routerAbi, functionName: "invest", args: [b.a.token, b.usdc, minFor(b.a, b.usdc)] });
     }
     if (await tx.run(calls, "Bought. The underweight holdings were topped up.")) setAmt("");
   }
@@ -249,9 +250,8 @@ function RebalanceCard({ plan, p, share, risk }: { plan: Plan; p: Portfolio; sha
     { label: "You pay", value: `${fmtUsdc(proposal.buys.reduce((t, b) => t + BigInt(Math.floor(b.usd * 1e6)), 0n))} ${CASH.symbol}`, hint: "From your wallet", emphasis: true },
     ...proposal.buys.map((b): ReviewItem => {
       const a = assetFor(b.ticker);
-      const price = a && p.positions.find((x) => x.asset.symbol === a.symbol)?.price;
       const usdc = BigInt(Math.floor(b.usd * 1e6));
-      const min = a && price ? (assetForUsdc(usdc - (usdc * SIP_FEE_BPS) / 10_000n, price, a.decimals) * 99n) / 100n : 0n;
+      const min = a ? minFor(a, usdc) : 0n;
       return { label: "You get at least", value: a && min > 0n ? `${fmtAsset(min, a.decimals)} ${a.symbol}` : "No price yet", hint: assetOf(b.ticker)?.name ?? b.ticker };
     }),
     { label: "Fee", value: "$0.00", hint: "One-time buys are free" },
@@ -280,7 +280,26 @@ function RebalanceCard({ plan, p, share, risk }: { plan: Plan; p: Portfolio; sha
       ) : (
         <>
           <div className="max-w-sm">
-            <Field label="New money to place" inputMode="decimal" placeholder="0.00" suffix={CASH.symbol} value={amt} onChange={(e) => setAmt(e.target.value)} />
+            <Field
+              label="New money to place"
+              inputMode="decimal"
+              placeholder="0.00"
+              suffix={CASH.symbol}
+              value={amt}
+              onChange={(e) => setAmt(e.target.value)}
+              aria-invalid={!!newMoneyIn.error || overWallet || undefined}
+              hint={
+                newMoneyIn.error ? (
+                  <span role="alert" className="font-medium text-danger">
+                    {newMoneyIn.error}
+                  </span>
+                ) : overWallet ? (
+                  <span role="alert" className="font-medium text-danger">
+                    Your wallet holds ${fmtUsdc(p.walletUsdc)} {CASH.symbol}. Lower the amount.
+                  </span>
+                ) : undefined
+              }
+            />
           </div>
           <div className="-mx-4 mt-4 overflow-x-auto border-t border-line-soft sm:-mx-6">
             <table className="dtable min-w-[28rem]">
@@ -341,10 +360,10 @@ function RebalanceCard({ plan, p, share, risk }: { plan: Plan; p: Portfolio; sha
               </ul>
               {proposal.buys.length > 0 && <ReviewPanel className="mt-4" items={rebalanceItems} note="Each buy also passes an on-chain price check before it runs." />}
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button disabled={!viewer.canAct || geoBlocked || proposal.buys.length === 0 || rebalanceBlocked.length > 0 || parseUsdc(amt) > p.walletUsdc || tx.state.busy} onClick={buyNow}>
-                  Buy these now from my wallet
+                <Button disabled={!viewer.canAct || !ready || geoBlocked || !!newMoneyIn.error || proposal.buys.length === 0 || rebalanceBlocked.length > 0 || overWallet || busy} onClick={buyNow}>
+                  {!ready ? "Loading your balances…" : "Buy these now from my wallet"}
                 </Button>
-                <Button variant="secondary" disabled={!viewer.canAct || geoBlocked || legAssets.length === 0 || tx.state.busy} onClick={useForPayday}>
+                <Button variant="secondary" disabled={!viewer.canAct || geoBlocked || legAssets.length === 0 || busy} onClick={useForPayday}>
                   Use for my next paydays ({fmtPct(share)} of salary)
                 </Button>
               </div>
@@ -359,8 +378,10 @@ function RebalanceCard({ plan, p, share, risk }: { plan: Plan; p: Portfolio; sha
 }
 
 /** Robinhood tickers SaveEZ can buy (the SIP assets); other catalog tickers are a preview only. */
-const AVAILABLE = ASSETS.map((a) => a.symbol);
-const assetFor = (ticker: string): Asset | undefined => ASSETS.find((a) => a.symbol === ticker);
+// Themes are written with real tickers. On mainnet the vault symbol is the real ticker; on testnet the vault asset is the
+// test token (tAAPL for AAPL), so assets are matched by their real ticker, which makes themes work on both.
+const AVAILABLE = ASSETS.map((a) => a.realTicker);
+const assetFor = (ticker: string): Asset | undefined => ASSETS.find((a) => a.realTicker === ticker);
 const CUSHION_COLOR = "var(--press)";
 function ThemePicker({ picked, toggle }: { picked: string[]; toggle: (id: string) => void }) {
   return (
@@ -504,8 +525,23 @@ function PlanView({ plan }: { plan: Plan }) {
 export default function ThemesPage() {
   const viewer = useViewer();
   const p = usePortfolio(viewer.address);
+  const ready = p.ready;
+  const fees = usePoolFees();
   const tx = useTx();
+  // One send at a time across both cards: each works out its approval from the same allowance snapshot (audit I-13).
+  const rebalanceTx = useTx();
+  const anyBusy = tx.state.busy || rebalanceTx.state.busy;
+  // The page clock for the first-buy preview (0 until the page is in the browser; the buttons read the clock at click time).
+  const [nowTick, setNowTick] = useState(0);
+  useEffect(() => {
+    const tick = () => setNowTick(Math.floor(Date.now() / 1000));
+    tick();
+    const id = setInterval(tick, 30_000);
+    return () => clearInterval(id);
+  }, []);
   const geoBlocked = !!useGeo().data?.blocked;
+  /** The plan ids the person agreed to replace (see "Replaces" below); reset whenever that set changes. */
+  const [replaceOk, setReplaceOk] = useState("");
   const [picked, setPicked] = useState<string[]>(["ai-chips", "big-tech"]);
   const [risk, setRisk] = useState<RiskLevel>("balanced");
   const [source, setSource] = useState<"salary" | "wallet">("salary");
@@ -540,21 +576,26 @@ export default function ThemesPage() {
     );
 
   // ---- From wallet: one-time buys or one recurring plan per asset in SipRouter.
-  const once = parseUsdc(amt);
+  const onceIn = readMoney(amt);
+  const once = onceIn.value;
   const onceSplit = splitAmount(plan, once);
-  const recurring = parseUsdc(perBuy);
+  const recurringIn = readMoney(perBuy);
+  const recurring = recurringIn.value;
   const recurringSplit = splitAmount(plan, recurring);
-  const net = (v: bigint) => v - (v * SIP_FEE_BPS) / 10_000n;
+  /** The minimum of one buy, counting the pool fee; 0n while the price or fee is unread (then nothing is sent). */
   const minOut = (a: Asset, usdc: bigint) => {
     const price = p.positions.find((x) => x.asset.symbol === a.symbol)?.price;
-    return price ? (assetForUsdc(net(usdc), price, a.decimals) * 99n) / 100n : 0n;
+    return oneTimeMinOut(usdc, price, a.decimals, fees.feeOf(a.token), MAX_BUY_SLIPPAGE_BPS)?.min ?? 0n;
   };
-  const now = useNow();
-  const shakeRef = useShakeWhen(once > p.walletUsdc);
-  const blocked = blockedHoldings(p, plan.holdings.map((h) => h.ticker), now);
+  const shakeRef = useShakeWhen(ready && once > p.walletUsdc);
+  const blocked = blockedHoldings(p, onceSplit.buys.map((b) => b.ticker), fees.feeOf);
   const pricesReady = blocked.length === 0;
+  const overWallet = ready && once > p.walletUsdc;
 
   async function buyOnce() {
+    if (!ready || onceIn.error || overWallet || !pricesReady || anyBusy) return;
+    // Never a buy with a minimum of 0: if one could not be worked out, nothing is sent.
+    if (onceSplit.buys.some((b) => minOut(assetFor(b.ticker)!, b.usdc) === 0n)) return;
     const total = onceSplit.buys.reduce((s, b) => s + b.usdc, 0n);
     const calls: Call[] = [...oneTimeBuyApproval(total, plansOf(p.positions), p.routerAllowance, `Allow ${BRAND.name} to take the ${CASH.symbol} for these buys`)];
     for (const b of onceSplit.buys) {
@@ -564,14 +605,43 @@ export default function ThemesPage() {
     if (await tx.run(calls, "Bought. Everything is in your vault; the cushion stayed in your wallet.")) setAmt("");
   }
 
+  // Each asset gets its own plan. A leg under the keeper's 1 per buy would never run on its own, so it is left out and
+  // named instead of creating dust plans (audit I-07). A plan for an asset that already has one replaces it (audit I-06).
+  const allLegs = recurringSplit.buys.map((b) => ({ asset: assetFor(b.ticker), usdc: b.usdc })).filter((b): b is { asset: Asset; usdc: bigint } => !!b.asset && b.usdc > 0n);
+  const recurringLegs = allLegs.filter((b) => b.usdc >= MIN_PLAN_USDC);
+  const tooSmall = allLegs.filter((b) => b.usdc < MIN_PLAN_USDC);
+  const replacing = recurringLegs.flatMap((b) => {
+    const r = p.positions.find((x) => x.asset.symbol === b.asset.symbol)?.recurring;
+    return r ? [{ asset: b.asset, old: r, next: b.usdc }] : [];
+  });
+  const replaceKey = replacing.map((r) => `${r.asset.symbol}:${r.old.usdcPerBuy}:${r.old.buysLeft}`).join(",");
+  const replaceConfirmed = replacing.length === 0 || replaceOk === replaceKey;
+  /** The first buy of one asset's plan, as SipRouter.setPlan will schedule it. */
+  const firstBuyOf = (asset: Asset, at: number) => {
+    const pos = p.positions.find((x) => x.asset.symbol === asset.symbol);
+    return planFirstBuy({
+      day: DEFAULT_SLOT.day,
+      time: DEFAULT_SLOT.time,
+      now: at,
+      lastBuyAt: pos?.lastBuyAt ?? 0,
+      intervalSeconds: Number(interval) * 86400,
+      keepSlot: pos?.recurring ? { nextBuyAt: pos.recurring.nextBuyAt } : undefined,
+    });
+  };
+  const firstDates = nowTick > 0 ? recurringLegs.map((b) => firstBuyOf(b.asset, nowTick).due) : [];
+  const nyDay = (unix: number) => new Date(unix * 1000).toLocaleDateString("en-US", { timeZone: MARKET_TZ, weekday: "short", month: "short", day: "numeric" });
+  const firstLabel = firstDates.length === 0 ? "-" : Math.min(...firstDates) === Math.max(...firstDates) ? nyDay(firstDates[0]) : `${nyDay(Math.min(...firstDates))} to ${nyDay(Math.max(...firstDates))}`;
+
   async function startRecurring() {
     // The shared plan builder (lib/actions.ts, the same one Invest, chat and the agent API use): one plan
     // per asset, THEME_PLAN_BUYS buys each, and one approval of exactly what every plan needs.
-    const firstBuyAt = nextSlot(DEFAULT_SLOT.day, DEFAULT_SLOT.time, nowSeconds());
-    const legs = recurringSplit.buys.map((b) => ({ asset: assetFor(b.ticker), usdc: b.usdc })).filter((b): b is { asset: Asset; usdc: bigint } => !!b.asset && b.usdc > 0n);
+    if (!ready || recurringIn.error || anyBusy || !replaceConfirmed) return;
+    const legs = recurringLegs;
     if (legs.length === 0) return;
     const setup = planSetupCalls(
-      legs.map((b) => ({ asset: b.asset, usdcPerBuy: b.usdc, intervalSeconds: Number(interval) * 86400, buys: THEME_PLAN_BUYS, firstBuyAt })),
+      // Each plan starts the way Invest starts one (lib/first-buy.ts): never sooner than one interval after the last buy of
+      // that asset, and a plan that is replaced keeps its own slot (audit R2-C05).
+      legs.map((b) => ({ asset: b.asset, usdcPerBuy: b.usdc, intervalSeconds: Number(interval) * 86400, buys: THEME_PLAN_BUYS, firstBuyAt: firstBuyOf(b.asset, nowSeconds()).firstBuyAt })),
       plansOf(p.positions),
       p.routerAllowance,
     );
@@ -603,12 +673,23 @@ export default function ThemesPage() {
     { label: "Stays in your wallet", value: `${fmtUsdc(onceSplit.cash)} ${CASH.symbol}`, hint: "The cash cushion" },
     { label: "Fee", value: "$0.00", hint: "One-time buys are free" },
   ];
-  const recurringRound = recurringSplit.buys.reduce((t, b) => t + b.usdc, 0n);
+  const recurringRound = recurringLegs.reduce((t, b) => t + b.usdc, 0n);
   const recurringItems: ReviewItem[] = [
-    { label: "Each time", value: `${fmtUsdc(recurringRound)} ${CASH.symbol}`, hint: recurringSplit.buys.map((b) => `${fmtUsdc(b.usdc)} ${b.ticker}`).join(", "), emphasis: true },
+    { label: "Each time", value: `${fmtUsdc(recurringRound)} ${CASH.symbol}`, hint: recurringLegs.map((b) => `${fmtUsdc(b.usdc)} ${b.asset.symbol}`).join(", "), emphasis: true },
+    { label: "First buy", value: firstLabel, hint: "Around 11:00 am New York time. An asset bought recently waits one interval after its last buy." },
     { label: "Buys", value: `${THEME_PLAN_BUYS} per asset`, hint: "Then the plans end by themselves" },
     { label: "Most it can take", value: `${fmtUsdc(recurringRound * BigInt(THEME_PLAN_BUYS))} ${CASH.symbol}`, hint: "Over the whole plan" },
-    { label: "Fee", value: `${fmtPct(SIP_FEE_BPS)} of each buy`, hint: `${fmtUsdc((recurringRound * SIP_FEE_BPS) / 10_000n)} ${CASH.symbol} each time` },
+    { label: "Fee", value: `${fmtPct(SIP_FEE_BPS)} of each buy`, hint: `${fmtUsdc((recurringRound * SIP_FEE_BPS) / 10_000n, 4)} ${CASH.symbol} each time` },
+    ...(replacing.length > 0
+      ? [
+          {
+            label: "Replaces",
+            value: `${replacing.length} ${replacing.length === 1 ? "plan" : "plans"} you already have`,
+            hint: replacing.map((r) => `${r.asset.name}: $${fmtUsdc(r.old.usdcPerBuy)} with ${r.old.buysLeft} ${r.old.buysLeft === 1 ? "buy" : "buys"} left`).join("; "),
+            tone: "warn" as const,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -617,7 +698,8 @@ export default function ThemesPage() {
       <ResearchTabs />
 
       <GeoNotice />
-      {!viewer.address && <Notice>Connect a wallet to use a plan.</Notice>}
+      <SignedOutNotice>Connect a wallet to use a plan.</SignedOutNotice>
+      <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
 
       <Card title="Pick your themes">
         <ThemePicker picked={picked} toggle={toggle} />
@@ -693,7 +775,7 @@ export default function ThemesPage() {
               </ul>
               {legs.dropped.length > 0 && <p className="mt-2 text-caption text-muted">Left out (max 6 assets): {legs.dropped.join(", ")}</p>}
               {legAssets.length > 0 && <ReviewPanel className="mt-4" items={salaryItems} note="Replaces your current payday plan. Each payday buy passes an on-chain price check." />}
-              <Button className="mt-4" disabled={!viewer.canAct || geoBlocked || legAssets.length === 0 || samePlan || tx.state.busy} onClick={savePaydayPlan}>
+              <Button className="mt-4" disabled={!viewer.canAct || geoBlocked || legAssets.length === 0 || samePlan || anyBusy} onClick={savePaydayPlan}>
                 {samePlan ? "This is already your payday plan" : "Use this split on every payday"}
               </Button>
             </div>
@@ -710,18 +792,29 @@ export default function ThemesPage() {
                     suffix={CASH.symbol}
                     value={amt}
                     onChange={(e) => setAmt(e.target.value)}
-                    hint={once > 0n ? `${onceSplit.buys.length} buys. One-time buys are free.` : "One-time buys are free."}
+                    aria-invalid={!!onceIn.error || overWallet || undefined}
+                    hint={
+                      onceIn.error ? (
+                        <span role="alert" className="font-medium text-danger">
+                          {onceIn.error}
+                        </span>
+                      ) : once > 0n ? (
+                        `${onceSplit.buys.length} buys. One-time buys are free.`
+                      ) : (
+                        "One-time buys are free."
+                      )
+                    }
                   />
                 </div>
                 {once > 0n && onceSplit.buys.length > 0 && <ReviewPanel className="mt-3" items={onceItems} note="Each buy also passes an on-chain price check before it runs." />}
                 <Button
                   className="mt-3 w-full"
-                  disabled={!viewer.canAct || geoBlocked || once === 0n || once > p.walletUsdc || !pricesReady || onceSplit.buys.length === 0 || tx.state.busy}
+                  disabled={!viewer.canAct || !ready || geoBlocked || !!onceIn.error || once === 0n || overWallet || !pricesReady || onceSplit.buys.length === 0 || anyBusy}
                   onClick={buyOnce}
                 >
-                  Buy the split
+                  {!ready && viewer.canAct ? "Loading your balances…" : "Buy the split"}
                 </Button>
-                {once > p.walletUsdc && (
+                {overWallet && (
                   <p role="alert" className="mt-2 text-caption text-danger">
                     Your wallet does not hold that much {CASH.symbol}.
                   </p>
@@ -732,7 +825,22 @@ export default function ThemesPage() {
               <div className="min-w-0 border-t border-line pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
                 <h3 className="text-subhead font-semibold text-ink">Buy the split on a schedule</h3>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <Field label="Each time" inputMode="decimal" placeholder="0.00" suffix={CASH.symbol} value={perBuy} onChange={(e) => setPerBuy(e.target.value)} />
+                  <Field
+                    label="Each time"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    suffix={CASH.symbol}
+                    value={perBuy}
+                    onChange={(e) => setPerBuy(e.target.value)}
+                    aria-invalid={!!recurringIn.error || undefined}
+                    hint={
+                      recurringIn.error ? (
+                        <span role="alert" className="font-medium text-danger">
+                          {recurringIn.error}
+                        </span>
+                      ) : undefined
+                    }
+                  />
                   <Select
                     label="How often"
                     value={interval}
@@ -744,16 +852,36 @@ export default function ThemesPage() {
                     ]}
                   />
                 </div>
-                {recurringSplit.buys.length > 0 && (
+                {tooSmall.length > 0 && (
+                  <p role="status" className="mt-3 text-caption text-warn">
+                    {recurringLegs.length === 0
+                      ? `Each buy must be at least 1 ${CASH.symbol}, or the keeper never runs it. Raise the amount (the smallest part here is ${fmtUsdc(tooSmall[0].usdc)} ${CASH.symbol}).`
+                      : `Left out because each buy must be at least 1 ${CASH.symbol}: ${tooSmall.map((b) => `${b.asset.name} (${fmtUsdc(b.usdc)})`).join(", ")}. Raise the amount to include ${tooSmall.length === 1 ? "it" : "them"}.`}
+                  </p>
+                )}
+                {recurringLegs.length > 0 && (
                   <ReviewPanel className="mt-3" items={recurringItems} note="One plan per asset. They show on the Invest page, and each buy passes a fresh price check when it runs." />
+                )}
+                {replacing.length > 0 && (
+                  <label className="mt-3 flex min-h-11 items-start gap-2.5 text-small text-ink">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 shrink-0"
+                      checked={replaceOk === replaceKey}
+                      onChange={(e) => setReplaceOk(e.target.checked ? replaceKey : "")}
+                    />
+                    <span>
+                      Yes, replace my {replacing.map((r) => r.asset.name).join(", ")} {replacing.length === 1 ? "plan" : "plans"} with the new {replacing.length === 1 ? "one" : "ones"}.
+                    </span>
+                  </label>
                 )}
                 <Button
                   variant="secondary"
                   className="mt-3 w-full"
-                  disabled={!viewer.canAct || geoBlocked || recurring === 0n || recurringSplit.buys.length === 0 || tx.state.busy}
+                  disabled={!viewer.canAct || !ready || geoBlocked || !!recurringIn.error || recurring === 0n || recurringLegs.length === 0 || !replaceConfirmed || anyBusy}
                   onClick={startRecurring}
                 >
-                  Start the recurring plans
+                  {!ready && viewer.canAct ? "Loading your balances…" : "Start the recurring plans"}
                 </Button>
               </div>
             </div>
@@ -762,7 +890,7 @@ export default function ThemesPage() {
         </Card>
       )}
 
-      {plan.holdings.length > 0 && viewer.address && <RebalanceCard plan={plan} p={p} share={Number(share)} risk={risk} />}
+      {plan.holdings.length > 0 && viewer.address && <RebalanceCard plan={plan} p={p} share={Number(share)} risk={risk} tx={rebalanceTx} otherBusy={tx.state.busy} />}
 
       <p className="max-w-[68ch] text-caption text-muted">
         <span className="font-medium text-warn">Information, not investment advice.</span> Prices can fall. Robinhood stock and ETF tokens

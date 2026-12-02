@@ -88,9 +88,15 @@ test("earn and stop_earning: earn is capped at 500, stop_earning takes an amount
 });
 
 test("normalization: $, commas and a trailing USDG are stripped; tickers in any case map to the listed ticker only if it exists", () => {
-  const r = parseAction("buy", { asset: "nvda", usdc: `$1,00.50 ${C}` });
+  const r = parseAction("buy", { asset: "nvda", usdc: `$100.50 ${C}` });
   assert.ok(r.ok);
   if (r.ok) assert.deepEqual(r.intent.params, { asset: "NVDA", usdc: "100.50" });
+  // Commas are stripped only as thousands groups (red audit R2-A03): "1,000.50" is 1000.50, "0,5" is refused, never 5.
+  const g = parseAction("stop_earning", { usdc: "1,000.50" });
+  assert.ok(g.ok);
+  if (g.ok) assert.deepEqual(g.intent.params, { usdc: "1000.50" });
+  assert.equal(parseAction("buy", { asset: "NVDA", usdc: "0,5" }).ok, false);
+  assert.equal(parseAction("buy", { asset: "NVDA", usdc: "$1,00.50" }).ok, false);
   const s = parseAction("withdraw", { asset: "aapl", amount: "$20", unit: "usdc" });
   assert.ok(s.ok);
   if (s.ok) assert.deepEqual(s.intent.params, { asset: "AAPL", amount: "20", unit: "usdc" });
@@ -123,11 +129,12 @@ test("the 500 USDG cap per card is in the schema", () => {
 });
 
 test("amounts are plain decimals: no negatives, exponents, floats or hex", () => {
-  for (const usdc of ["-5", "1e3", "0x10", "", "0", "0.0000001", "$-5", "1.2.3", 20 as unknown as string]) {
+  for (const usdc of ["-5", "1e3", "0x10", "", "0", "0.0000001", "$-5", "1.2.3", "1,00", "12,5", 20 as unknown as string]) {
     assert.equal(parseAction("buy", { asset: "AAPL", usdc }).ok, false, String(usdc));
   }
   // Formatting is normalized first (E5): spaces, commas, "$" and a trailing USDG.
-  for (const usdc of [" 20", "20 ", "1,00", "$20", `20 ${C}`]) assert.equal(parseAction("buy", { asset: "AAPL", usdc }).ok, true, usdc);
+  for (const usdc of [" 20", "20 ", "$20", `20 ${C}`, "1,000"]) assert.equal(parseAction("buy", { asset: "AAPL", usdc: usdc === "1,000" ? "100" : usdc }).ok, true, usdc);
+  assert.equal(parseAction("stop_earning", { usdc: "1,000" }).ok, true);
 });
 
 test("unknown, look-alike and address assets are refused (no Unicode tricks)", () => {

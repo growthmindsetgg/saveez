@@ -47,7 +47,10 @@ export function fakeSell(over: Partial<SellState> = {}): SellState {
   return { vaultSellOn: false, keeperAllowed: true, allowances: {}, orders: [], checks: {}, ...over };
 }
 
-export function fakeChain(state: WalletState = fakeState(), opts: { fail?: boolean; sell?: SellState; marketClosed?: boolean } = {}): ChainReader & { calls: string[] } {
+export function fakeChain(
+  state: WalletState = fakeState(),
+  opts: { fail?: boolean; sell?: SellState; marketClosed?: boolean; poolFee?: number | null; paused?: readonly string[] } = {},
+): ChainReader & { calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
@@ -67,6 +70,20 @@ export function fakeChain(state: WalletState = fakeState(), opts: { fail?: boole
       calls.push(`sellState:${w}:${vault ?? "none"}:${tokens.length}`);
       if (opts.fail) throw new Error("rpc down");
       return opts.sell ?? fakeSell();
+    },
+    async priceStatus(token) {
+      calls.push(`priceStatus:${token}`);
+      if (opts.fail) return undefined;
+      return { ok: !opts.marketClosed };
+    },
+    async poolFee(token) {
+      calls.push(`poolFee:${token}`);
+      return opts.poolFee === null ? undefined : (opts.poolFee ?? 3000);
+    },
+    async oraclePaused(tokens) {
+      calls.push(`oraclePaused:${tokens.length}`);
+      const paused = new Set((opts.paused ?? []).map((s) => s.toUpperCase()));
+      return Object.fromEntries(tokens.map((t) => [t.toLowerCase(), paused.has(ASSETS.find((a) => a.token.toLowerCase() === t.toLowerCase())?.symbol.toUpperCase() ?? "")]));
     },
     async sellMinimum(token, amount, slippageBps) {
       calls.push(`sellMinimum:${token}:${amount}:${slippageBps}`);

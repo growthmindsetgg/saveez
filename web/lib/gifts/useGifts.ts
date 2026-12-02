@@ -2,15 +2,22 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useReadContract, useReadContracts } from "wagmi";
+import { getAbiItem } from "viem";
+import { findLogs } from "@/lib/chain-logs";
+import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { giftBoxAbi } from "@/lib/abis";
 import { GIFT_BOX, type Address } from "@/lib/contracts";
 import { useSession } from "@/lib/useAccount";
 import type { MixLeg } from "./mix";
 import { giftsFor, openable, recentIds, type ChainGift } from "./status";
 
-/** Newest boxes read from the chain. GiftBox has no per-wallet list, so the page reads recent ids. */
+/**
+ * Newest boxes read when the log search is not available. GiftBox has no per-wallet list, so the normal way is
+ * to find this wallet's boxes by their GiftCreated logs (indexed sender and recipient); only if the node refuses
+ * that search does the page fall back to the newest ids, and then it says the list may be partial.
+ */
 const MAX_READ = 200;
+const GIFT_CREATED = getAbiItem({ abi: giftBoxAbi, name: "GiftCreated" });
 
 export type Gift = ChainGift & { legs: MixLeg[] };
 
@@ -39,13 +46,42 @@ export function useGifts(address: string | undefined) {
     functionName: "nextId",
     query: { enabled, refetchInterval: 20_000 },
   });
-  const ids = useMemo(() => (next.data ? recentIds(next.data as bigint, MAX_READ) : []), [next.data]);
+  const client = usePublicClient();
+  // This wallet's own boxes, however old: every GiftCreated log with this wallet as sender or recipient (audit I-08).
+  const mine = useQuery({
+    queryKey: ["gift-ids", address?.toLowerCase(), String(next.data ?? "")],
+    enabled: enabled && !!client && next.data !== undefined,
+    staleTime: 20_000,
+    // A new gift anywhere changes nextId and so the key: keep showing the lists while the new search runs.
+    placeholderData: (previous) => previous,
+    queryFn: async (): Promise<{ ids: string[]; complete: boolean }> => {
+      // Bounded block windows from the deployment block (lib/chain-logs.ts): the public RPC refuses "earliest".
+      const [sent, got] = await Promise.all([
+        findLogs(client!, { address: GIFT_BOX!, event: GIFT_CREATED, args: { sender: address }, key: `gift-sent:${address!.toLowerCase()}` }),
+        findLogs(client!, { address: GIFT_BOX!, event: GIFT_CREATED, args: { recipient: address }, key: `gift-got:${address!.toLowerCase()}` }),
+      ]);
+      const ids = [...new Set([...sent.logs, ...got.logs].map((l) => String(l.args.id)))];
+      return { ids, complete: sent.complete && got.complete };
+    },
+  });
+  // The search may stop early (a node that refuses): the list then says it may be incomplete, and the newest boxes are
+  // still added from the id counter, so a new gift is never missing.
+  const partial = mine.data !== undefined && !mine.data.complete;
+  const ids = useMemo(() => {
+    if (!next.data) return [];
+    // Still searching: nothing yet (no flash of a partial list).
+    if (!mine.data) return mine.isLoading ? [] : recentIds(next.data as bigint, MAX_READ);
+    const set = new Set(mine.data.ids);
+    if (!mine.data.complete) for (const id of recentIds(next.data as bigint, MAX_READ)) set.add(String(id));
+    return [...set].map(BigInt).sort((x, y) => (x < y ? 1 : x > y ? -1 : 0));
+  }, [next.data, mine.data, mine.isLoading]);
   const reads = useReadContracts({
     contracts: ids.flatMap((id) => [
       { address: GIFT_BOX!, abi: giftBoxAbi, functionName: "giftOf", args: [id] } as const,
       { address: GIFT_BOX!, abi: giftBoxAbi, functionName: "legsOf", args: [id] } as const,
     ]),
-    query: { enabled: enabled && ids.length > 0 },
+    // Another device may open, decline or take back a gift: statuses are read again every 20 seconds.
+    query: { enabled: enabled && ids.length > 0, refetchInterval: 20_000 },
   });
 
   const all = useMemo<Gift[]>(() => {
@@ -90,7 +126,9 @@ export function useGifts(address: string | undefined) {
     received: received as Gift[],
     sent: sent as Gift[],
     messages: messages.data ?? {},
-    loading: enabled && (next.isLoading || (ids.length > 0 && reads.isLoading)),
+    /** The newest boxes were read because the node refused the log search: older ones may be missing. */
+    partial,
+    loading: enabled && (next.isLoading || mine.isLoading || (ids.length > 0 && reads.isLoading)),
     error: next.error ?? reads.error,
     refetch: async () => {
       await next.refetch();

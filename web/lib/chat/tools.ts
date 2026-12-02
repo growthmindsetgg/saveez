@@ -119,27 +119,41 @@ export const ACTION_TOOLS: (ToolDef & { name: ActionName })[] = [
   },
   {
     name: "borrow",
-    description: `Prepare borrowing ${C} against one asset in the person's vault (locking more of it if needed). Only assets marked "can borrow against it". risk is the person's chosen level: low, mid or high. Use mid only if they did not say.`,
+    description: `Prepare borrowing ${C} against locked collateral. asset "all_collateral" (use it when the person does not name one stock) splits one amount across every locked stock so each loan has the same safety, in one signature; or name one stock marked "can borrow against it". risk is the person's chosen level: low, mid or high (use mid only if they did not say); no loan ends past that level. Each stock is its own loan at Morpho: say so. Set lock_free_stock true ONLY when the person asked to lock free stock as needed ("and lock what is needed"); never otherwise. Stocks whose price is paused are left out. While prices are from the last market close (weekends), High is off and new borrowing is capped at Mid. ${PREPARE}`,
     strict: true,
-    input_schema: obj({ asset, usdc, risk: { type: "string", enum: ["low", "mid", "high"] } }),
+    input_schema: obj(
+      {
+        asset: { type: "string", enum: [...ASSET_SYMBOLS, "all_collateral"] },
+        usdc,
+        risk: { type: "string", enum: ["low", "mid", "high"] },
+        lock_free_stock: { type: "boolean", description: "True only when the person asked to lock just enough free stock in the same step." },
+      },
+      ["lock_free_stock"],
+    ),
   },
   {
     name: "repay",
-    description: `Prepare repaying a loan from the person's wallet. asset "every_loan" repays across all loans. all=true repays everything owed (then usdc is "0"). No card limit.`,
+    description: `Prepare repaying a loan from the person's wallet. asset "every_loan" repays across all loans, the riskiest first, counting each loan's SaveEZ fee (paid first). all=true repays everything owed (then usdc is "0"). Never blocked, even while a price is paused. No card limit.`,
     strict: true,
     input_schema: obj({ asset: { type: "string", enum: [...ASSET_SYMBOLS, "every_loan"] }, usdc: { type: "string", description: `${C} to repay, or "0" when all is true.` }, all: { type: "boolean" } }),
   },
   {
     name: "lock",
-    description: `Prepare locking free assets in the person's vault as collateral (needed before borrowing against them). Only assets that can be borrowed against. Amount is a percent of what is free, a number of tokens, or a ${C} value.`,
+    description: `Prepare locking free assets in the person's vault as collateral (needed before borrowing against them), in one signature. Only assets that can be borrowed against. asset "weakest" means the stock whose loan is weakest. more lists up to 4 further assets to lock at the same time. Amount is a percent of what is free, a number of tokens, or a ${C} value.`,
     strict: true,
-    input_schema: assetAmount,
+    input_schema: obj({ ...assetAmountProps, asset: { type: "string", enum: [...ASSET_SYMBOLS, "weakest"] }, more: { type: "array", items: assetAmount } }, ["more"]),
   },
   {
     name: "unlock",
     description: `Prepare unlocking collateral back to free assets in the person's vault. Refused if the loan against it would become unsafe. Amount is a percent of what is locked, a number of tokens, or a ${C} value.`,
     strict: true,
     input_schema: assetAmount,
+  },
+  {
+    name: "rebalance",
+    description: `Prepare moving part of the person's weakest loan to their other loans with room, in one signature: it borrows on the other stocks to their own wallet and repays the weakest loan with it, so the wallet ends where it started. usdc is how much to move; leave it out to even the loans out. Only while every loan's price is available. It contains a borrow, so it follows borrow's rules. ${PREPARE}`,
+    strict: true,
+    input_schema: obj({ usdc }, ["usdc"]),
   },
   {
     name: "earn",
@@ -197,9 +211,11 @@ export const EXPLANATIONS: Record<ExplainTopic, string> = {
   borrowing: [
     `You borrow ${C} against assets in your own vault through an existing Morpho market on ${NETWORK_NAME}; SaveEZ is not a lender. Only assets with a lending market with ${IS_TESTNET ? "test money" : "real money"} in it can back a loan.`,
     "You lock some of an asset as collateral, then borrow. Health is the liquidation limit divided by what you owe: 1.00 is the liquidation line, higher is safer.",
+    "Each stock is its own loan at Morpho. One borrow can be split across all your locked stocks so each loan has the same safety, in one signature, but collateral in one stock never protects a loan against another. Watch your weakest loan: it is liquidated first. You can move part of the weakest loan to the others, or lock more of that stock.",
+    "A stock whose price is paused by the issuer is left out of new borrowing. While prices are from the last market close (weekends and holidays), new borrowing is capped at Mid risk. Repaying and unlocking what the loan allows always work.",
     "Risk levels: low borrows up to 30% of the liquidation limit (survives about a 70% price fall), mid up to 50%, high up to 65%. Your vault's own safety cap is 50% unless you raise it.",
     "If prices fall far enough, part of the collateral can be sold to repay the loan. Repaying is manual and there is no forced repayment.",
-    "Stock prices only update while the market is open, so a borrow can wait for the market to reopen. The market can only lend what lenders have put in, so a large loan may not be possible right now.",
+    "The market can only lend what lenders have put in, so a large loan may not be possible right now.",
     "Borrowing instead of selling keeps your position. Every payday share can add more collateral, so a loan can get safer over time.",
   ].join("\n"),
   selling: [
@@ -210,7 +226,7 @@ export const EXPLANATIONS: Record<ExplainTopic, string> = {
     "Selling pauses while the market is closed (weekends and holidays) or while the issuer pauses the price. Withdrawing always works.",
     `You could also borrow ${C} against an asset that can back a loan, and keep the position.`,
   ].join("\n"),
-  recurring_buys: `A recurring buy takes the same amount from your wallet on a schedule (weekly, every 2 or 4 weeks, at 11:00 New York time) and buys into your vault. ${fee(SIP_FEE_BPS)} fee on each buy. You choose how many buys it runs (1 to 520); after the last one the plan stops by itself, and you can cancel it any time. Your wallet approves exactly what your plans still need: each plan's amount times its buys left. The SaveEZ keeper runs each buy when it is due; it can only buy what the plan says, into your own vault. You can switch the keeper off on the Invest page and run buys yourself or let an executor you approve run them. If a stock's reference price is too old (its market is closed) or the network is paused, the buy waits and runs later; nothing is lost.`,
+  recurring_buys: `A recurring buy takes the same amount from your wallet on a schedule (weekly, every 2 or 4 weeks, at 11:00 New York time) and buys into your vault. ${fee(SIP_FEE_BPS)} fee on each buy. You choose how many buys it runs (1 to 520); after the last one the plan stops by itself, and you can cancel it any time. Your wallet approves exactly what your plans still need: each plan's amount times its buys left. The SaveEZ keeper runs each buy when it is due; it can only buy what the plan says, into your own vault. You can switch the keeper off on the Invest page and run buys yourself or let an executor you approve run them. If a stock's reference price is too old (its market is closed) or the network is paused, the buy waits up to half an interval. After that this buy is skipped and the plan goes on with the next one.`,
   vault: "Every person has one vault contract that only they control. No admin can move money out of it. Buys land there as free (not locked) assets; you lock them yourself if you want to borrow.",
   testnet: [
     IS_TESTNET

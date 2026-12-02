@@ -29,10 +29,10 @@ export function DayChart({ title, unit, bars, line, lineUnit }: { title: string;
   return (
     <figure className="min-w-0">
       <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-[14px] font-extrabold tracking-[-0.01em] text-ink">{title}</span>
+        <span className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{title}</span>
         <span className="flex items-center gap-3 text-[12px] text-muted">
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="inline-block size-2.5 rounded-[3px] bg-cobalt" /> {unit}
+            <span aria-hidden className="inline-block size-2.5 rounded-xs bg-cobalt" /> {unit}
           </span>
           {line && (
             <span className="inline-flex items-center gap-1.5">
@@ -61,7 +61,7 @@ export function DayChart({ title, unit, bars, line, lineUnit }: { title: string;
               width={barW}
               height={h}
               rx={1.5}
-              className={today ? "fill-brand stroke-outline" : "fill-cobalt"}
+              className={today ? "fill-ink" : "fill-data-1"}
               strokeWidth={today ? 1.5 : 0}
             >
               <title>{`${shortDay(p.day)}: ${fmt.format(p.value)} ${unit}${line ? `, ${fmt.format(line[i]?.value ?? 0)} ${lineUnit}` : ""}`}</title>
@@ -78,14 +78,14 @@ export function DayChart({ title, unit, bars, line, lineUnit }: { title: string;
         )}
       </svg>
       <details className="mt-2 text-[12px] text-muted">
-        <summary className="cursor-pointer select-none font-bold text-ink-soft hover:text-ink">Show numbers</summary>
-        <div className="mt-2 max-h-56 overflow-auto rounded-[10px] border border-line">
+        <summary className="cursor-pointer select-none font-semibold text-ink-soft hover:text-ink">Show numbers</summary>
+        <div className="mt-2 max-h-56 overflow-auto rounded-md border border-line">
           <table className="w-full text-left tabular-nums">
             <thead className="sticky top-0 bg-surface">
               <tr>
-                <th className="px-2 py-1 font-bold">Day (UTC)</th>
-                <th className="px-2 py-1 text-right font-bold">{unit}</th>
-                {line && <th className="px-2 py-1 text-right font-bold">{lineUnit}</th>}
+                <th className="px-2 py-1 font-semibold">Day (UTC)</th>
+                <th className="px-2 py-1 text-right font-semibold">{unit}</th>
+                {line && <th className="px-2 py-1 text-right font-semibold">{lineUnit}</th>}
               </tr>
             </thead>
             <tbody>

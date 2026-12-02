@@ -76,6 +76,7 @@ ${ATTESTATION_RULE}
    - \`prepare_limit_sell\` { wallet, ticker, amount | percent, limitPrice, expiresInDays? } for a limit sell order: all or nothing, filled only when the price reaches \`limitPrice\` ${CASH_SYMBOL} per token. The tokens stay where they are until it fills, so the person must keep them there.
    - \`prepare_cancel_order\` { wallet, orderIds | all: true } to cancel open orders (ids from \`get_orders\` { wallet }). Cancelling is an exit: it needs no attestation and is never blocked.
    - Selling is an exit too: \`prepare_sell\`, \`prepare_limit_sell\` and \`prepare_cancel_order\` need no attestation and are never blocked by the country check.
+   - Loans (each stock is its own isolated Morpho loan): \`prepare_borrow\` { wallet, ticker?, usdg, risk?, lockFreeStock? } borrows ${CASH_SYMBOL} to the wallet itself, split across every locked stock when \`ticker\` is left out, so each loan has the same safety. Set \`lockFreeStock: true\` only when the person asked to lock free stock as needed. \`prepare_lock\` { wallet, locks: [{ ticker, amount | percent }] } locks free vault stock ("weakest" means the stock behind the weakest loan). \`prepare_rebalance\` { wallet, usdg? } moves part of the weakest loan to the others in one transaction. These need \`attested: true\` like a buy. \`prepare_repay\` { wallet, ticker?, usdg | all } repays (riskiest loan first, each loan's fee first); repaying is an exit and is never blocked.
    - Amounts go in \`usdg\`: 25, "25" or "$25". At most ${MAX_CASH} ${CASH_SYMBOL} per request (the whole plan for a SIP). The old field name \`usdc\` still works.
    - On an error, read \`issues\` and retry with \`example\`, which keeps every value that was valid. Code \`not_deployed\` means SaveEZ has not launched yet; \`restricted_jurisdiction\` means the person may not buy: do not retry another way.
 5. Show the person \`summary\`, \`fees\`, \`risks\` and every step: its \`toName\`, \`description\` and, for approvals, \`approves\` (spender and exact amount).
@@ -112,6 +113,7 @@ ${deployed ? "Every tool below works." : "The market tools below work now; get_p
 - \`get_stock_aggregate\` { ticker, sizesUsd? }: full detail for one token: every venue's price for each trade size, liquidity, price impact and the best route, with a compact \`summary\` first.
 - \`get_portfolio\` { wallet }: ${CASH_SYMBOL}, assets in the vault, loans and recurring plans of one wallet.
 - \`get_orders\` { wallet }: the wallet's open limit sell orders, each with its id, limit price, the least ${CASH_SYMBOL} it gets, expiry and why it has not filled yet (\`fillCheck\`).
+- \`get_points\` { address }: the wallet's weekly SaveEZ points (this week, last week, all-time, rank). Read only; points have no cash value.
 - \`get_progress\` { wallet }: the wallet's level and title, XP, XP to the next level, streak and badges earned or locked, with an XP breakdown and \`notRead\` (what the agent API cannot see).
 - \`explain\` { topic }: ${AGENT_TOPICS.join(", ")}. \`xp\` returns the XP rules as text and as data.
 

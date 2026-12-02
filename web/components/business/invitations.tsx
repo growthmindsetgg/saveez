@@ -11,12 +11,24 @@ import { answerInvite, useAccountState, useNames, type Membership } from "@/lib/
 /** Copy text to the clipboard, with a short "Copied" state. */
 function useCopy() {
   const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
   const copy = async (text: string) => {
-    await navigator.clipboard?.writeText(text).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    // "Copied" only when the browser really copied it (it refuses without permission or on an insecure page).
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    setCopied(ok);
+    setFailed(!ok);
+    setTimeout(() => {
+      setCopied(false);
+      setFailed(false);
+    }, 2500);
   };
-  return { copied, copy };
+  return { copied, failed, copy };
 }
 
 /**
@@ -24,7 +36,7 @@ function useCopy() {
  * the database there is no ID, so the wallet address is shown instead (an employer can pay it directly).
  */
 export function SaveEzIdCard({ uid, wallet, database }: { uid?: string; wallet?: string; database: boolean }) {
-  const { copied, copy } = useCopy();
+  const { copied, failed, copy } = useCopy();
   const value = uid ?? (database ? undefined : wallet);
   return (
     <div className="rounded-md bg-sunken p-4">
@@ -41,7 +53,7 @@ export function SaveEzIdCard({ uid, wallet, database }: { uid?: string; wallet?:
         <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
           <span className={uid ? "break-all font-mono text-title font-semibold text-ink" : "break-all font-mono text-subhead font-semibold text-ink"}>{uid ?? value}</span>
           <Button size="sm" variant="secondary" onClick={() => copy(value)} aria-live="polite">
-            {copied ? "Copied" : uid ? "Copy ID" : "Copy address"}
+            {copied ? "Copied" : failed ? "Could not copy. Select the text." : uid ? "Copy ID" : "Copy address"}
           </Button>
         </div>
       ) : (
@@ -120,7 +132,7 @@ export function InvitationList({ memberships, emptyText }: { memberships: Member
               </div>
               {t.status === "invited" ? (
                 <div className="flex gap-2">
-                  <Button size="sm" variant="ink" disabled={busy === t.employer} onClick={() => answer(t.employer, "accept")} aria-label={`Accept the invitation from ${name}`}>
+                  <Button size="sm" variant="secondary" disabled={busy === t.employer} onClick={() => answer(t.employer, "accept")} aria-label={`Accept the invitation from ${name}`}>
                     {busy === t.employer ? "Saving…" : "Accept"}
                   </Button>
                   <Button size="sm" variant="secondary" disabled={busy === t.employer} onClick={() => answer(t.employer, "decline")} aria-label={`Decline the invitation from ${name}`}>

@@ -4,10 +4,15 @@ import { PrivatePaySetup, PrivatePayWaiting } from "@/components/private-collect
 import { GiftWaitingCard } from "@/components/gifts/gift-waiting";
 import { useGameInput } from "@/components/app/progress-card";
 import { AchievementToasts, ProgressSummary } from "@/components/fx/game-ui";
+import { PointsRow } from "@/components/points/points-row";
+import { CompareBars } from "@/components/charts/compare-bars";
+import { DotGrid, dotScaleNote } from "@/components/charts/dot-grid";
+import { Donut, DonutLegend, rampColor, foldParts, type DonutPart } from "@/components/charts/donut";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useAccount, useConnect } from "wagmi";
-import { legOf } from "@/components/collateral-basket";
+import { ConnectButton } from "@/components/wallet/connect-button";
+import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
+import { useBorrowBasket } from "@/lib/useBorrowBasket";
 import { useViewer } from "@/components/providers";
 import {
   AddressLink,
@@ -16,17 +21,18 @@ import {
   Badge,
   Button,
   Card,
+  DeltaPill,
   Empty,
   Field,
   HealthMeter,
   InfoTip,
+  KpiTile,
   LabelTip,
   Money,
   PageHeader,
   Row,
   Skeleton,
   SplitBar,
-  Stat,
   buttonClass,
   cx,
   splitColor,
@@ -37,10 +43,20 @@ import { BORROW_FEE_BPS, CASH, SELL_ROUTER, assetByToken, type Asset } from "@/l
 import { NETWORK_NAME } from "@/lib/network";
 import { TestnetFaucet } from "@/components/app/testnet-faucet";
 import { fmtAsset, fmtHealth, fmtPct, fmtPrice, fmtUsdc, intervalLabel, until } from "@/lib/format";
+import { scheduleName } from "@/lib/payroll-checks";
 import { nextBuyTime } from "@/lib/plan-status";
 import { saveUsername, useAccountState, useAttendance, useLastDays, useNames } from "@/lib/useAccount";
 import { InvitationList } from "@/components/business/invitations";
 import { usePortfolio, type Portfolio } from "@/lib/usePortfolio";
+
+/** The 16px quiet line icon at the top of a KPI tile. */
+function TileIcon({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
 
 function useNow() {
   const [now, setNow] = useState(0);
@@ -56,7 +72,12 @@ function useNow() {
 /** Every SaveEZ asset is a Robinhood stock token or a Robinhood ETF token. */
 const kindLabel = (a: Asset) => (a.kind === "fund" ? "ETF token" : "stock token");
 const healthNum = (h: bigint | undefined) => (h === undefined ? undefined : Number(h / 10n ** 14n) / 10_000);
-const healthTone = (h: number | undefined) => (h === undefined ? undefined : h < 1 ? "danger" : h < 1.25 ? "warn" : "grow");
+
+/** "Fri 9:00": the day label plus the local time. Only called once the clock is read (now > 0). */
+function dayTime(t: number, now: number) {
+  if (t <= now) return "Due now";
+  return `${dayLabel(t, now)} ${new Date(t * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
 
 /** "Today", "Tomorrow", "Fri" within a week, else "Mon, Dec 14". Only called once the clock is read (now > 0). */
 function dayLabel(t: number, now: number) {
@@ -73,21 +94,32 @@ function dayLabel(t: number, now: number) {
   return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }
 
-/** Signed change in dollars and percent: what it is worth now against what went in. "-" when nothing went in. */
+/** One cent in USDG units (6 decimals). */
+const CENT = 10_000n;
+
+/**
+ * Signed change in dollars and percent: what it is worth now against what went in. "-" when nothing went
+ * in. Display only. Never a signed zero: a change under a cent reads "−<$0.01" and under 0.1% "−<0.1%";
+ * no change at all reads "$0.00" and "0.0%" with no sign.
+ */
 function signedChange(now: bigint, putIn: bigint) {
   if (putIn === 0n) return undefined;
   const diff = now - putIn;
+  const abs = diff < 0n ? -diff : diff;
+  const flat = diff === 0n;
   const up = diff >= 0n;
-  const pct = Math.abs(Number((diff * 10_000n) / putIn) / 100);
-  const sign = up ? "+" : "−";
-  return { up, dollars: `${sign}$${fmtUsdc(up ? diff : -diff)}`, pct: `${sign}${pct.toFixed(1)}%` };
+  const sign = flat ? "" : up ? "+" : "−";
+  const pctBps = Number((abs * 10_000n) / putIn); // hundredths of a percent
+  const dollars = flat ? "$0.00" : abs < CENT ? `${sign}<$0.01` : `${sign}$${fmtUsdc(abs)}`;
+  const pct = flat ? "0.0%" : pctBps < 10 ? `${sign}<0.1%` : `${sign}${(pctBps / 100).toFixed(1)}%`;
+  return { up, flat, dollars, pct, pctValue: flat ? 0 : (up ? 1 : -1) * (pctBps / 100) };
 }
 
 function Change({ now, putIn }: { now: bigint; putIn: bigint }) {
   const c = signedChange(now, putIn);
   if (!c) return <span className="text-muted">-</span>;
   return (
-    <span className={cx("tabular-nums", c.up ? "text-grow" : "text-danger")}>
+    <span className={cx("tabular-nums", c.flat ? "text-muted" : c.up ? "text-grow" : "text-danger")}>
       {c.dollars} ({c.pct})
     </span>
   );
@@ -98,28 +130,10 @@ function ReturnCell({ value, putIn, priced, stacked = true }: { value: bigint; p
   const c = priced ? signedChange(value, putIn) : undefined;
   if (!c) return <span className="text-muted">-</span>;
   return (
-    <span className={cx("tabular-nums", c.up ? "text-grow" : "text-danger")}>
+    <span className={cx("tabular-nums", c.flat ? "text-muted" : c.up ? "text-grow" : "text-danger")}>
       {c.dollars}
       {stacked ? <span className="block text-caption">{c.pct}</span> : <> ({c.pct})</>}
     </span>
-  );
-}
-
-/** Connect button for the visitor empty state, the same first-connector flow as the header's wallet button. */
-function ConnectWallet() {
-  const { connectors, connect, isPending, error } = useConnect();
-  const connector = connectors[0];
-  return (
-    <div>
-      <Button disabled={isPending || !connector} onClick={() => connector && connect({ connector })}>
-        {isPending ? "Connecting…" : "Connect wallet"}
-      </Button>
-      {(error || !connector) && (
-        <p className="mt-2 text-caption text-danger" role="alert">
-          No wallet found. Install a browser wallet such as Coinbase Wallet or MetaMask.
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -200,7 +214,7 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
       title="Your account"
       action={
         account.role ? (
-          <Link href="/start" className="hit text-small font-semibold text-ink hover:text-brand-ink">
+          <Link href="/start" className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
             {account.role === "individual" ? "Personal" : account.role === "owner" ? "Business owner" : "Team member"} · change
           </Link>
         ) : undefined
@@ -264,8 +278,8 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
                 <p className="text-small text-muted">
                   <LabelTip label="Check in, last 14 days" tip="Only teams you accept can see your check-ins. It does not change your pay." />
                 </p>
-                {/* Not the page's chartreuse primary: that is "Start a SIP" at the top. */}
-                <Button size="sm" variant={checkedToday ? "secondary" : "ink"} disabled={checkedToday} onClick={attendance.checkIn}>
+                {/* Not the page's primary: that is "Start a SIP" at the top. */}
+                <Button size="sm" variant={checkedToday ? "secondary" : "secondary"} disabled={checkedToday} onClick={attendance.checkIn}>
                   {checkedToday ? "Checked in today" : "Check in for today"}
                 </Button>
               </div>
@@ -293,7 +307,7 @@ function PaydayPlanCard({ p, now }: { p: Portfolio; now: number }) {
     <Card
       title="Payday plan"
       action={
-        <Link href="/pay" className="hit text-small font-semibold text-ink hover:text-brand-ink">
+        <Link href="/pay" className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
           {legs.length ? "Edit plan" : "Set a plan"}
         </Link>
       }
@@ -322,7 +336,7 @@ function PaydayPlanCard({ p, now }: { p: Portfolio; now: number }) {
       )}
       <div className="mt-3">
         {p.schedulesPayingMe.map((s) => (
-          <Row key={`s${s.id}`} label={`${names.display(s.employer)} · ${intervalLabel(s.interval)}`}>
+          <Row key={`s${s.id}`} label={`${names.display(s.employer)} · ${scheduleName(s.interval, intervalLabel)}`}>
             {s.active ? `${fmtUsdc(s.mine)} ${CASH.symbol}` : <span className="text-warn">Paused by the employer</span>}
           </Row>
         ))}
@@ -340,58 +354,115 @@ function PaydayPlanCard({ p, now }: { p: Portfolio; now: number }) {
   );
 }
 
+/**
+ * Recurring plans, each with the signature dot grid (DIRECTION-V3 6.7.1) built only from the plan's two
+ * integers: buys done (SipRouter keeps the lifetime count for the asset) and buys left. The sentence under
+ * the dots is the real value; the dots are a picture of it.
+ */
 function RecurringCard({ p, now }: { p: Portfolio; now: number }) {
   const recurring = p.positions.filter((x) => x.recurring);
   return (
     <Card
       title="Recurring buys"
       action={
-        <Link href="/invest" className="hit text-small font-semibold text-ink hover:text-brand-ink">
+        <Link href="/invest" className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
           {recurring.length ? "Manage" : "Start one"}
         </Link>
       }
     >
       {recurring.length === 0 ? (
-        <p className="text-small text-muted">No recurring buys yet. A plan buys the same amount on a schedule and ends by itself.</p>
+        <Empty title="No plans yet">Pick an asset and an amount to start your first SIP. A plan buys the same amount on a schedule and ends by itself.</Empty>
       ) : (
         <ul className="divide-y divide-line-soft">
-          {recurring.map((x) => (
-            <li key={x.asset.symbol} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-              <div className="flex min-w-0 items-center gap-3">
-                <AssetIcon asset={x.asset} size={32} />
-                <div className="min-w-0">
-                  <div className="truncate text-small font-semibold text-ink">{x.asset.name}</div>
-                  <div className="text-caption text-muted">
-                    {intervalLabel(x.recurring!.interval)} · next {now > 0 ? until(nextBuyTime(x.recurring!.nextBuyAt, x.recurring!.interval, now), now) : "…"} · {x.recurring!.buysLeft} left
-                    {x.runsDone > 0 && ` · ${x.runsDone} done`}
+          {recurring.map((x) => {
+            const r = x.recurring!;
+            const total = x.runsDone + r.buysLeft;
+            const next = now > 0 ? dayTime(nextBuyTime(r.nextBuyAt, r.interval, now), now) : "…";
+            const scale = dotScaleNote(total);
+            return (
+              <li key={x.asset.symbol} className="py-4 first:pt-0 last:pb-0">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <AssetIcon asset={x.asset} size={32} />
+                    <div className="min-w-0">
+                      <div className="truncate text-[14px] font-medium text-ink">{x.asset.name}</div>
+                      <div className="text-caption text-muted">{intervalLabel(r.interval)}</div>
+                    </div>
+                  </div>
+                  <div className="figure shrink-0 text-small text-ink">
+                    {fmtUsdc(r.usdcPerBuy)} {CASH.symbol}
                   </div>
                 </div>
-              </div>
-              <div className="figure shrink-0 text-small text-ink">
-                {fmtUsdc(x.recurring!.usdcPerBuy)} {CASH.symbol}
-              </div>
-            </li>
-          ))}
+                <div className="mt-3 overflow-hidden">
+                  <DotGrid
+                    done={x.runsDone}
+                    left={r.buysLeft}
+                    perRow={total > 13 ? 26 : 13}
+                    // runsDone counts every buy of this asset ever (ended plans too), so never "N of M" (red audit I-09).
+                    label={`${x.asset.name}: ${r.buysLeft} ${r.buysLeft === 1 ? "buy" : "buys"} left, ${x.runsDone} done so far`}
+                  />
+                </div>
+                <p className="mt-2 text-caption text-muted tabular-nums">
+                  {/* runsDone counts every buy of this asset ever, ended plans included (red audit I-09). */}
+                  {r.buysLeft} {r.buysLeft === 1 ? "buy" : "buys"} left, next {next}
+                  {x.runsDone > 0 && ` · ${x.runsDone} done so far`}
+                  {scale && ` · ${scale}`}
+                </p>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Card>
   );
 }
 
-function LoanCard({ p, health, available, rate }: { p: Portfolio; health: number | undefined; available: bigint; rate: number }) {
+/** Allocation (DIRECTION-V3 6.7.2): the donut and its legend on desktop, a split bar and the same legend on phones. */
+function AllocationCard({ p, held, loading }: { p: Portfolio; held: Portfolio["positions"]; loading: boolean }) {
+  const parts: DonutPart[] = held.map((x) => ({
+    key: x.asset.symbol,
+    label: x.asset.name,
+    value: Number(x.value) / 1e6,
+    valueText: `$${fmtUsdc(x.value)}`,
+    icon: <AssetIcon asset={x.asset} size={20} />,
+  }));
+  const shown = foldParts(parts);
+  return (
+    <Card title="Allocation" tip="Share of your vault's asset value, largest first. More than five assets fold into Other.">
+      {loading ? (
+        <Skeleton className="h-40 rounded-md" label="Loading your allocation" />
+      ) : shown.length === 0 ? (
+        <Empty>Your allocation shows here once you hold an asset.</Empty>
+      ) : (
+        <div className="grid gap-5">
+          <div className="hidden justify-center sm:flex">
+            <Donut parts={parts} center={`$${fmtUsdc(p.totalAssetValue)}`} centerLabel="in your vault" />
+          </div>
+          <div className="sm:hidden">
+            <SplitBar height={10} parts={shown.map((x, i) => ({ key: x.key, value: x.value, color: rampColor(i), label: x.label }))} />
+          </div>
+          <DonutLegend parts={parts} />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function LoanCard({ p, health, available, rate, rateText }: { p: Portfolio; health: number | undefined; available: bigint; rate: number; rateText: string }) {
   const loans = p.positions.filter((x) => x.debt > 0n).sort((a, b) => (b.debt > a.debt ? 1 : -1));
-  const backing = p.positions.filter((x) => x.collateral > 0n).sort((a, b) => (b.value > a.value ? 1 : -1));
+  // Only stocks that back an open loan: locked stock with no loan of its own backs nothing (B-04).
+  const backing = loans;
   return (
     <Card
       title="Loan"
       action={
         <span className="flex items-center gap-4">
           {loans.length > 0 && (
-            <Link href="/risk" className="hit text-small font-semibold text-muted hover:text-ink">
+            <Link href="/risk" className="hit text-small font-medium text-muted hover:text-ink">
               Stress test
             </Link>
           )}
-          <Link href={loans.length ? "/borrow?tab=repay" : "/borrow"} className="hit text-small font-semibold text-ink hover:text-brand-ink">
+          <Link href={loans.length ? "/borrow?tab=repay" : "/borrow"} className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
             {loans.length ? "Repay" : "Borrow"}
           </Link>
         </span>
@@ -429,8 +500,10 @@ function LoanCard({ p, health, available, rate }: { p: Portfolio; health: number
             <HealthMeter health={health} />
           </div>
           <div className="mt-3">
-            <Row label="Borrow rate" tip={`Morpho interest plus the ${BRAND.name} fee of ${Number(BORROW_FEE_BPS) / 100}% a year. It moves with how much of the market is lent out.`}>
-              {rate.toFixed(2)}% a year, variable
+            <Row label="Total borrow cost" tip={`Morpho interest plus the ${BRAND.name} fee of ${Number(BORROW_FEE_BPS) / 100}% a year, the same figure as on Borrow. The interest moves with how much of each market is lent out.`}>
+              <span className="tabular-nums" title={`${rate.toFixed(2)}% a year`}>
+                {rateText}
+              </span>
             </Row>
             <Row label="Available to borrow">${fmtUsdc(available)}</Row>
           </div>
@@ -445,7 +518,6 @@ export default function DashboardPage() {
   const { mode } = useAccountState();
   const businessMode = mode !== "personal";
   const viewer = useViewer();
-  const { status: walletStatus } = useAccount();
   const p = usePortfolio(viewer.address);
   const names = useNames([viewer.address]);
   const now = useNow();
@@ -453,19 +525,40 @@ export default function DashboardPage() {
   const netWorth = p.totalAssetValue + cash - p.totalDebt;
   const held = p.positions.filter((x) => x.idle + x.collateral > 0n).sort((a, b) => (b.value > a.value ? 1 : b.value < a.value ? -1 : 0));
   const name = names.nameOf(viewer.address);
-  const loading = !!viewer.address && p.loading;
-  const hasLoan = p.totalDebt > 0n;
+  // Red audit I-03: figures stay as placeholders until every core read is in, so a failed or slow read
+  // never shows as $0.00. A failed read gets a calm notice with Retry below the header.
+  const loading = !!viewer.address && !p.ready;
+  // One asset unread (red audit R2-A04): totals would leave it out, so they show as unknown until it is read.
+  const totalsUnknown = loading || p.failedAssets.length > 0;
 
-  // Whole basket, the same numbers the Borrow page shows.
+  // Whole basket, the same numbers and the same source the Borrow page uses (red audit R2-B02):
+  // useBorrowBasket's legs (adapter limit with the margin, weekend cap, paused or unpriced legs left out).
   const borrowable = p.positions.filter((x) => x.asset.borrowable);
-  const basket = summarize(borrowable.map((x) => legOf(x)), p.borrowCapBps);
-  const health = healthNum(basket.health);
-  const debtSum = p.positions.reduce((a, x) => a + x.debt, 0n);
-  const morpho = debtSum > 0n ? p.positions.reduce((a, x) => a + apyPpm(x.ratePerSecond) * Number(x.debt), 0) / Number(debtSum) / 10_000 : 0;
-  const rate = morpho + Number(BORROW_FEE_BPS) / 100;
+  const b = useBorrowBasket(p);
+  const basket = summarize(b.basket.legs, p.borrowCapBps);
+  // Morpho markets are separate: the headline is the weakest loan's health (BORROW-BASKET.md), never an
+  // average that can look safe while one loan is close to liquidation.
+  // Loans from the basket's own per-asset reads (useBorrowBasket), the same amounts Borrow shows.
+  const loanCount = b.positions.filter((x) => x.asset.borrowable && x.debt > 0n).length;
+  const hasLoan = basket.debt > 0n || p.totalDebt > 0n;
+  const health = healthNum(basket.weakest ?? basket.health);
+  // Total borrow cost, the same figure as Borrow's "Total borrow cost" (red audit R2-B12): Morpho interest
+  // weighted by each loan (or by locked value, or a plain average with no loan) plus the SaveEZ fee.
+  const basketPos = b.positions.filter((x) => x.asset.borrowable);
+  const weighted = (items: { rate?: bigint; w: bigint }[]) => {
+    const sum = items.reduce((a, x) => a + x.w, 0n);
+    return sum > 0n ? items.reduce((a, x) => a + apyPpm(x.rate) * Number(x.w), 0) / Number(sum) / 10_000 : undefined;
+  };
+  const interest =
+    weighted(basketPos.map((x) => ({ rate: x.ratePerSecond, w: x.debt }))) ??
+    weighted(basketPos.map((x, i) => ({ rate: x.ratePerSecond, w: b.basket.legs[i]?.value ?? 0n }))) ??
+    (basketPos.length ? basketPos.reduce((a, x) => a + apyPpm(x.ratePerSecond), 0) / basketPos.length / 10_000 : 0);
+  const feeRate = Number(BORROW_FEE_BPS) / 100;
+  const rate = interest + feeRate;
+  const rateText = feeRate > 0 ? `${rate.toFixed(2)}% a year (${interest.toFixed(2)}% interest + ${feeRate.toFixed(2)}% fee)` : `${rate.toFixed(2)}% a year`;
   const splitOf = (token: string) => p.sipPlan.find((l) => l.asset.toLowerCase() === token.toLowerCase())?.bps;
   const showSplit = businessMode || p.sipPlan.length > 0;
-  const money = (v: bigint) => (loading ? <Skeleton className="h-7 w-24 rounded-xs" /> : <Money value={v} static dimCents />);
+  const money = (v: bigint) => (totalsUnknown ? <Skeleton className="h-7 w-24 rounded-xs" /> : <Money value={v} static dimCents />);
 
   // XP, levels and badges from the same on-chain reads. Badge toasts only for the connected wallet,
   // never while viewing someone else's wallet with ?view=.
@@ -489,13 +582,20 @@ export default function DashboardPage() {
       : undefined;
   const hasRecurring = p.positions.some((x) => x.recurring);
 
+  const change = signedChange(p.totalAssetValue, p.totalPutIn);
+  // The vault card's signature: the real dot grid of the largest running plan (by amount per buy). No plan: no dots.
+  const topPlan = p.positions.filter((x) => x.recurring).sort((a, b) => (b.recurring!.usdcPerBuy > a.recurring!.usdcPerBuy ? 1 : -1))[0];
+  // Borrowing exists on this network only for some assets (the five with a usable Morpho market).
+  const canBorrow = hasLoan || borrowable.length > 0;
+  const tiles = 1 + 1 + (canBorrow ? 1 : 0);
   const lead = businessMode ? "What your pay has bought." : "What you hold and what runs next.";
   const title = name ? `Hello, ${name}` : "Portfolio";
 
   // No wallet and no "?view=" address: one empty state instead of $0.00 figures and empty cards (DB-2).
   // While wagmi reconnects a returning wallet, a quiet placeholder instead, so the empty state never flashes.
   if (!viewer.address) {
-    const reconnecting = walletStatus === "reconnecting";
+    // Red audit W-05: a saved wallet is being restored (components/providers.tsx), so no connect prompt flash.
+    const reconnecting = viewer.connecting;
     return (
       <>
         <PageHeader title="Portfolio" lead={lead} />
@@ -506,7 +606,7 @@ export default function DashboardPage() {
             <h2 className="text-heading font-semibold text-ink">See your portfolio</h2>
             <p className="mt-1 max-w-[60ch] text-body text-muted">Connect a wallet to see what you hold, your plans and your next buy.</p>
             <div className="mt-6 flex flex-wrap items-start gap-3">
-              <ConnectWallet />
+              <ConnectButton />
               <Link href="/markets" className={buttonClass("secondary", "md")}>
                 See markets
               </Link>
@@ -521,92 +621,140 @@ export default function DashboardPage() {
     <>
       {viewer.canAct && <AchievementToasts wallet={viewer.address} input={game.input} ready={game.ready} />}
 
-      <PageHeader title={title} lead={lead} />
-
-      {/* The one hero Block on this screen: the portfolio total, and the one primary button (DB-1, DB-4). */}
-      <Card variant="block">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0">
-            <div className="text-small font-medium text-muted">
-              <LabelTip label="Net worth" tip="Assets plus cash in your vault, minus your loan." />
-            </div>
-            <div className="figure mt-2 break-words text-display-1 text-ink">
-              {loading ? <Skeleton className="h-12 w-56 rounded-xs" label="Loading your portfolio" /> : <Money value={netWorth} dimCents />}
-            </div>
-            {p.totalPutIn > 0n && (
-              <p className="mt-2 text-small text-muted">
-                <Change now={p.totalAssetValue} putIn={p.totalPutIn} /> on{" "}
-                <LabelTip
-                  label={`$${fmtUsdc(p.totalPutIn)} invested`}
-                  tip={`${CASH.symbol} you put in through buys and payday shares, before fees. It never goes down, so assets you withdraw show as a loss here.`}
-                />
-              </p>
-            )}
-          </div>
-
-          {viewer.canAct && (
-            <div className="grid gap-2 sm:flex sm:flex-wrap sm:items-center lg:justify-end">
-              <Link href="/invest" className={buttonClass("primary", "md", "w-full sm:w-auto")}>
+      <PageHeader
+        title={title}
+        lead={lead}
+        aside={
+          viewer.canAct ? (
+            <>
+              {hasLoan && (
+                <Link href="/borrow?tab=repay" className={buttonClass("secondary", "md")}>
+                  Repay
+                </Link>
+              )}
+              {SELL_ROUTER && (
+                <Link href="/sell" className={buttonClass("secondary", "md")}>
+                  Sell
+                </Link>
+              )}
+              <Link href="/invest?mode=once" className={buttonClass("secondary", "md")}>
+                Buy once
+              </Link>
+              {/* The one primary button on this screen (DB-4). */}
+              <Link href="/invest" className={buttonClass("primary", "md")}>
                 Start a SIP
               </Link>
-              <div className="grid auto-cols-fr grid-flow-col gap-2 sm:flex">
-                <Link href="/invest?mode=once" className={buttonClass("secondary", "md")}>
-                  Buy once
-                </Link>
-                {SELL_ROUTER && (
-                  <Link href="/sell" className={buttonClass("secondary", "md")}>
-                    Sell
-                  </Link>
-                )}
-                {hasLoan && (
-                  <Link href="/borrow?tab=repay" className={buttonClass("secondary", "md")}>
-                    Repay
-                  </Link>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+            </>
+          ) : undefined
+        }
+      />
 
-        <section aria-label="Summary" className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-4 sm:grid-cols-3 sm:pt-6">
-          {hasLoan ? (
-            <>
-              <Stat label="Loan" value={money(p.totalDebt)} hint={`${CASH.symbol} at ${rate.toFixed(2)}% a year`} />
-              <Stat
-                label="Health"
-                tip="How safe your loan is. Healthy above 1.25. At 1.00, part of your collateral can be sold to repay the loan."
-                value={health !== undefined ? health.toFixed(2) : "-"}
-                tone={healthTone(health)}
-                hint="Liquidation at 1.00"
-              />
-              <Stat
-                label="Available to borrow"
-                tip={`How much more ${CASH.symbol} you can borrow now, within your borrow limit.`}
-                value={money(basket.available)}
-                hint={`of $${fmtUsdc(basket.limit > basket.debt ? basket.limit - basket.debt : 0n)} max`}
-              />
-            </>
-          ) : (
-            <>
-              <Stat label="Assets" value={money(p.totalAssetValue)} hint={`${held.length} ${held.length === 1 ? "asset" : "assets"} in your vault`} />
-              <Stat
-                label="Plans running"
-                tip="Recurring buys that are still running, plus your payday split if you have one."
-                value={loading ? <Skeleton className="h-7 w-10 rounded-xs" /> : game.input.activePlans}
-              />
-              {nextBuy === undefined && nextPayday !== undefined ? (
-                <Stat label="Next payday" tip="Your payday split buys into your vault when you claim that salary." value={dayLabel(nextPayday, now)} hint={until(nextPayday, now)} />
-              ) : (
-                <Stat
-                  label="Next buy"
-                  value={nextBuy !== undefined ? dayLabel(nextBuy, now) : now === 0 && hasRecurring ? "…" : "-"}
-                  hint={nextBuy !== undefined ? until(nextBuy, now) : hasRecurring ? undefined : "No recurring buy yet"}
+      {/* Red audit R2-A04: one asset failing marks only that asset unknown; the rest of the page works. */}
+      <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
+
+      {/* KPI row (DIRECTION-V3 6.6): the net worth is the hero tile; the rest are real figures only. */}
+      <section aria-label="Summary" className={cx("grid gap-4 sm:grid-cols-2", tiles === 3 ? "xl:grid-cols-5" : "xl:grid-cols-4")}>
+        <KpiTile
+          className={cx("sm:col-span-2", loading && "vault-busy")}
+          material="vault"
+          aside={
+            topPlan ? (
+              <div className="flex flex-col items-start gap-2 sm:items-end">
+                <DotGrid done={topPlan.runsDone} left={topPlan.recurring!.buysLeft} perRow={13} label={`${topPlan.asset.name} plan: ${topPlan.recurring!.buysLeft} buys left, ${topPlan.runsDone} done so far`} />
+                <span className="text-caption tabular-nums text-muted">
+                  {topPlan.asset.symbol}: {topPlan.recurring!.buysLeft} {topPlan.recurring!.buysLeft === 1 ? "buy" : "buys"} left
+                </span>
+              </div>
+            ) : undefined
+          }
+          label="Vault net worth"
+          tip="Assets plus cash in your vault, minus your loan. Cash in your wallet, borrowed cash included, is not counted here."
+          icon={<TileIcon d="M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z" />}
+          hero
+          value={totalsUnknown ? <Skeleton className="h-11 w-56 rounded-xs" label="Loading your portfolio" /> : <Money value={netWorth} dimCents />}
+          sub={
+            p.totalPutIn > 0n ? (
+              <>
+                <Change now={p.totalAssetValue} putIn={p.totalPutIn} /> on{" "}
+                <LabelTip
+                  label={`$${fmtUsdc(p.totalPutIn)} put in`}
+                  tip={`${CASH.symbol} you put in through buys and payday shares, before fees. It never goes down, so assets you withdraw show as a loss here.`}
                 />
-              )}
-            </>
-          )}
-        </section>
-      </Card>
+                {!loading && (
+                  <CompareBars
+                    className="mt-3 max-w-sm"
+                    putIn={Number(p.totalPutIn) / 1e6}
+                    value={Number(p.totalAssetValue) / 1e6}
+                    putInText={`$${fmtUsdc(p.totalPutIn)}`}
+                    valueText={`$${fmtUsdc(p.totalAssetValue)}`}
+                  />
+                )}
+              </>
+            ) : (
+              `${held.length} ${held.length === 1 ? "asset" : "assets"} in your vault`
+            )
+          }
+          delta={change && !loading ? <DeltaPill value={change.pctValue}>{change.pct.replace(/^[+−]/, "")}</DeltaPill> : undefined}
+        />
+        {nextBuy === undefined && nextPayday !== undefined ? (
+          <KpiTile
+            label="Next payday"
+            tip="Your payday split buys into your vault when you claim that salary."
+            icon={<TileIcon d="M4 7.5h14.5A1.5 1.5 0 0 1 20 9v9.5H4zM4 7.5 15 4v3.5M16 13.25h.01" />}
+            value={dayLabel(nextPayday, now)}
+            sub={until(nextPayday, now)}
+          />
+        ) : (
+          <KpiTile
+            label="Plans running"
+            tip="Recurring buys that are still running, plus your payday split if you have one."
+            icon={<TileIcon d="M3.5 16.5 9 11l4 4 7.5-7.5M15 7.5h5.5V13" />}
+            value={loading ? <Skeleton className="h-7 w-10 rounded-xs" /> : game.input.activePlans}
+            sub={nextBuy !== undefined ? `Next buy ${dayTime(nextBuy, now)}` : now === 0 && hasRecurring ? "…" : "No recurring buy yet"}
+          />
+        )}
+        {hasLoan ? (
+          <KpiTile
+            label={loanCount > 1 ? "Weakest loan health" : "Loan health"}
+            tip={
+              loanCount > 1
+                ? "Each loan is backed only by its own stock, so the riskiest loan is shown. Healthy above 1.25. At 1.00, part of that stock can be sold to repay that loan."
+                : "How safe your loan is. Healthy above 1.25. At 1.00, part of your collateral can be sold to repay the loan."
+            }
+            icon={<TileIcon d="M12 3.5 19.5 6.5v5.5c0 4.5-3.5 7.5-7.5 8.5-4-1-7.5-4-7.5-8.5V6.5z" />}
+            value={
+              <span className={health === undefined ? "" : health < 1 ? "text-danger" : health < 1.25 ? "text-warn" : "text-grow"}>
+                {health !== undefined ? health.toFixed(2) : "-"}
+              </span>
+            }
+            sub={
+              <span className="block w-full">
+                <HealthMeter health={health} compact />
+                <span className="mt-2 block">
+                  ${fmtUsdc(basket.debt)} {CASH.symbol}. Total borrow cost {rateText}. Liquidation at 1.00
+                </span>
+              </span>
+            }
+          />
+        ) : (
+          <KpiTile
+            label="Cash in your vault"
+            tip={`${CASH.symbol} in your vault. Earning: $${fmtUsdc(p.earning)}. Idle: $${fmtUsdc(p.vaultUsdc)}.`}
+            icon={<TileIcon d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v8m-3-6h4.5a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3H15" />}
+            value={money(cash)}
+            sub={`Earning interest: ${p.earning > 0n ? "on" : "off"}`}
+          />
+        )}
+        {canBorrow && (
+          <KpiTile
+            label="Available to borrow"
+            tip={`How much more ${CASH.symbol} you can borrow now, within your borrow limit.`}
+            icon={<TileIcon d="M3 9.5 12 4.5l9 5M5.5 11v6M10 11v6M14 11v6M18.5 11v6M3.5 20h17" />}
+            value={money(basket.available)}
+            sub={`of $${fmtUsdc(totalsUnknown ? undefined : basket.limit > basket.debt ? basket.limit - basket.debt : 0n)} max`}
+          />
+        )}
+      </section>
 
       {/* Testnet only (renders nothing on mainnet): free test ETH and test USDG. */}
       {!viewer.readOnly && <TestnetFaucet />}
@@ -622,13 +770,14 @@ export default function DashboardPage() {
                 <Money value={p.totalClaimable} static dimCents />
               </div>
             </div>
-            <Link href="/pay" className={buttonClass("ink", "md")}>
+            <Link href="/pay" className={buttonClass("secondary", "md")}>
               Claim it
             </Link>
           </div>
         </Card>
       )}
 
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
       {/* Holdings (DB-5) */}
       <Card flush>
         <div className="flex min-h-14 flex-wrap items-center gap-x-6 gap-y-2 border-b border-line px-4 py-3 sm:px-6">
@@ -640,11 +789,11 @@ export default function DashboardPage() {
             {/* With a loan the summary shows loan figures, so the asset total moves here. */}
             {hasLoan && (
               <span>
-                Assets <span className="figure text-ink">${fmtUsdc(p.totalAssetValue)}</span>
+                Assets <span className="figure text-ink">${fmtUsdc(totalsUnknown ? undefined : p.totalAssetValue)}</span>
               </span>
             )}
             <span className="inline-flex items-center gap-1">
-              Cash <span className="figure text-ink">${fmtUsdc(cash)}</span>
+              Cash <span className="figure text-ink">${fmtUsdc(totalsUnknown ? undefined : cash)}</span>
               <InfoTip label="Cash">
                 {CASH.symbol} in your vault. Earning: ${fmtUsdc(p.earning)}. Idle: ${fmtUsdc(p.vaultUsdc)}.
                 {p.reservedFees > 0n && ` Not counted: $${fmtUsdc(p.reservedFees)} the vault holds for SaveEZ fees that could not be sent. Only the fee address can collect it, and only for itself.`}
@@ -655,7 +804,7 @@ export default function DashboardPage() {
               Earning on idle {CASH.symbol}: {p.earning > 0n ? <span className="text-grow">On</span> : "Off"}
             </span>
             {p.earning === 0n && viewer.canAct && (
-              <Link href="/invest" className="hidden font-semibold text-ink hover:text-brand-ink sm:inline">
+              <Link href="/invest" className="hidden font-medium text-brand-ink hover:underline sm:inline">
                 Turn on
               </Link>
             )}
@@ -676,32 +825,27 @@ export default function DashboardPage() {
         ) : (
           <>
             {/* Desktop table */}
-            <div className="hidden overflow-x-auto lg:block">
-              <table className="dtable min-w-[720px] table-fixed">
-                <colgroup>
-                  <col className={showSplit ? "w-[36%]" : "w-[44%]"} />
-                  <col className="w-[18%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[20%]" />
-                  {showSplit && <col className="w-[8%]" />}
-                </colgroup>
+            {/* Fits without sideways scroll from 1024px: the allocation column only shows on very wide screens
+                (the Allocation card beside or below carries the same numbers). */}
+            <div className="hidden lg:block">
+              <table className="dtable table-fixed">
                 <thead>
                   <tr>
                     <th scope="col">Asset</th>
-                    <th scope="col" className="r">
+                    <th scope="col" className="r w-[22%] 2xl:w-[16%]">
                       Value
                     </th>
-                    <th scope="col" className="r">
+                    <th scope="col" className="r w-[22%] 2xl:w-[16%]">
                       <LabelTip
                         label="Vs money put in"
                         tip={`Value now against the ${CASH.symbol} you put into this asset, before fees. It is not a cost basis: what you put in never goes down, so assets you withdraw or sell show as a loss here.`}
                       />
                     </th>
-                    <th scope="col" className="r">
+                    <th scope="col" className="r hidden w-[18%] 2xl:table-cell">
                       <LabelTip label="Allocation" tip="Share of your vault's asset value." />
                     </th>
                     {showSplit && (
-                      <th scope="col" className="r">
+                      <th scope="col" className="r w-[12%] 2xl:w-[9%]">
                         <LabelTip label="Payday" tip="Share of each payday that buys this asset." />
                       </th>
                     )}
@@ -728,12 +872,13 @@ export default function DashboardPage() {
                               {/* The Sell link never shrinks, so a long line can never hide this exit. */}
                               <div className="flex min-w-0 items-baseline gap-1 text-caption text-muted tabular-nums">
                                 <span className="min-w-0 truncate">
-                                  {fmtAsset(x.idle + x.collateral, x.asset.decimals, 4)} {x.asset.symbol} at ${fmtPrice(x.price)} · {kindLabel(x.asset)}
+                                  {fmtAsset(x.idle + x.collateral, x.asset.decimals, 4)} {x.asset.symbol} at ${fmtPrice(x.price)}
+                                  <span className="hidden xl:inline"> · {kindLabel(x.asset)}</span>
                                 </span>
                                 {SELL_ROUTER && viewer.canAct && (
                                   <span className="shrink-0">
                                     {"· "}
-                                    <Link href={`/sell?asset=${x.asset.symbol}`} className="font-semibold text-ink hover:text-brand-ink" aria-label={`Sell ${x.asset.name}`}>
+                                    <Link href={`/sell?asset=${x.asset.symbol}`} className="font-medium text-brand-ink hover:underline" aria-label={`Sell ${x.asset.name}`}>
                                       Sell
                                     </Link>
                                   </span>
@@ -748,10 +893,10 @@ export default function DashboardPage() {
                         <td className="r">
                           <ReturnCell value={x.value} putIn={x.putIn} priced={x.price !== undefined} />
                         </td>
-                        <td className="r">
+                        <td className="r hidden 2xl:table-cell">
                           <div className="flex items-center justify-end gap-3">
                             <span className="h-1 w-16 overflow-hidden rounded-xs bg-sunken" aria-hidden>
-                              <i className="block h-full bg-ink/70" style={{ width: `${Math.min(100, share)}%` }} />
+                              <i className="block h-full bg-data-1" style={{ width: `${Math.min(100, share)}%` }} />
                             </span>
                             <span className="min-w-12 text-right tabular-nums">{share.toFixed(1)}%</span>
                           </div>
@@ -792,7 +937,7 @@ export default function DashboardPage() {
                           {SELL_ROUTER && viewer.canAct && (
                             <span className="shrink-0">
                               {"· "}
-                              <Link href={`/sell?asset=${x.asset.symbol}`} className="hit font-semibold text-ink hover:text-brand-ink" aria-label={`Sell ${x.asset.name}`}>
+                              <Link href={`/sell?asset=${x.asset.symbol}`} className="hit font-medium text-brand-ink hover:underline" aria-label={`Sell ${x.asset.name}`}>
                                 Sell
                               </Link>
                             </span>
@@ -813,17 +958,23 @@ export default function DashboardPage() {
           </>
         )}
       </Card>
+      <AllocationCard p={p} held={held} loading={loading} />
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         {businessMode ? <PaydayPlanCard p={p} now={now} /> : <RecurringCard p={p} now={now} />}
-        <LoanCard p={p} health={health} available={basket.available} rate={rate} />
+        <LoanCard p={p} health={health} available={basket.available} rate={rate} rateText={rateText} />
       </div>
 
       {businessMode && p.positions.some((x) => x.recurring) && <RecurringCard p={p} now={now} />}
 
       {/* Progress: one quiet row below Holdings and plans, never above the total (DB-3). Only once the
           portfolio and prices are in, so it never flashes "level 1, 0 XP" before real data. */}
-      {!p.loading && p.positions.some((x) => x.price !== undefined) && <ProgressSummary input={game.input} />}
+      {p.ready && p.positions.some((x) => x.price !== undefined) && <ProgressSummary input={game.input} />}
+
+      {/* Weekly points (docs/POINTS-PROGRAM.md): renders nothing without a wallet, before points start, or
+          without the account database. */}
+      <PointsRow className="px-1" />
 
       {businessMode && <Invitations canAct={viewer.canAct} />}
 

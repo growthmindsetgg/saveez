@@ -63,6 +63,11 @@ export function nextSlot(day: number, time: string, nowSec: number, tz: string =
   throw new Error("no slot found");
 }
 
+/** The weekday (0 = Sunday, 1 = Monday ... 6 = Saturday) of a unix time in New York, to match SLOT_DAYS. */
+export function slotDayOf(sec: number, tz: string = MARKET_TZ): number {
+  return new Date(sec * 1000 + tzOffset(sec * 1000, tz)).getUTCDay();
+}
+
 /** "Monday 11:00 am" style label for a slot. */
 export function slotLabel(day: number, time: string): string {
   const d = SLOT_DAYS.find((x) => x.value === day)?.label ?? "";
