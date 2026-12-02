@@ -212,18 +212,25 @@ test("pre-check of a sell card: a switched-off vault names the step and offers n
 
 // ---- audit S-06, S-07, S-08: open orders left unable to fill, the card cap on the real value, keeper wording
 
-test("S-06: a sale that leaves open orders unable to fill warns on the card, and the approval note is honest", () => {
+test("a sale or a new order above Available is refused with the Sell page's sentence; percent is a share of Available", () => {
   const amount = shares(1);
-  // One wallet order of 1 AAPL, wallet holds 1 AAPL: selling it all leaves the order unable to fill.
+  // One wallet order holds the 1 AAPL in the wallet: nothing is available there.
   const c = held({ sell: sellCtx({ openOrders: [order(9n, AAPL, shares(1), 1)], quote: { amount, minUsdcOut: usd(350), valueUsdc: usd(357) } }) });
-  const plan = ok(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "100", unit: "percent", from: "wallet" } }, c));
-  assert.ok(plan.rows.some((r) => r.label === "Open orders" && /can no longer fill/.test(r.value)));
-  assert.ok(plan.notes.some((n) => /unable to fill/.test(n)));
-  assert.ok(!plan.notes.some((n) => /so they can still fill/.test(n)), "never claims the other orders can still fill");
-  // A vault sale that leaves the wallet order funded: no warning.
-  const v = held({ sell: sellCtx({ openOrders: [order(9n, AAPL, shares(1), 1)], quote: { amount, minUsdcOut: usd(350), valueUsdc: usd(357) } }) });
-  const vp = ok(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "1", unit: "tokens" } }, v));
+  const said = `Only 0 ${AAPL.symbol} is available. 1 ${AAPL.symbol} is held by your open orders.`;
+  refused(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "100", unit: "percent", from: "wallet" } }, c), new RegExp(said.replace(/\./g, "\\.")));
+  refused(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "1", unit: "tokens", from: "wallet" } }, c), /cancel my AAPL orders/);
+  refused(buildPlan({ action: "limit_sell", params: { asset: "AAPL", amount: "0.5", unit: "tokens", price: "400", from: "wallet" } }, c), /is held by your open orders/);
+  // A vault sale is untouched by a wallet order.
+  const vp = ok(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "1", unit: "tokens" } }, c));
   assert.ok(!vp.rows.some((r) => r.label === "Open orders"));
+  // A vault order of 1 of the 2 AAPL in the vault: "sell all" sells the other 1, and the quote was read for exactly that.
+  const v = held({ sell: sellCtx({ openOrders: [order(10n, AAPL, shares(1), 0)], quote: { amount, minUsdcOut: usd(350), valueUsdc: usd(357) } }) });
+  const all = ok(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "100", unit: "percent" } }, v));
+  assert.equal(all.calls.at(-1)!.args![1], shares(1));
+  refused(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "1.5", unit: "tokens" } }, v), new RegExp(`Only 1 ${AAPL.symbol} is available\\. 1 ${AAPL.symbol} is held by your open orders\\.`));
+  // A new limit order says what it holds.
+  const lim = ok(buildPlan({ action: "limit_sell", params: { asset: "AAPL", amount: "0.5", unit: "tokens", price: "400" } }, v));
+  assert.ok(lim.rows.some((r) => r.label === "Held for this order"));
 });
 
 test("S-07: a limit sell priced far below the market is capped on its market value and flagged", () => {

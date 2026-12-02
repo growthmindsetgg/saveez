@@ -55,7 +55,7 @@ function AssetCard({ assetId, s, at }: { assetId: string; s?: WeeklyAssetSection
   const ok = s && s.status === "ok";
   return (
     // Flat link card (docs/DESIGN.md): hairline, no shadow, a quiet hover. The whole card is the link.
-    <article className="relative flex h-full min-w-0 flex-col rounded-lg border border-line bg-surface p-4 transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus hover:bg-hover">
+    <article className="relative flex h-full min-w-0 flex-col rounded-lg border border-line bg-surface p-4 transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus hover:bg-hover">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <ResearchAssetIcon assetId={assetId} size={32} />

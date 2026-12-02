@@ -595,17 +595,62 @@ test("R2-B09: chat unlock with an unread liquidation limit (0 with stock locked)
   assert.ok(ok2.health!.before! > ok2.health!.after!);
 });
 
-test("R2-B03: chat lock, withdraw and lock-and-borrow warn about open orders they leave unable to fill", () => {
+test("chat lock, withdraw and lock-and-borrow never offer what open sell orders hold (the Borrow page's rule and wording)", () => {
   const nv = asset("NVDA");
+  // 2 NVDA free in the vault, one vault order holds 1: 1 is available.
   const order = { id: 5n, owner: ME, expiresAt: 0, maxSlippageBps: 100, source: 0, proceedsTo: 0, status: 1, stock: nv.token, createdAt: 1, amount: shares(1), limitPrice: 1n };
   const sell = { vaultSellOn: true, walletAllowances: {}, openOrders: [order] };
-  const c = ctx({ positions: positions({ NVDA: { idle: shares(1) } }), sell });
-  for (const card of [
-    buildPlan({ action: "lock", params: { asset: "NVDA", amount: "50", unit: "percent" } }, c),
-    buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "0.5", unit: "tokens" } }, c),
-    buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "20", risk: "mid", lock_free_stock: true } }, c),
-  ].map(ok))
-    assert.ok(card.rows.some((r) => r.label === "Open orders"), card.action);
+  const c = ctx({ positions: positions({ NVDA: { idle: shares(2) } }), sell });
+  const said = `Only 1 ${nv.symbol} is available. 1 ${nv.symbol} is held by your open orders.`;
+  refused(buildPlan({ action: "lock", params: { asset: "NVDA", amount: "1.5", unit: "tokens" } }, c), re(said));
+  refused(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "1.5", unit: "tokens" } }, c), re(said));
+  refused(buildPlan({ action: "lock", params: { asset: "NVDA", amount: "1.5", unit: "tokens" } }, c), /cancel my NVDA orders/);
+  // "All" means all that is available.
+  const lockAll = ok(buildPlan({ action: "lock", params: { asset: "NVDA", amount: "100", unit: "percent" } }, c));
+  assert.deepEqual(flatten(lockAll.calls).find((x) => x.functionName === "addCollateral")!.args, [nv.token, shares(1)]);
+  const out = ok(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "100", unit: "percent" } }, c));
+  assert.deepEqual(out.calls[0].args, [nv.token, shares(1), ME]);
+  assert.ok(out.notes.some((n) => /held by your open sell orders/.test(n)));
+  // Lock and borrow locks at most what is available.
+  const lb = ok(buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "20", risk: "mid", lock_free_stock: true } }, c));
+  const locked = flatten(lb.calls).filter((x) => x.functionName === "addCollateral").reduce((t, x) => t + (x.args[1] as bigint), 0n);
+  assert.ok(locked > 0n && locked <= shares(1), String(locked));
+  // An expired order holds nothing.
+  const late = ctx({ positions: positions({ NVDA: { idle: shares(2) } }), sell: { ...sell, openOrders: [{ ...order, expiresAt: 1 }] } });
+  ok(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "1.5", unit: "tokens" } }, late));
+});
+
+test("a stock sent from the vault or the wallet never takes what open sell orders hold (same words, orders to cancel)", () => {
+  const nv = asset("NVDA");
+  const tenth = shares(1) / 10n;
+  const order = (id: bigint, source: number, amount: bigint) => ({ id, owner: ME, expiresAt: 0, maxSlippageBps: 100, source, proceedsTo: 0, status: 1, stock: nv.token, createdAt: Number(id), amount, limitPrice: 1n });
+  // 0.2 NVDA free in the vault (a vault order holds 0.1), 0.1 NVDA in the wallet (a wallet order holds 0.05).
+  const sell = { vaultSellOn: true, walletAllowances: {}, openOrders: [order(5n, 0, tenth), order(6n, 1, tenth / 2n)] };
+  const c = ctx({ recipient: maria, positions: positions({ NVDA: { idle: 2n * tenth, wallet: tenth } }), sell });
+  const send = (from: "vault" | "wallet", amount: string) => buildPlan({ action: "send", params: { to: { kind: "id", id: "maria" }, asset: "NVDA", amount, unit: "tokens", from } }, c);
+  const v = send("vault", "0.15");
+  refused(v, re(`Only 0.1 ${nv.symbol} is available. 0.1 ${nv.symbol} is held by your open orders.`));
+  refused(v, /cancel my NVDA orders/);
+  assert.deepEqual(!v.ok && v.held?.[0].ids, [5n]);
+  refused(send("wallet", "0.075"), re(`Only 0.05 ${nv.symbol} is available. 0.05 ${nv.symbol} is held by your open orders.`));
+  // What is available still goes.
+  assert.deepEqual(ok(send("vault", "0.1")).calls[0].args, [nv.token, tenth, MARIA_VAULT]);
+  ok(send("wallet", "0.05"));
+  // Without the order read (selling not live), nothing is held, as before.
+  ok(buildPlan({ action: "send", params: { to: { kind: "id", id: "maria" }, asset: "NVDA", amount: "0.15", unit: "tokens", from: "vault" } }, { ...c, sell: undefined }));
+});
+
+test("lock-and-borrow that needs stock held by open orders says so in the shared words, with the orders to cancel", () => {
+  const nv = asset("NVDA");
+  // 2 free NVDA, both held by one vault order; 1 NVDA locked with room for a small loan only.
+  const order = { id: 9n, owner: ME, expiresAt: 0, maxSlippageBps: 100, source: 0, proceedsTo: 0, status: 1, stock: nv.token, createdAt: 1, amount: shares(2), limitPrice: 1n };
+  const pos = positions({ NVDA: { idle: shares(2), collateral: shares(1), maxDebt: usd(118.75) } });
+  const c = ctx({ positions: pos, sell: { vaultSellOn: true, walletAllowances: {}, openOrders: [order] } });
+  const r = buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "100", risk: "mid", lock_free_stock: true } }, c);
+  refused(r, re(`Only 0 ${nv.symbol} is available. 2 ${nv.symbol} is held by your open orders.`));
+  assert.deepEqual(!r.ok && r.held?.map((h) => [h.symbol, h.ids]), [[nv.symbol, [9n]]]);
+  // Without the order the same request locks free stock and borrows.
+  ok(buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "100", risk: "mid", lock_free_stock: true } }, { ...c, sell: { vaultSellOn: true, walletAllowances: {}, openOrders: [] } }));
 });
 
 test("C-03: cancelling orders is never refused for unread balances; other cards are", () => {

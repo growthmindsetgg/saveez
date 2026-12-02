@@ -1,6 +1,7 @@
 import { erc20Abi } from "viem";
 import { sellRouterAbi, vaultAbi } from "./abis.ts";
 import { SELL_ROUTER, type Address, type Asset } from "./contracts.ts";
+import { fmtAsset } from "./format.ts";
 import { CASH } from "./network.ts";
 import type { Call } from "./useTx.ts";
 
@@ -54,7 +55,7 @@ export const FILL_CHECK_TEXT: Readonly<Record<FillCheck, string>> = {
   LimitNotReached: "Waiting for the price to reach yours.",
   NoVault: "You have no vault, so this vault order cannot fill.",
   RouterNotApproved: "Selling is switched off for your vault, so this order cannot fill. Switch it on again or cancel the order.",
-  InsufficientBalance: "Not enough free tokens where this order sells from. Keep them there (stock locked for a loan does not count).",
+  InsufficientBalance: "Not enough free tokens where this order sells from (tokens moved out, or locked for a loan, do not count). Bring them back, or cancel the order.",
   InsufficientAllowance: "Your wallet approval for selling is lower than this order. Place it again to fix the approval, or cancel it.",
 };
 
@@ -83,13 +84,13 @@ export const SELL_SWITCH_ON_NOTE =
   "Your first sale from your vault has one extra step: switching selling on for your vault. It stays on until you switch it off on this page.";
 /** How a limit order works, in plain words. */
 export const LIMIT_NOTE =
-  "We sell only when the price reaches yours. Fills are all or nothing. Your tokens stay where they are until it fills, so keep them there.";
+  "We sell only when the price reaches yours. Fills are all or nothing. Until it fills or you cancel, the amount is held for this order, so it is not available to sell, withdraw or lock.";
 /** Weekend and corporate-action pauses. */
 export const MARKET_CLOSED_NOTE =
   "Selling pauses when the market is closed (weekends and holidays) or while the issuer pauses the price for a corporate action. Withdrawing always works.";
 /** Who may fill an order. */
 export const SELL_KEEPER_NOTE =
-  "The SaveEZ keeper checks open orders on a schedule (once each US trading day for now) and fills those whose price is reached. If the price is only reached between checks, press Fill now yourself. The keeper can only sell what the order says, with the cash going to you, and never more than its own fixed limit below the reference price (1% by default, after the exchange fee). It skips orders worth less than 1 USDG. This setting is separate from the one for recurring buys.";
+  "The SaveEZ keeper checks open orders every 15 minutes on weekdays and fills those whose price is reached. If the price is only reached between checks, press Fill now yourself. The keeper can only sell what the order says, with the cash going to you, and never more than its own fixed limit below the reference price (1% by default, after the exchange fee). It skips orders worth less than 1 USDG. This setting is separate from the one for recurring buys.";
 /** Smallest order the keeper fills (lib/server/keeper.ts MIN_BOT_ORDER_USDC); smaller ones only fill with Fill now. */
 export const MIN_KEEPER_ORDER_USDC = 1_000_000n;
 
@@ -300,91 +301,206 @@ export function walletOrderNeed(orders: readonly OpenOrder[], token: Address, ex
  * The wallet approval of `token` to SellRouter for a new wallet sale of `amount`. ERC-20 approve SETS
  * the allowance, so it is set to every open wallet order of that token plus this sale, or the earlier
  * orders would stop filling. No step when the allowance already covers it. Never unlimited.
- *
- * `cancelled`: orders cancelled in the same step (audit S-01). They are left out of the need, and the
- * allowance is then set to exactly the need (lowered when it was higher), so ONE approval covers the
- * remaining orders plus this sale. Never chain cancelOrdersCalls (which lowers the approval) with this
- * function: the sale could then run short of approval.
  */
-export function walletSellApproval(asset: Asset, amount: bigint, openOrders: readonly OpenOrder[], allowance: bigint, cancelled: readonly bigint[] = []): Call[] {
-  const need = walletOrderNeed(openOrders, asset.token, cancelled) + amount;
+export function walletSellApproval(asset: Asset, amount: bigint, openOrders: readonly OpenOrder[], allowance: bigint): Call[] {
   if (amount <= 0n) return [];
-  const touchesThisToken = openOrders.some((o) => cancelled.includes(o.id) && accountOf(o.source) === "wallet" && sameAddr(o.stock, asset.token));
-  if (touchesThisToken ? allowance === need : allowance >= need) return [];
+  const need = walletOrderNeed(openOrders, asset.token) + amount;
+  if (allowance >= need) return [];
   return [{ label: `Allow the sale of ${asset.name} from your wallet`, address: asset.token, abi: erc20Abi, functionName: "approve", args: [requireSellRouter(), need] }];
 }
 
-// ---- funding of open orders (audit S-01, S-02, S-06)
+// ---- reserved balances (the exchange model; audit S-01, S-02, S-06)
 //
-// An order is an authorization, not a reservation (src/SellRouter.sol): the tokens stay where they are,
-// and the person can still sell, withdraw or lock them. These pure helpers say which open orders the
-// free balance can still fund, so every surface (Sell page, Borrow page, chat, agent API, keeper) warns
-// the same way. Expired orders are left out: they can never fill and only need cleaning up.
+// SellRouter does not lock an order's tokens on chain: they stay in the vault or wallet until the fill. The
+// app treats them the way an exchange does: an open order HOLDS its amount, and only the rest is Available.
+// Every surface that offers an amount (Sell now, Limit sell, Take assets out, Lock as collateral, the chat
+// cards and the agent tools) caps it at Available, and the keeper fills only the orders that hold their
+// tokens. One allocation decides both, so the order list, the forms and the keeper always agree:
+//
+//   - the free balance of one owner's stock in one place (vault: free stock only, never collateral;
+//     wallet: the balance) goes to that place's live orders, oldest first;
+//   - an order that fits holds ("reserves") its amount; one that does not fit is skipped and the next one
+//     is tried. A skipped order holds nothing and shows "Can't fill" (only legacy orders, or tokens that
+//     left another way, end up there: new orders can never be above Available);
+//   - Total = In open orders + Available, always.
+//
+// Expired orders are left out: they can never fill and only need cleaning up. Nothing here is enforced on
+// chain: a wallet can still send tokens away outside the app, and the order then shows "Can't fill".
 
 /** Open orders whose expiry has not passed (expiry unknown while `nowSeconds` is 0). */
 export const liveOrders = (orders: readonly OpenOrder[], nowSeconds: number) =>
   orders.filter((o) => statusOf(o.status) === "Open" && !(nowSeconds > 0 && isExpired(o, nowSeconds)));
 
-/** Tokens the live orders for `token` selling from `source` still need, leaving out `except` ids. */
-export function committedTo(orders: readonly OpenOrder[], token: Address, source: SellAccount, nowSeconds: number, except: readonly bigint[] = []): bigint {
-  return liveOrders(orders, nowSeconds)
-    .filter((o) => accountOf(o.source) === source && sameAddr(o.stock, token) && !except.includes(o.id))
-    .reduce((s, o) => s + o.amount, 0n);
-}
-
-/**
- * - "ok": the free balance funds this order (with the older orders of the same token and place).
- * - "short": this order alone needs more than is free, so it cannot fill as it stands ("Can't fill").
- * - "together": it fits alone, but with the other orders of the same token and place it needs more than
- *   is free, so not all of them can fill (a softer warning: whichever fills first uses the tokens).
- */
-export type FundingState = "ok" | "short" | "together";
-export type Funding = { state: FundingState; /** Free tokens where the order sells from. */ free: bigint };
+/** One owner's stock in one place: "owner:stock:source", lower case (the keeper's fundingKey). */
+export const reserveKey = (o: Pick<OpenOrder, "owner" | "stock" | "source">) => `${String(o.owner).toLowerCase()}:${String(o.stock).toLowerCase()}:${Number(o.source)}`;
 
 const byAge = (a: OpenOrder, b: OpenOrder) => (a.createdAt !== b.createdAt ? Number(a.createdAt) - Number(b.createdAt) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+export type Allocation = {
+  /** Orders that hold their tokens, oldest first. */
+  funded: OpenOrder[];
+  /** Orders the free balance cannot cover ("Can't fill"), oldest first. */
+  unfunded: OpenOrder[];
+  /** Tokens the funded orders hold (never above the free balance). */
+  reserved: bigint;
+};
+
 /**
- * Funding of every live order, oldest first within each token and place. `freeOf` gives the free
- * balance where an order sells from (vault: free stock only, never collateral; wallet: the balance),
- * or undefined while unknown: those orders get no entry (never guess "short" from unread data).
- * Keyed by the order id as a decimal string.
+ * THE allocation (Sell page, Borrow page, chat, agent API and keeper): `free` goes to `orders` (one owner,
+ * stock and place, already live) oldest first; an order that does not fit is skipped and the next one tried.
  */
-export function orderFunding(orders: readonly OpenOrder[], freeOf: (token: Address, source: SellAccount) => bigint | undefined, nowSeconds: number): Map<string, Funding> {
-  const out = new Map<string, Funding>();
-  const groups = new Map<string, OpenOrder[]>();
-  for (const o of liveOrders(orders, nowSeconds)) {
-    const k = `${o.stock.toLowerCase()}:${accountOf(o.source)}`;
-    groups.set(k, [...(groups.get(k) ?? []), o]);
+export function allocateFree(orders: readonly OpenOrder[], free: bigint): Allocation {
+  const funded: OpenOrder[] = [];
+  const unfunded: OpenOrder[] = [];
+  let reserved = 0n;
+  for (const o of [...orders].sort(byAge)) {
+    if (reserved + o.amount <= free) {
+      funded.push(o);
+      reserved += o.amount;
+    } else unfunded.push(o);
   }
+  return { funded, unfunded, reserved };
+}
+
+/** One asset in one place, the exchange way: Total = In open orders (reserved) + Available. */
+export type Holding = Allocation & {
+  /** The free balance there (vault: free stock only, never collateral; wallet: the balance). */
+  total: bigint;
+  /** What a sale, a new order, a withdrawal or a lock may use. */
+  available: bigint;
+};
+
+/** Total, In open orders and Available of `token` in `source`, from the person's open orders. */
+export function holdingOf(orders: readonly OpenOrder[], token: Address, source: SellAccount, free: bigint, nowSeconds: number): Holding {
+  const mine = liveOrders(orders, nowSeconds).filter((o) => accountOf(o.source) === source && sameAddr(o.stock, token));
+  const total = free > 0n ? free : 0n;
+  const a = allocateFree(mine, total);
+  return { ...a, total, available: total - a.reserved };
+}
+
+/** Only the Available amount. */
+export const availableOf = (orders: readonly OpenOrder[], token: Address, source: SellAccount, free: bigint, nowSeconds: number) =>
+  holdingOf(orders, token, source, free, nowSeconds).available;
+
+/**
+ * Ids of the live orders that hold nothing ("Can't fill"), across owners, stocks and places. `freeOf` gives
+ * the free balance where an order sells from, or undefined while unknown: those orders get no verdict (never
+ * guess from unread data). The keeper skips these; the Sell page and get_orders mark them.
+ */
+export function unfundedOrders(orders: readonly OpenOrder[], freeOf: (o: OpenOrder) => bigint | undefined, nowSeconds: number): Set<string> {
+  const out = new Set<string>();
+  const groups = new Map<string, OpenOrder[]>();
+  for (const o of liveOrders(orders, nowSeconds)) groups.set(reserveKey(o), [...(groups.get(reserveKey(o)) ?? []), o]);
   for (const list of groups.values()) {
-    const free = freeOf(list[0].stock, accountOf(list[0].source));
+    const free = freeOf(list[0]);
     if (free === undefined) continue;
-    // SellRouter has no age priority: whichever order's price is reached first takes the tokens (red audit
-    // R2-B05). So when the orders that fit alone need more than is free together, every one of them is marked.
-    const fit = list.filter((o) => o.amount <= free);
-    const together = fit.reduce((s, o) => s + o.amount, 0n) > free;
-    for (const o of list) out.set(o.id.toString(), { state: o.amount > free ? "short" : together ? "together" : "ok", free });
+    for (const o of allocateFree(list, free).unfunded) out.add(o.id.toString());
   }
   return out;
 }
 
 /**
- * The live orders for `token` from `source` that a free balance of `freeAfter` (what is left after a
- * sale, a withdrawal, a lock or a new order) can no longer fund, oldest kept first. These are the
- * orders a sale "leaves unable to fill", and the ones offered for cancelling in the same step.
+ * - "ok": the order holds its tokens ("Reserved for this order").
+ * - "short": the free balance cannot cover it as things stand ("Can't fill").
  */
-export function ordersLeftShort(orders: readonly OpenOrder[], token: Address, source: SellAccount, freeAfter: bigint, nowSeconds: number): OpenOrder[] {
-  const mine = liveOrders(orders, nowSeconds)
-    .filter((o) => accountOf(o.source) === source && sameAddr(o.stock, token))
-    .sort(byAge);
-  let used = 0n;
-  const left: OpenOrder[] = [];
-  for (const o of mine) {
-    if (used + o.amount > freeAfter) left.push(o);
-    else used += o.amount;
+export type FundingState = "ok" | "short";
+export type Funding = { state: FundingState; /** Free tokens where the order sells from. */ free: bigint };
+
+/**
+ * Funding of every live order of one person, keyed by the order id as a decimal string. `freeOf` gives the
+ * free balance where an order sells from, or undefined while unknown: those orders get no entry.
+ */
+export function orderFunding(orders: readonly OpenOrder[], freeOf: (token: Address, source: SellAccount) => bigint | undefined, nowSeconds: number): Map<string, Funding> {
+  const out = new Map<string, Funding>();
+  const freeOfOrder = (o: OpenOrder) => freeOf(o.stock, accountOf(o.source));
+  const short = unfundedOrders(orders, freeOfOrder, nowSeconds);
+  for (const o of liveOrders(orders, nowSeconds)) {
+    const free = freeOfOrder(o);
+    if (free === undefined) continue;
+    out.set(o.id.toString(), { state: short.has(o.id.toString()) ? "short" : "ok", free });
   }
-  return left;
+  return out;
 }
+
+/**
+ * The one sentence every surface shows when an amount is above Available because open orders hold the
+ * rest (Sell page, Borrow page, chat, agent API): "Only 0.5 NVDA is available. 0.5 NVDA is held by your
+ * open orders." Undefined when the amount fits, or when no order holds anything (then it is simply more
+ * than the person has, which each surface words its own way).
+ */
+export function overAvailableText(amount: bigint, h: Pick<Holding, "available" | "reserved">, symbol: string, decimals: number): string | undefined {
+  if (amount <= h.available || h.reserved <= 0n) return undefined;
+  return `Only ${fmtAsset(h.available, decimals)} ${symbol} is available. ${fmtAsset(h.reserved, decimals)} ${symbol} is held by your open orders.`;
+}
+
+/** The one action next to that sentence. */
+export const freeOrdersLabel = (n: number) => (n === 1 ? "Cancel the order to free it" : `Cancel ${n} orders to free it`);
+
+/**
+ * The open orders to cancel so that `want` tokens become Available, or undefined when even cancelling every
+ * order would not be enough (more than the person has). Fewest orders first: the smallest single order
+ * that is enough, else the largest ones. Checked again after each pick, since a cancel can let an older
+ * "Can't fill" order hold the freed tokens.
+ */
+export function ordersToFree(orders: readonly OpenOrder[], token: Address, source: SellAccount, free: bigint, want: bigint, nowSeconds: number): OpenOrder[] | undefined {
+  const picked: OpenOrder[] = [];
+  let rest = [...orders];
+  for (;;) {
+    const h = holdingOf(rest, token, source, free, nowSeconds);
+    if (h.available >= want) return picked;
+    if (h.funded.length === 0) return undefined;
+    const need = want - h.available;
+    const enough = h.funded.filter((o) => o.amount >= need).sort((a, b) => (a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : byAge(a, b)));
+    const pick = enough[0] ?? [...h.funded].sort((a, b) => (a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : byAge(a, b)))[0];
+    picked.push(pick);
+    rest = rest.filter((o) => o.id !== pick.id);
+  }
+}
+
+/** What the page shows when an amount is above Available: the sentence and the one-tap cancel that frees it. */
+export type ReservedBlock = { text: string; cancel?: { ids: bigint[]; label: string } };
+
+/**
+ * The inline message under an amount (Sell now, Limit sell, Take assets out, Lock): undefined while the
+ * amount fits. When open orders hold what is missing, the shared sentence plus the orders to cancel (the
+ * fewest that free enough; every order that holds tokens when even that is not enough).
+ */
+export function reservedBlock(amount: bigint, h: Holding, orders: readonly OpenOrder[], token: Address, source: SellAccount, nowSeconds: number, symbol: string, decimals: number): ReservedBlock | undefined {
+  const text = overAvailableText(amount, h, symbol, decimals);
+  if (!text) return undefined;
+  const pick = ordersToFree(orders, token, source, h.total, amount, nowSeconds) ?? h.funded;
+  return { text, ...(pick.length ? { cancel: { ids: pick.map((o) => o.id), label: freeOrdersLabel(pick.length) } } : {}) };
+}
+
+/**
+ * The same line for a lock, which takes free vault stock first and then the wallet (Lock as collateral on
+ * Borrow, and "lock just enough" in the chat): Available is both places together, and the cancel frees
+ * vault orders first, then wallet orders, as the lock would use the tokens.
+ */
+export function lockReservedBlock(amount: bigint, orders: readonly OpenOrder[], token: Address, idle: bigint, wallet: bigint, nowSeconds: number, symbol: string, decimals: number): ReservedBlock | undefined {
+  const v = holdingOf(orders, token, "vault", idle, nowSeconds);
+  const w = holdingOf(orders, token, "wallet", wallet, nowSeconds);
+  const text = overAvailableText(amount, { available: v.available + w.available, reserved: v.reserved + w.reserved }, symbol, decimals);
+  if (!text) return undefined;
+  let need = amount - v.available - w.available;
+  const ids: bigint[] = [];
+  if (v.reserved > 0n) {
+    const wantV = v.available + need < v.total ? v.available + need : v.total;
+    const pick = ordersToFree(orders, token, "vault", idle, wantV, nowSeconds) ?? v.funded;
+    ids.push(...pick.map((o) => o.id));
+    const after = holdingOf(orders.filter((o) => !pick.includes(o)), token, "vault", idle, nowSeconds).available;
+    need -= after - v.available;
+  }
+  if (need > 0n && w.reserved > 0n) {
+    const wantW = w.available + need < w.total ? w.available + need : w.total;
+    ids.push(...(ordersToFree(orders, token, "wallet", wallet, wantW, nowSeconds) ?? w.funded).map((o) => o.id));
+  }
+  return { text, ...(ids.length ? { cancel: { ids, label: freeOrdersLabel(ids.length) } } : {}) };
+}
+
+/** The quick amounts under an amount field: shares of Available (100% is exactly Available, labelled All). */
+export const QUICK_PERCENTS = [25, 50, 75, 100] as const;
+export const quickAmounts = (available: bigint) => QUICK_PERCENTS.map((pct) => ({ pct, label: pct === 100 ? "All" : `${pct}%`, amount: amountOfPercent(available, pct) }));
 
 /** "1 open order" / "3 open orders". */
 export const ordersWord = (n: number) => `${n} open ${n === 1 ? "order" : "orders"}`;
@@ -400,37 +516,24 @@ export type SellSetup = {
   walletAllowance: bigint;
   /** The person's open orders (for the wallet approval maths). */
   openOrders: readonly OpenOrder[];
-  /**
-   * Open orders to cancel in the same step (audit S-01: a sale that leaves them unable to fill). They go
-   * first, and a wallet approval is then sized without them (one approval, never two).
-   */
-  cancelIds?: readonly bigint[];
 };
 
 /**
- * The steps before a sale or an order: cancelling the orders the person chose to cancel, then for the
- * vault switching selling on once (only if it is off), for the wallet the exact token approval. Throws
- * for a vault sale without a vault.
+ * The steps before a sale or an order: for the vault, switching selling on once (only if it is off); for
+ * the wallet, the exact token approval. Throws for a vault sale without a vault. Amounts above Available
+ * are refused before this (holdingOf): a sale never takes tokens an open order holds, so no step here
+ * cancels orders. Cancelling is its own action (cancelOrdersCalls), always one tap away.
  */
 export function sellPrereqCalls(asset: Asset, amount: bigint, s: SellSetup): Call[] {
-  const ids = (s.cancelIds ?? []).filter((id) => s.openOrders.some((o) => o.id === id));
-  const cancel = ids.length > 0 ? [cancelOrdersCall(ids)] : [];
   if (s.source === "vault") {
     if (!s.vault || !isAddress(s.vault)) throw new Error("You have no vault yet, so there is nothing in it to sell.");
-    return [...cancel, ...(s.vaultSellOn ? [] : [setSellRouterCall(s.vault, true)])];
+    return s.vaultSellOn ? [] : [setSellRouterCall(s.vault, true)];
   }
-  return [...cancel, ...walletSellApproval(asset, amount, s.openOrders, s.walletAllowance, ids)];
+  return walletSellApproval(asset, amount, s.openOrders, s.walletAllowance);
 }
 
-/**
- * Every step of a market sale, in order. Orders chosen for cancelling go AFTER the sale: on a wallet that
- * signs step by step, a sale the person rejects then never leaves their orders cancelled for nothing.
- */
-export function marketSellCalls(sale: MarketSell, s: SellSetup): Call[] {
-  const pre = sellPrereqCalls(sale.asset, sale.amount, { ...s, source: sale.source });
-  const cancel = pre.filter((c) => c.functionName === "cancelOrder" || c.functionName === "cancelOrders");
-  return [...pre.filter((c) => !cancel.includes(c)), sellCall(sale), ...cancel];
-}
+/** Every step of a market sale, in order. */
+export const marketSellCalls = (sale: MarketSell, s: SellSetup): Call[] => [...sellPrereqCalls(sale.asset, sale.amount, { ...s, source: sale.source }), sellCall(sale)];
 
 /** Every step of a limit order, in order. */
 export const limitOrderCalls = (order: LimitOrder, s: SellSetup): Call[] => [...sellPrereqCalls(order.asset, order.amount, { ...s, source: order.source }), placeOrderCall(order)];

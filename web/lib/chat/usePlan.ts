@@ -6,6 +6,7 @@ import { usePublicClient } from "wagmi";
 import { factoryAbi, priceGuardAbi, routerAbi, sellRouterAbi, vaultAbi } from "../abis";
 import { ADDR, ASSETS, BORROWABLE, EARN_FEE_BPS, GIFT_BOX, SELL_ROUTER, ZERO, type Address } from "../contracts";
 import { parseUsdc } from "../format";
+import { CASH } from "../network";
 import { surpriseMix } from "../gifts/mix";
 import { searchPeople } from "../useAccount";
 import type { Portfolio } from "../usePortfolio";
@@ -53,7 +54,7 @@ async function simulate(client: Client, me: Address, plan: Plan): Promise<SimOut
  * The selling reads for one card. Undefined when the open orders cannot be read (the card then says
  * it could not read the settings). The router is always SELL_ROUTER from the deployment record.
  */
-async function sellReads(client: Client, read: Read, intent: Extract<Intent, { action: "sell" | "limit_sell" | "cancel_order" }>, me: Address, p: Portfolio): Promise<SellContext | undefined> {
+async function sellReads(client: Client, read: Read, intent: Extract<Intent, { action: "sell" | "limit_sell" | "cancel_order" }>, me: Address, p: Portfolio, nowSec: number): Promise<SellContext | undefined> {
   const router = SELL_ROUTER!;
   const page = await read<readonly [readonly bigint[], readonly OrderData[]]>({ address: router, abi: sellRouterAbi, functionName: "openOrdersOf", args: [me, 0n, BigInt(ORDER_PAGE)] });
   if (!page) return undefined;
@@ -76,7 +77,8 @@ async function sellReads(client: Client, read: Read, intent: Extract<Intent, { a
   if (intent.action === "sell" && asset) {
     const pos = p.positions.find((x) => x.asset.symbol === asset.symbol);
     const from: SellAccount = intent.params.from ?? "vault";
-    const amount = pos ? sellAmount(intent.params, pos, from) : undefined;
+    // Sized against Available (what open orders hold is left out), exactly as the card sizes it.
+    const amount = pos ? sellAmount(intent.params, pos, from, { openOrders, nowSec }) : undefined;
     if (typeof amount === "bigint") {
       const [minUsdcOut, valueUsdc] = await Promise.all([
         read<bigint>({ address: ADDR.priceGuard, abi: priceGuardAbi, functionName: "minUsdcOut", args: [asset.token, amount, DEFAULT_SELL_SLIPPAGE_BPS] }),
@@ -186,9 +188,12 @@ export function usePlan(intent: Intent | null, nonce: number, p: Portfolio, me: 
         if (fee !== undefined) quotes.poolFee = Number(fee);
       }
       // The borrow basket: each borrowable token's price pause flag, and (borrow) its allowance to the vault.
-      // Red audit R2-B03: a lock, a withdrawal or a borrow that locks free stock warns about open sell orders it
-      // leaves unable to fill, so those cards read the open orders too (no read, no warning: the card still works).
-      if (SELL_ROUTER && (intent.action === "lock" || intent.action === "withdraw" || (intent.action === "borrow" && intent.params.lock_free_stock === true))) {
+      // A lock, a withdrawal, a send of a stock or a borrow that locks free stock never offers what open sell orders
+      // hold (lib/sell.ts holdingOf), so those cards read the open orders too (no read, nothing held: the card still works).
+      if (
+        SELL_ROUTER &&
+        (intent.action === "lock" || intent.action === "withdraw" || (intent.action === "send" && intent.params.asset !== CASH.symbol) || (intent.action === "borrow" && intent.params.lock_free_stock === true))
+      ) {
         const page = await read<readonly [readonly bigint[], readonly OrderData[]]>({ address: SELL_ROUTER, abi: sellRouterAbi, functionName: "openOrdersOf", args: [me, 0n, BigInt(ORDER_PAGE)] });
         if (page) reads.sell = { vaultSellOn: false, walletAllowances: {}, openOrders: zipOrders(page[0], page[1]) };
       }
@@ -231,13 +236,16 @@ export function usePlan(intent: Intent | null, nonce: number, p: Portfolio, me: 
         }
         reads.gift = { allowance: allowance ?? 0n, researchReady, ...(intent.params.box === "surprise" ? { surprise: surpriseMix(ASSETS.map((a) => a.token)) } : {}) };
       }
+      // One clock for the reads and the card, so the amount the quote was read for is the amount the card sells
+      // (an order that expires in between would otherwise change what is available).
+      const nowSec = Math.floor(Date.now() / 1000);
       if ((intent.action === "sell" || intent.action === "limit_sell" || intent.action === "cancel_order") && SELL_ROUTER) {
-        reads.sell = await sellReads(client, read, intent, me, p);
+        reads.sell = await sellReads(client, read, intent, me, p, nowSec);
       }
       if (intent.action === "send") {
         reads.recipient = intent.params.to.kind === "id" ? await byId(intent.params.to.id, me, read) : await byTypedAddress(userText, [me, p.vault, p.predictedVault]);
       }
-      const result = makeCard(intent, p, me, reads, Math.floor(Date.now() / 1000));
+      const result = makeCard(intent, p, me, reads, nowSec);
       if (cancelled) return;
       // Show the card at once; the pre-check result arrives a moment later.
       setBuilt({ intent, nonce, result });

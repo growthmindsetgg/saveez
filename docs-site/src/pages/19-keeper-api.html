@@ -5,21 +5,21 @@
 
   <div class="plain">
     {{PLAIN}}
-    <p>Blockchains do not act on their own: someone has to send a transaction to make a scheduled payday or a weekly buy happen. SaveEZ's trigger bot does that once each weekday. It cannot change what you set up and it holds none of your money; its wallet only pays the network fee. You can always run your own due buy yourself, switch the bot off for your plans, or approve another helper.</p>
+    <p>Blockchains do not act on their own: someone has to send a transaction to make a scheduled payday or a weekly buy happen. SaveEZ's trigger bot checks every 15 minutes on weekdays. It cannot change what you set up and it holds none of your money; its wallet only pays the network fee. You can always run your own due buy yourself, switch the bot off for your plans, or approve another helper.</p>
   </div>
 
   <h2>The trigger bot</h2>
-  <p><code>GET /api/keeper</code> runs on a Vercel cron at <strong>16:00 UTC, Monday to Friday</strong> (<code>0 16 * * 1-5</code>), which is 11:00 New York time in winter, matching the slot recurring buys are set to.</p>
+  <p><code>GET /api/keeper</code> runs on a Vercel cron <strong>every 15 minutes, Monday to Friday (UTC)</strong> (<code>*/15 * * * 1-5</code>), plus Saturday 00:00 UTC for Friday's last quarter hour. The shortest plan is daily and a slot may run up to half an interval late (12 hours), so on weekdays nothing due is missed. There are no runs from Saturday 00:00 to Monday 00:00 UTC. A daily payroll schedule is not pressed for a weekend slot, so it pays five times a week.</p>
   <figure class="diagram">
     <div class="diagram-frame">
-      <svg viewBox="0 0 480 486" width="480" role="img" aria-label="One trigger bot run. The Vercel cron calls the keeper route with the shared secret. The bot reads up to 300 payroll schedules and 300 registered recurring plans, resuming where the last run stopped, and the newest 1000 gift boxes. It takes turns between due paydays (runSchedule), expired gift refunds (refundExpired) and due recurring buys (executePlan, only where SipRouter allows this keeper). Every send is simulated first, at most 25 sends per run, at most 3 per owner, and failing items back off.">
+      <svg viewBox="0 0 480 486" width="480" role="img" aria-label="One trigger bot run. The Vercel cron calls the keeper route with the shared secret. The bot first checks the latest block is fresh and takes the run lock. It then works in pages: up to 300 payroll schedules and 300 registered recurring plans per page, resuming where the last run stopped, and the newest 1000 gift boxes. It takes turns between due paydays (runSchedule), expired gift refunds (refundExpired) and due recurring buys (executePlan, only where SipRouter allows this keeper). Every send is simulated first, at most 25 sends per page and 100 per run, at most 3 per owner, and failing items back off.">
         <rect class="d-box accent" x="100" y="12" width="280" height="50" rx="10"/>
         <text class="d-t acc" x="240" y="33" text-anchor="middle">Vercel cron calls /api/keeper</text>
         <text class="d-s" x="240" y="51" text-anchor="middle">Authorization: Bearer CRON_SECRET</text>
         <path class="d-e" d="M240 62V84" marker-end="url(#ah)"/>
         <rect class="d-box" x="20" y="88" width="300" height="76" rx="10"/>
         <text class="d-t" x="36" y="110">Payroll schedules</text>
-        <text class="d-s" x="36" y="130">300 per run, resumes next run; skip under 1 USDG</text>
+        <text class="d-s" x="36" y="130">300 per page, resumes; skip under 1 USDG</text>
         <text class="d-m" x="36" y="150">runSchedule(id): one payday</text>
         <path class="d-e" d="M170 164V186" marker-end="url(#ah)"/>
         <rect class="d-box" x="20" y="190" width="300" height="76" rx="10"/>
@@ -29,18 +29,18 @@
         <path class="d-e" d="M170 266V288" marker-end="url(#ah)"/>
         <rect class="d-box" x="20" y="292" width="300" height="76" rx="10"/>
         <text class="d-t" x="36" y="314">Recurring buys</text>
-        <text class="d-s" x="36" y="334">registered plans, 300 per run; only if allowed</text>
+        <text class="d-s" x="36" y="334">registered plans, 300 per page; only if allowed</text>
         <text class="d-m" x="36" y="354">executePlan(user, asset)</text>
         <rect class="d-box warn" x="336" y="88" width="132" height="280" rx="10"/>
         <text class="d-t" x="402" y="114" text-anchor="middle">Every run</text>
-        <text class="d-s" x="402" y="140" text-anchor="middle">takes turns</text>
-        <text class="d-s" x="402" y="156" text-anchor="middle">between the three</text>
+        <text class="d-s" x="402" y="140" text-anchor="middle">fresh block, lock,</text>
+        <text class="d-s" x="402" y="156" text-anchor="middle">then takes turns</text>
         <text class="d-s" x="402" y="180" text-anchor="middle">simulates first</text>
-        <text class="d-s" x="402" y="204" text-anchor="middle">25 sends, max</text>
-        <text class="d-s" x="402" y="220" text-anchor="middle">3 per owner</text>
+        <text class="d-s" x="402" y="204" text-anchor="middle">25 sends a page</text>
+        <text class="d-s" x="402" y="220" text-anchor="middle">100 a run, 3 per owner</text>
         <text class="d-s" x="402" y="244" text-anchor="middle">failures back off</text>
         <text class="d-s" x="402" y="268" text-anchor="middle">stops sending</text>
-        <text class="d-s" x="402" y="284" text-anchor="middle">after 45 seconds</text>
+        <text class="d-s" x="402" y="284" text-anchor="middle">after 240 seconds</text>
         <text class="d-s" x="402" y="308" text-anchor="middle">gas only, no</text>
         <text class="d-s" x="402" y="324" text-anchor="middle">user funds</text>
         <path class="d-e dash" d="M320 126H334M320 228H334M320 330H334"/>
@@ -57,10 +57,11 @@
     <li><strong>Who may run what.</strong> Paydays (<code>Payroll.runSchedule</code>) and expired gift refunds (<code>GiftBox.refundExpired</code>) may be run by anyone. A due recurring buy (<code>SipRouter.executePlan</code>) may be run only by the plan's owner, the keeper address fixed in SipRouter at deployment (unless the owner called <code>setKeeperAllowed(false)</code>), or an executor the owner approved with <code>setExecutor</code>. Anyone else is refused. The bot skips plans where it is not allowed.</li>
     <li><strong>The keeper slippage cap.</strong> A buy the keeper runs may fill at most <code>keeperMaxSlippageBps</code> below the Chainlink price after the pool fee (set once at deployment with <code>KEEPER_MAX_SLIPPAGE_BPS</code>, default 100 bps, 25 to 300 allowed), even if the plan allows up to 10%. When the pool is further away, the keeper's run is refused on price and the buy waits. The owner and their own executors keep the plan's limit.</li>
     <li><strong>The keeper address is fixed forever.</strong> It is written into SipRouter when the contracts are deployed (<code>KEEPER_ADDRESS</code> in the deploy script), so the keeper wallet must be made before deploying. The deploy script refuses a keeper that is the deployer or the fee wallet. If its key is lost or leaked, the bot cannot be replaced without a new deployment. People can still run their own buys, approve another executor, or switch the keeper off. A leaked key can cost each due buy at most the keeper slippage cap plus the pool fee and any gap between the Chainlink price and the pool; it cannot change a plan or touch a vault. The playbook is in <code>docs/MAINNET.md</code>.</li>
-    <li><strong>Fair turns.</strong> Paydays, buys and gift refunds have their own caps per run (15, 15 and 10), with at most 25 sends in total and 3 per owner. Failed simulations use no send slots and have their own caps. A failing item skips the next run, then 2, 4 and at most 8 days; a plan that fails 6 runs in a row is dropped. A run that hits a cap logs "keeper run hit a cap".</li>
-    <li><strong>Weekends.</strong> Stock price feeds hold Friday's price, and recurring buys refuse prices older than 26 hours, so those buys are skipped (not counted as failures) until the feeds update on Monday. The same happens while Robinhood flags a token with <code>oraclePaused()</code>: <code>planView.priceOk</code> is false. Missed buys and missed paydays are skipped, not caught up: a buy can run until half an interval after its slot, then the slot is skipped (<code>planView.due</code> turns false). At the time of writing the bot still decides "due" from <code>nextBuyAt</code>, so it may simulate a slot that is already too late; switching it to <code>planView.due</code> is an open item.</li>
-    <li><strong>No sequencer feed.</strong> Robinhood Chain has no Chainlink sequencer uptime feed, so the contracts cannot tell when the chain was just down. The bot should skip runs while Robinhood's status page reports trouble or the latest block is more than about a minute old; that check is off chain and not built yet.</li>
-    <li><strong>Secrets</strong> (names only): <code>CRON_SECRET</code> (at least 16 characters, compared in constant time), <code>KEEPER_PRIVATE_KEY</code> (the gas-only keeper wallet whose address is in SipRouter), optional <code>KEEPER_RPC_URL</code>. Recurring buys also need the database: the bot finds plans in the <code>recurring_plans</code> table and keeps its cursors and back-off list in <code>keeper_state</code>.</li>
+    <li><strong>Pages and caps.</strong> One run works in pages: each page reads the next window and sends at most 25 transactions, with caps per step (paydays 15, buys 15, gift refunds 10, order fills 10). A window whose step hit its cap is read again on the next page; the run ends once every list has been read once, or at 100 sends, 20 pages, 240 seconds or the daily cap (<code>KEEPER_MAX_TX_PER_DAY</code>, default 500). At most 3 attempts per owner per run. Failed simulations use no send slots and have their own caps. A failing item backs off 1 day, then 2, 4 and at most 8 days; a plan that fails 6 times in a row is dropped. A buy the pool refuses at the keeper cap is tried again after 2 hours. A run that hits a cap logs "keeper run hit a cap".</li>
+    <li><strong>One run at a time.</strong> A lock row in <code>keeper_state</code> stops two runs (a slow one and the next cron call, or a repeated call) from sending together. A lock left by a run that died expires after 6 minutes; if the lock cannot be written, the run sends nothing.</li>
+    <li><strong>Weekends.</strong> Stock price feeds hold Friday's price, and recurring buys refuse prices older than 26 hours, so those buys are skipped (not counted as failures) until the feeds update on Monday. The same happens while Robinhood flags a token with <code>oraclePaused()</code>: <code>planView.priceOk</code> is false. Missed buys and missed paydays are skipped, not caught up: a buy can run until half an interval after its slot, then the slot is skipped (<code>planView.due</code> turns false), and the bot only runs a plan while <code>planView.due</code> is true.</li>
+    <li><strong>No sequencer feed.</strong> Robinhood Chain has no Chainlink sequencer uptime feed, so the contracts cannot tell when the chain was just down. Before the first page and every later one the bot reads the latest block; if it is older than <code>KEEPER_MAX_BLOCK_AGE_SECONDS</code> (default 300, kept within 60 to 1800) or cannot be read, nothing is sent and the answer says why (<code>skippedRun</code>). It does not read Robinhood's status page; a person watches that.</li>
+    <li><strong>Secrets</strong> (names only): <code>CRON_SECRET</code> (at least 16 characters, compared in constant time), <code>KEEPER_PRIVATE_KEY</code> (the gas-only keeper wallet whose address is in SipRouter), optional <code>KEEPER_RPC_URL</code>, <code>KEEPER_MAX_BLOCK_AGE_SECONDS</code> and <code>KEEPER_MAX_TX_PER_DAY</code>. Recurring buys also need the database: the bot finds plans in the <code>recurring_plans</code> table and keeps its cursors and back-off list in <code>keeper_state</code>.</li>
     <li><strong>Registering a plan</strong>: saving a recurring buy calls <code>POST /api/keeper/register</code> with the wallet and asset. No sign-in is needed, because the route checks that the plan really exists on chain. Plans under 1 USDG per buy are refused.</li>
     <li>The cron only runs on the hosting project where it is configured (<code>web/vercel.json</code>), and only once <code>CRON_SECRET</code> and <code>KEEPER_PRIVATE_KEY</code> are set there. Without them nothing runs automatically, and due items wait until someone runs them in the app.</li>
   </ul>
@@ -69,7 +70,8 @@
   <div class="table-wrap"><table>
     <thead><tr><th>Path</th><th>Schedule (UTC)</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><code>/api/keeper</code></td><td><code>0 16 * * 1-5</code></td><td>Trigger bot</td></tr>
+      <tr><td><code>/api/keeper</code></td><td><code>*/15 * * * 1-5</code></td><td>Trigger bot</td></tr>
+      <tr><td><code>/api/keeper?run=saturday</code></td><td><code>0 0 * * 6</code></td><td>Trigger bot, once for Friday's last quarter hour</td></tr>
       <tr><td><code>/api/research/run</code></td><td><code>30 22 * * 1-5</code></td><td>Daily research note after the US close</td></tr>
       <tr><td><code>/api/research/weekly/run?slot=1</code> to <code>10</code></td><td>Mondays, hourly 12:00 to 21:00</td><td>Weekly report, one step per call</td></tr>
       <tr><td><code>/api/research/scores/run</code></td><td><code>0 23 * * 1-5</code></td><td>Scores daily notes after 1 and 5 trading days</td></tr>

@@ -9,11 +9,14 @@ export const MAX_SCHEDULE_EMPLOYEES = 200;
 const DAY = 86_400;
 
 /**
- * The keeper that pays schedules runs on weekdays only (web/vercel.json, "0 16 * * 1-5"), and Payroll skips a
- * missed slot instead of paying it later. So a daily schedule pays on weekdays and the weekend slots are
- * skipped. The label says so (audit P-07).
+ * The keeper that pays schedules runs every 15 minutes on weekdays only (web/vercel.json: every 15 minutes, Monday to Friday), and
+ * one runSchedule pays one payday and moves to the next future slot. The bot does not press a daily schedule whose
+ * latest slot fell on a weekend (lib/server/keeper.ts scheduleDecision), so a daily schedule pays on weekdays only
+ * and the weekend slots are skipped, not paid later. The label says so (audit P-07).
  */
-export const WEEKDAY_NOTE = "Paid automatically on weekdays at 16:00 UTC. A payday that falls on a weekend is skipped, not paid later.";
+export const WEEKDAY_NOTE = "Paid automatically within about 15 minutes of each payday, Monday to Friday (UTC). A payday that falls on a weekend is skipped, not paid later.";
+/** The same for longer rhythms: a payday that falls on a weekend is paid early on Monday. */
+export const SCHEDULE_TIMING_NOTE = "Paid automatically within about 15 minutes of each payday, Monday to Friday (UTC). A payday that falls on a weekend is paid early on Monday.";
 
 /** "Weekdays" for the daily rhythm, otherwise the plain interval words. `fallback` is lib/format's intervalLabel. */
 export function scheduleName(seconds: number, fallback: (s: number) => string): string {

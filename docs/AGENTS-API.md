@@ -65,6 +65,7 @@ Robinhood stock tokens are Reg S debt securities: they may not be offered to US 
 | `GET /agents` | Page for people: connect an agent (HTML). | n/a |
 | `GET /md`, `/md/start`, `/md/invest`, `/md/markets`, `/md/docs`, `/md/xp` | Markdown versions of public pages. | `*` |
 | `GET /xp` | "How XP works" page for people (HTML; markdown with `Accept: text/markdown`). | n/a |
+| `GET /auth.md` | How agents authenticate: they do not (no account, API key, OAuth or registration), what never to send, the rate limits instead of keys, who may buy. Markdown (WorkOS auth.md, self-contained form). | `*` |
 | `GET /.well-known/search?q=` | Markdown site search (`# SaveEZ search results`; the query is echoed only cleaned, at most 32 characters, in inline code). | `*` |
 
 Discovery documents (all `GET`, CORS `*`, cached 5 minutes):
@@ -76,11 +77,17 @@ Discovery documents (all `GET`, CORS `*`, cached 5 minutes):
 | `/.well-known/api-catalog` | RFC 9727 linkset (`application/linkset+json`), also answers `HEAD` |
 | `/.well-known/mcp/server-card.json` | MCP server card (SEP-1649), with `network`, `status` (deployed, available now, open at launch) and `whoMayBuy` |
 | `/.well-known/agent-card.json` | A2A agent card |
+| `/.well-known/agent.json` | The same A2A agent card at the path A2A used before v0.3 (older clients look here) |
+| `/.well-known/poppy.json` | Personal Agent Protocol draft 0.1, website-only declaration (`web: {}`): no agent sessions, APIs behind sign-in or auth issuer, because none exist |
 | `/.well-known/agent-skills/index.json` | Agent Skills discovery v0.2.0, each skill with a `sha256:` digest of the exact bytes served |
 | `/.well-known/agent-skills/{name}/SKILL.md` | `saveez-invest`, `saveez-market-data` |
 | `/.well-known/ai-catalog.json` | ARD catalog (`urn:air:<host>:...` entries) |
 
-The home page also sends a `Link` header (`rel="api-catalog"`, `service-desc`, `service-doc`, `describedby`, `alternate` markdown), JSON-LD (Organization, WebSite, SoftwareApplication, FinancialProduct; no ratings), `agent:*` meta tags and `<link rel="api-catalog">` / `<link rel="ai-catalog">`.
+The home page also sends a `Link` header (`rel="api-catalog"`, `service-desc`, `service-doc`, `describedby`, `alternate` markdown), JSON-LD (Organization, WebSite, SoftwareApplication, FinancialProduct on every page; FAQPage on the home page only, built from the same list as the visible FAQ in `web/lib/landing-faq.ts`; no ratings), `agent:*` meta tags and `<link rel="api-catalog">` / `<link rel="ai-catalog">`.
+
+WebMCP (`web/components/agent/webmcp-tools.ts`): every page registers four READ-ONLY tools with an in-browser agent (`document.modelContext`, falling back to `navigator.modelContext`), under the same names and arguments as REST and MCP: `list_assets`, `search_markets`, `get_quote` and `explain` (`topic` from the same list as the API). Each one only GETs `/api/agent/<name>`; nothing can prepare, sign or send.
+
+Rate-limit headers: answers carry the IETF `RateLimit-Policy` field naming the limit that applies (`"agent-read";q=120;w=60` on read GETs, `"agent-prepare";q=20;w=60` on `prepare_*`, `"agent-rpc";q=60;w=60, "agent-prepare";q=20;w=60` on `/mcp` and `/a2a`). A 429 from a REST tool also carries `RateLimit: "<rule>";r=0;t=<seconds>` next to `Retry-After`. No per-request "remaining" count is sent: with the account database some reads are counted in `proxy.ts`, so it could not be truthful on every path. A POST to a read tool sends no policy for the same reason: with the database, `proxy.ts` counts it as a write (30 a minute, `rulesFor("POST", "/api/agent/list_assets")`), not against the 120 read limit the docs quote; use GET for read tools. CORS exposes these headers (and `x-markdown-tokens`) to browsers.
 
 Absolute links in these documents use `NEXT_PUBLIC_SITE_URL` when it is set, otherwise the origin of the request (so a preview deployment links to itself).
 
@@ -98,7 +105,7 @@ Caching (security audit A-08): `next.config.ts` asks for `Vary: Accept` on the H
 | `search_markets` | read | `{ query? }` | Find a stock or ETF by name or ticker; market data for all 205 Robinhood tokens. An empty query lists everything. |
 | `get_quote` | read | `{ ticker, usdg? }` (default 100) | Best price across venues with the Chainlink reference, plus the SaveEZ buy estimate once live, with one `answer` sentence. Any Robinhood ticker works (non-SaveEZ tokens: market data only). |
 | `get_stock_aggregate` | read | `{ ticker, sizesUsd? }` | Full detail for one Robinhood token: every venue's price for each trade size, liquidity, impact, best route, with a compact `summary` first. |
-| `get_portfolio` | read (after launch) | `{ wallet }` | Public on-chain holdings with USD values, totals, a `summary` and a read-only `viewUrl`. |
+| `get_portfolio` | read (after launch) | `{ wallet }` | Public on-chain holdings with USD values, totals, a `summary` and a read-only `viewUrl`. Per asset: `inVault` (free), `inWallet`, `locked`, and `inOpenOrders` and `available` (`{ vault, wallet }`: what open sell orders hold, and what can be sold, withdrawn, locked or sent now). |
 | `get_progress` | read (after launch) | `{ wallet }` | The wallet's XP, level and title, XP to the next level, streak and badges (earned, locked, not checked), with an XP breakdown, worked out with the app's rules from the same chain read as `get_portfolio`. See "XP and levels". |
 | `explain` | read | `{ topic }` | fees, borrowing, selling, recurring_buys, vault, gifts, earn, sending, network, xp (synonyms such as `fee`, `sip`, `chain`, the old `testnet`, `levels`, `badges` or `streak` work). `xp` also returns the rules as data in `xp`. |
 | `prepare_buy` | unsigned tx (after launch) | `{ wallet, ticker, usdg, attested? }` | One-time buy into the wallet's own vault. No SaveEZ fee. |
@@ -110,7 +117,7 @@ Caching (security audit A-08): `next.config.ts` asks for `Vary: Accept` on the H
 | `prepare_cancel_order` | unsigned tx, exit (after selling launches) | `{ wallet, orderIds \| all }` | Cancel open orders (`cancelOrder` / `cancelOrders`) and lower the wallet's token approval to what its remaining wallet orders need. Never refused for the country check or the attestation. |
 | `prepare_borrow` | unsigned tx (after launch) | `{ wallet, ticker?, usdg, risk?, lockFreeStock?, attested? }` | Borrow USDG to the wallet itself. Without `ticker` (or `"all_collateral"`) one amount is split across every locked stock so each isolated Morpho loan has the same safety, in one vault `multicall`. `risk` low/mid/high caps every loan at 30/50/65% of its liquidation limit with 1% headroom. Stocks whose `oraclePaused()` is on are left out; while a price is older than 26 hours High is refused and new borrowing is capped at Mid. `lockFreeStock: true` (only when the person asked) locks just enough free stock in the same transaction. Follows the buy rules (`attested`). |
 | `prepare_repay` | unsigned tx, exit (after launch) | `{ wallet, ticker?, usdg \| all }` | Repay one loan, or every loan (riskiest first, each loan's SaveEZ fee counted first). Exact USDG approval to the wallet's own vault. An exit: never refused for the country check, the attestation or a paused price. |
-| `prepare_lock` | unsigned tx (after launch) | `{ wallet, locks: [{ ticker, amount \| percent }], attested? }` | Lock free vault stock as collateral, 1 to 5 stocks in one transaction; ticker `"weakest"` is the stock behind the weakest loan. |
+| `prepare_lock` | unsigned tx (after launch) | `{ wallet, locks: [{ ticker, amount \| percent }], attested? }` | Lock free vault stock as collateral, 1 to 5 stocks in one transaction; ticker `"weakest"` is the stock behind the weakest loan. Never locks what open sell orders hold (`percent` is of what is available). |
 | `prepare_rebalance` | unsigned tx (after launch) | `{ wallet, usdg?, attested? }` | Move part of the weakest loan to the loans with room in one transaction (borrow on the others to the wallet, repay the weakest from it; the wallet ends where it started). Only while every loan's price is available. Contains a borrow: follows the buy rules. |
 | `get_points` | read | `{ address }` | The wallet's weekly SaveEZ points (needs the account database; `not_available` otherwise, HTTP 503). |
 
@@ -144,7 +151,7 @@ Every failure has the same shape on REST, MCP (`isError: true`, same JSON in `st
 }
 ```
 
-`code` is one of `invalid_input` (HTTP 400), `unknown_tool` (404), `unknown_ticker`, `not_deployed`, `refused` (422; for example not enough USDG, with a `hint`), `restricted_jurisdiction` (451), `geo_not_configured`, `chain_unavailable`, `market_unavailable` (503), `rate_limited` (429, with `retryAfterSeconds` and a `Retry-After` header; on `/mcp` and `/a2a` the 429 is a JSON-RPC error with `data.retryAfterSeconds`). `not_deployed`, `restricted_jurisdiction` and `geo_not_configured` carry `availableNow`. `example` keeps every value that was valid, moved to the right field name. Raw invalid values are never echoed back.
+`code` is one of `invalid_input` (HTTP 400), `unknown_tool` (404), `unknown_ticker`, `not_deployed`, `refused` (422; for example not enough USDG, with a `hint`), `restricted_jurisdiction` (451), `geo_not_configured`, `chain_unavailable`, `market_unavailable`, `not_available` (503), `rate_limited` (429, with `retryAfterSeconds` and a `Retry-After` header; on `/mcp` and `/a2a` the 429 is a JSON-RPC error with `data.retryAfterSeconds`). `not_deployed`, `restricted_jurisdiction` and `geo_not_configured` carry `availableNow`. `example` keeps every value that was valid, moved to the right field name. Raw invalid values are never echoed back. What each code means and what an agent should do is in `ERROR_CODE_HELP` (`web/lib/server/agent/discovery.ts`), keyed by the `ErrorCode` type so a new code cannot ship undocumented; llms.txt ("Error codes") and the OpenAPI `Error.code` description are built from it.
 
 ### A prepare result (after launch)
 
@@ -192,7 +199,7 @@ SaveEZ is gamified (XP, levels, titles, streaks, badges), and agents can explain
 - `explain { "topic": "xp" }` (or `levels`, `badges`, `streak`, ...): `text` plus `xp` = `{ principle, source, rules[{key, xp, per, how}], levels{rule, table[{level, startsAt, title}]}, titles[{fromLevel, title, andAbove}], streak{graceDays, rules[]}, badges[{id, name, how, xp}], example }` and `rulesUrl` (`<site>/xp`). Works before launch.
 - `get_progress { wallet }` (after launch): `level`, `title`, `xp`, `levelStartsAt`, `nextLevel {level, title, startsAt, xpToGo}`, `progressPercent`, `streak {buysInARow, bestPlan, graceDays}`, `xpBreakdown[]`, `badges {earned, locked, notChecked}`, `counted`, `notRead`, `rulesUrl`, `viewUrl`, `summary`.
 - No new contract calls: `get_progress` reuses `walletState` (`web/lib/server/agent/chain.ts`), whose SipRouter `planOf` read already returns `runsDone` and `lastBuyAt`. Two inputs of the app's XP are not on that read, so they are reported instead of guessed: gift boxes (the app reads GiftBox events; the Generous badge is listed in `badges.notChecked`) and payday share plans (Payroll; the app counts one as an active plan). The XP it returns is therefore a lower bound of what the app shows, by at most those items.
-- WebMCP offers a read-only `explain_xp` tool (`web/components/agent/webmcp.tsx`). A2A text such as "how does XP work" answers with the `xp` topic, and "what level is 0x..." with `get_progress`.
+- WebMCP offers the read-only `explain` tool with `topic: "xp"` (`web/components/agent/webmcp-tools.ts`), the same tool as REST and MCP. A2A text such as "how does XP work" answers with the `xp` topic, and "what level is 0x..." with `get_progress`.
 
 ### Selling (`prepare_sell`, `prepare_limit_sell`, `prepare_cancel_order`, `get_orders`)
 
@@ -203,10 +210,12 @@ Code: `web/lib/server/agent/sell.ts` (inputs, results, `get_orders`), built on `
 - A sale or order from the wallet starts with an exact `approve(SellRouter, amount)` on the stock token, set to this amount plus the wallet's other open wallet orders of that token (ERC-20 approve sets, it does not add). `prepare_cancel_order` lowers it again.
 - Allowlist after encoding: SellRouter, the wallet's own vault and the stock token being sold (cancel: SellRouter and the tokens of approvals being lowered).
 - `prepare_sell` refuses while `PriceGuard.minUsdcOut` reverts (weekend or holiday stale price, oracle paused): "Selling pauses when the market is closed ...". Placing a limit order needs no fresh price.
-- `percent` uses the free vault balance (`idleOf`, collateral never counts) or the wallet balance. More than held is refused with the balance.
+- Held amounts (the Sell page's exchange model, `web/lib/sell.ts` `holdingOf`): an open order holds its amount where it sells from, oldest orders first, so per asset and place Total = In open orders + Available. `percent` is a share of what is **available** (free vault stock from `idleOf`, collateral never counts, or the wallet balance, minus what open orders hold). More than held is refused with the balance.
 - Rate limits: the three prepare tools count against the shared prepare_* limit; `get_orders` is a read tool. Selling is an exit: `prepare_sell`, `prepare_limit_sell` and `prepare_cancel_order` are never refused for the country (REST, MCP, A2A) or the attestation, and need no `attested` (the sale tools accept and ignore it; their answer's `jurisdiction` block is `{ exit: true, note }`). Analytics: `prepare_sell` counts as `sell`, `prepare_limit_sell` as `limit_order`.
 - Before launch, and while `sellRouter` is empty in the deployment record, all four answer `not_deployed`.
-- Open orders a sale leaves unable to fill are listed in the answer (`ordersLeftUnableToFill`) and in `risks`; `get_orders` marks each order whose amount is above the free balance `canFill: false` with "Can't fill" text, even while `SellRouter.canFill` reports the price first. Expired orders in `prepare_cancel_order` are closed with `expireOrders`, never put into `cancelOrders`.
+- A sale or order above what is available is refused, never built: `error` is the Sell page's own sentence ("Only 0.5 NVDA is available. 1.5 NVDA is held by your open orders."), `available` is `{ total, inOpenOrders, available }` in tokens, `ordersToCancel` lists the fewest open order ids whose cancel frees enough, and `hint` shows the `prepare_cancel_order` call. A sale therefore never leaves another order unable to fill (the earlier `ordersLeftUnableToFill` field is gone). A successful answer carries `available` too, with `afterThis` (what stays available after this sale or order).
+- `get_orders`: each order has `reservedForThisOrder` (true when the free balance covers it under the shared allocation, the Sell page's "Reserved for this order"; null while a balance read failed) and `canFill` (the same verdict). An order that holds nothing is `canFill: false` with "Can't fill" text, even while `SellRouter.canFill` reports the price first, and the keeper skips exactly those orders. Expired orders in `prepare_cancel_order` are closed with `expireOrders`, never put into `cancelOrders`.
+- The same rule holds outside selling: `prepare_lock` and `prepare_borrow` with `lockFreeStock: true` never lock what open orders hold. Above what is available they answer `refused` with the same sentence, `available` as a list of `{ ticker, total, inOpenOrders, available }` and `ordersToCancel`. They read the open orders first and answer `chain_unavailable` if that read fails (an unread order list is never taken as "nothing held"). `get_portfolio` reports per asset `inOpenOrders` and `available`, each `{ vault, wallet }` in tokens (both `null`, with `openOrdersRead: false`, when the orders could not be read).
 
 ### A2A text
 
@@ -259,6 +268,8 @@ Against a local production build (`npm run build; npm start`), the country check
 
 ## Raising the isitagentready score after deploy
 
+Status (scan of https://saveez-sand.vercel.app, 2 December 2026, all checks on): **92, Level 5 (Agent-Native)**. Every scored check passes except DNS-AID (Discoverability 3/4); Content 1/1, Bot Access Control 2/2, API/Auth/MCP/Skills 6/6 (A2A card included). Optional, unscored: OAuth discovery and OAuth Protected Resource fail on purpose (no auth exists; see 8), Auth.md and Personal Agent Protocol were missing and are now served (`/auth.md`, `/.well-known/poppy.json`), Web Bot Auth and commerce are neutral. So 100 needs DNS-AID, which needs a domain whose DNS you control (not `*.vercel.app`).
+
 What code can do is done above. These steps happen outside the code:
 
 1. **Scan production, not a preview.** Preview URLs (`*.vercel.app` per deployment) are usually behind Vercel Deployment Protection and return 401 to the scanner, so every check fails. Scan the production domain (`https://<your domain>`), after setting `NEXT_PUBLIC_SITE_URL` to it in Vercel (Production environment) and redeploying.
@@ -274,5 +285,5 @@ What code can do is done above. These steps happen outside the code:
 5. **DNSSEC.** Turn on DNSSEC for the domain (at the registrar and DNS provider). DNS-AID records are only trusted when the zone is signed.
 6. **Web Bot Auth is intentionally absent.** SaveEZ does not send signed bot requests, so it publishes no `/.well-known/http-message-signatures-directory`. The check is neutral when absent.
 7. **Commerce checks (x402, MPP, UCP, ACP) are intentionally absent.** SaveEZ sells nothing to agents; `/api` and `/api/v1` return 404, never 402.
-8. **OAuth discovery checks.** The agent API needs no sign-in, so there is no OAuth metadata to publish. Do not add a fake one.
+8. **OAuth discovery checks.** The agent API needs no sign-in, so there is no OAuth metadata to publish. Do not add a fake one. `/auth.md` says so in plain words for agents that look for auth instructions; the scanner's Auth.md check may still report it incomplete because it also wants OAuth metadata, which is correct for this API (the check is unscored).
 9. **Re-scan** after each change: `POST https://isitagentready.com/api/scan` with `{"url": "https://<your domain>"}` and look at each `checks.*.status`.

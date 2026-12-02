@@ -1,0 +1,127 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+body{width:1280px;height:720px}
+.stage{width:1280px;height:720px}
+.bg{position:absolute;left:-20px;top:-20px;grid-template-columns:repeat(66,10px);gap:10px;
+ -webkit-mask-image:radial-gradient(75% 70% at 50% 50%, transparent 30%, #000 100%);opacity:.9}
+.bg .dot{width:10px;height:10px}
+.scene{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;opacity:0}
+.topchip{position:absolute;right:36px;top:32px;height:40px;padding:0 18px 0 15px;font-size:19px;z-index:5}
+.tile{border-radius:22%}
+h1{font-size:84px;font-weight:600;letter-spacing:-0.035em;line-height:1.04}
+h2{font-size:64px;font-weight:600;letter-spacing:-0.03em;line-height:1.08}
+.lead{font-size:31px;color:var(--rail-muted);line-height:1.4;letter-spacing:-0.005em}
+.lead b{color:var(--rail-ink-soft);font-weight:500}
+.chips{display:flex;gap:14px;margin-top:36px}
+.tchip{height:66px;min-width:120px;padding:0 24px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:25px;font-weight:600;letter-spacing:.01em;
+ background:rgb(255 255 255 / .05);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .09);color:var(--rail-ink-soft)}
+.tchip i{width:9px;height:9px;border-radius:50%;background:var(--brand);display:block;opacity:0}
+.pill{margin-top:24px;height:62px;padding:0 30px;border-radius:999px;display:inline-flex;align-items:center;gap:18px;font-size:26px;font-weight:500;
+ background:rgb(255 255 255 / .06);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .09);color:var(--rail-ink)}
+.pill s{width:1px;height:20px;background:rgb(255 255 255 / .16);display:block}
+.plan{margin-top:30px;width:600px;border-radius:22px;padding:28px 30px;text-align:left;
+ background:linear-gradient(180deg, rgb(255 255 255 / .07), rgb(255 255 255 / .035));
+ box-shadow:inset 0 0 0 1px rgb(255 255 255 / .09), inset 0 1px 0 rgb(255 255 255 / .08), 0 24px 60px rgb(0 0 0 / .45)}
+.row{display:flex;align-items:center;justify-content:space-between}
+.badge{font-size:16px;font-weight:600;color:#1a1405;background:#e8b84a;border-radius:7px;padding:5px 10px}
+.pgrid{display:grid;grid-template-columns:repeat(13,24px);gap:14px 17px;margin-top:22px}
+.pgrid .dot{width:24px;height:24px;background:rgb(255 255 255 / .09)}
+.pgrid .dot.on{background:var(--brand)}
+.pgrid .dot.next{background:transparent;box-shadow:inset 0 0 0 2px var(--brand)}
+.count{margin-top:22px;font-size:25px;color:var(--rail-ink-soft)}
+.count b{color:var(--rail-ink);font-weight:600}
+.vault{width:150px;height:150px;border-radius:36px;margin-bottom:36px;position:relative;
+ background:radial-gradient(80% 80% at 40% 0%, #34362f, #161714);box-shadow:inset 0 1px 0 rgb(255 255 255 / .1), inset 0 0 0 1px rgb(255 255 255 / .06), 0 30px 60px rgb(0 0 0 / .5);display:grid;place-items:center}
+.vault .ring{width:76px;height:76px;border-radius:50%;box-shadow:inset 0 0 0 3px rgb(255 255 255 / .18);display:grid;place-items:center}
+.vault .ring i{width:14px;height:14px;border-radius:50%;background:var(--brand);display:block;box-shadow:0 0 18px rgb(212 255 31 / .45)}
+.feat{display:flex;flex-direction:column;gap:16px;margin-top:34px;width:960px}
+.f{display:flex;align-items:center;gap:24px;text-align:left;padding:18px 28px;border-radius:18px;background:rgb(255 255 255 / .04);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .08)}
+.f .n{width:40px;height:40px;border-radius:12px;background:#2a2b27;display:grid;place-items:center;flex:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / .08)}
+.f .n i{width:9px;height:9px;border-radius:50%;background:var(--brand);display:block}
+.f .t{font-size:30px;font-weight:600;letter-spacing:-.015em;color:var(--rail-ink)}
+.f .s{font-size:22px;color:var(--rail-muted);margin-top:3px}
+.end .brand{gap:18px;font-size:48px}
+.end .notice{position:absolute;left:0;right:0;bottom:40px;font-size:21px;color:var(--rail-muted)}
+.end .chip{height:44px;padding:0 20px 0 17px;font-size:21px;margin-top:32px}
+</style></head><body><div class="stage">
+<div class="dots bg" id="bg"></div>
+<span class="chip topchip" id="tc"><i></i>Testnet · test money</span>
+
+<div class="scene" id="s1">
+ <div class="wordmark" style="gap:22px;font-size:52px" id="s1brand"><div class="tile" id="s1tile" style="width:96px;height:96px"><svg viewBox="4 4 24 24"><path fill="#0f100d" d="M11.5 7H23v4.5h-9.5v2.25H23v8.75L20.5 25H9v-4.5h9.5v-2.25H9V9.5Z"/></svg></div><span id="s1word">SaveEZ</span></div>
+ <h1 id="s1h" style="margin-top:44px">Stock SIPs, made ez.</h1>
+</div>
+
+<div class="scene" id="s2">
+ <h2 id="s2a">Pick a stock token.</h2>
+ <div class="chips" id="s2chips"><div class="tchip"><i></i>NVDA</div><div class="tchip"><i></i>SPY</div><div class="tchip"><i></i>AAPL</div><div class="tchip"><i></i>GOOGL</div><div class="tchip"><i></i>SPCX</div></div>
+ <p class="lead" id="s2b" style="margin-top:54px">Choose an amount and how often.</p>
+ <div class="pill tnum" id="s2pill">$50<s></s>every Friday<s></s>52 buys</div>
+</div>
+
+<div class="scene" id="s3">
+ <h2 id="s3a">Each dot is one buy.</h2>
+ <div class="plan" id="s3plan">
+  <div class="row"><div><div style="font-size:25px;font-weight:600">SPY plan</div><div class="tnum" style="font-size:19px;color:var(--rail-muted);margin-top:3px">$50 every Friday · 52 buys</div></div><span class="badge">Sample data</span></div>
+  <div class="pgrid" id="pg"></div>
+  <div class="count tnum" id="cnt"><b>0 of 52 buys</b>, next Fri 9:00</div>
+ </div>
+</div>
+
+<div class="scene" id="s4">
+ <div class="vault" id="s4v"><div class="ring"><i></i></div></div>
+ <h2 id="s4a">It lands in your own vault.</h2>
+ <p class="lead" id="s4b" style="margin-top:18px">No admin can take your money.<br><b>Buys you switch on run on schedule, within your limits.</b></p>
+</div>
+
+<div class="scene" id="s5">
+ <h2 id="s5a">There is more.</h2>
+ <div class="feat">
+  <div class="f" id="f1"><div class="n"><i></i></div><div><div class="t">Borrow against stock on Morpho</div><div class="s">5 stock tokens. No repayment date. Loans can be liquidated.</div></div></div>
+  <div class="f" id="f2"><div class="n"><i></i></div><div><div class="t">Payroll that can invest a share of pay</div><div class="s">Each employee chooses. It is optional.</div></div></div>
+  <div class="f" id="f3"><div class="n"><i></i></div><div><div class="t">An agent API for AI agents</div><div class="s">Returns unsigned transactions. Never holds keys.</div></div></div>
+ </div>
+</div>
+
+<div class="scene end" id="s6">
+ <div class="wordmark brand" id="s6brand"><div class="tile" style="width:72px;height:72px"><svg viewBox="4 4 24 24"><path fill="#0f100d" d="M11.5 7H23v4.5h-9.5v2.25H23v8.75L20.5 25H9v-4.5h9.5v-2.25H9V9.5Z"/></svg></div>SaveEZ</div>
+ <h1 id="s6h" style="margin-top:36px">Stock SIPs, made ez.</h1>
+ <span class="chip" id="s6c"><i></i>Live on testnet · test money, no real value</span>
+ <p class="notice" id="s6n">Not investment advice. Not for US persons or restricted countries.</p>
+</div>
+</div>
+<script>
+const $=(id)=>document.getElementById(id);
+const bg=$('bg');for(let i=0;i<66*38;i++){const d=document.createElement('div');d.className='dot';bg.appendChild(d);}
+const pg=$('pg');const pdots=[];for(let i=0;i<52;i++){const d=document.createElement('div');d.className='dot';pg.appendChild(d);pdots.push(d);}
+const chips=[...$('s2chips').children];
+const clamp=(x)=>Math.max(0,Math.min(1,x));
+const ease=(x)=>1-Math.pow(1-clamp(x),3);
+const win=(t,a,b,fi=.4,fo=.4)=>Math.min(ease((t-a)/fi),1-ease((t-(b-fo))/fo)); // scene visibility
+const rise=(el,t,start,dur=.55,dist=14)=>{const p=ease((t-start)/dur);el.style.opacity=p;el.style.transform=`translateY(${(1-p)*dist}px)`;};
+const S=[['s1',0,3.4],['s2',3.4,7.6],['s3',7.6,11.6],['s4',11.6,14.4],['s5',14.4,17.4],['s6',17.4,20.01]];
+window.renderAt=(t)=>{
+  bg.style.transform=`translate(${-t*1.2}px,${-t*0.6}px)`;
+  for(const [id,a,b] of S){$(id).style.opacity=(id==='s1'?Math.min(1,1-ease((t-(b-.4))/.4)):(id==='s6'?ease((t-a)/.4):win(t,a,b)));}
+  // s1
+  const p=ease((t+.5)/.8); $('s1tile').style.transform=`scale(${.9+.1*p})`; $('s1tile').style.opacity=p;
+  rise($('s1word'),t,-.2); rise($('s1h'),t,.6,.6,18);
+  // s2
+  rise($('s2a'),t,3.6); chips.forEach((c,i)=>rise(c,t,3.95+i*.09,.45,10));
+  const sel=ease((t-5.0)/.35); const spy=chips[1]; spy.style.background=`rgb(255 255 255 / ${.05+.07*sel})`; spy.style.boxShadow=`inset 0 0 0 1px rgb(255 255 255 / ${.09+.2*sel})`; spy.style.color=sel>.5?'#f3f4ef':''; spy.querySelector('i').style.opacity=sel;
+  rise($('s2b'),t,5.5); rise($('s2pill'),t,5.85);
+  // s3
+  rise($('s3a'),t,7.8); rise($('s3plan'),t,8.0,.6,16);
+  const n=Math.max(0,Math.min(12,Math.floor((t-8.7)/0.17)+1));
+  pdots.forEach((d,i)=>{d.className='dot'+(i<n?' on':'')+(i===n?' next':'');});
+  $('cnt').innerHTML=`<b>${n} of 52 buys</b>, next Fri 9:00`;
+  // s4
+  const v=ease((t-11.75)/.6); $('s4v').style.opacity=v; $('s4v').style.transform=`scale(${.94+.06*v})`;
+  rise($('s4a'),t,12.0); rise($('s4b'),t,12.4);
+  // s5
+  rise($('s5a'),t,14.55); rise($('f1'),t,14.85); rise($('f2'),t,15.25); rise($('f3'),t,15.65);
+  $('tc').style.opacity=1-ease((t-17.0)/.4);
+  // s6
+  rise($('s6brand'),t,17.55); rise($('s6h'),t,17.85); rise($('s6c'),t,18.2); rise($('s6n'),t,18.35,.5,0);
+};
+window.renderAt(0);
+</script></body></html>

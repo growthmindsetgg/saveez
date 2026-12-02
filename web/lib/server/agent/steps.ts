@@ -127,7 +127,7 @@ export function describeCall(c: Call, ctx: NameContext): { description: string; 
       const limit = BigInt(args[2] as bigint);
       const expires = Number(args[4]);
       return {
-        description: `Place a limit sell order: sell all ${a ? `${fmtAsset(amount, a.decimals)} ${a.symbol}` : amount.toString()} from your ${accountOf(args[5] as number)} once it gets at least ${cashText(limit)} ${CASH_SYMBOL} per token (${cashText(limitUsdcOut(amount, limit, a?.decimals ?? 18))} ${CASH_SYMBOL} in total), ${expires ? `until ${new Date(expires * 1000).toISOString()}` : "until you cancel it"}. All or nothing. The ${CASH_SYMBOL} goes to your own ${accountOf(args[6] as number)}. Your tokens stay where they are until it fills, so keep them there. Moves nothing now.`,
+        description: `Place a limit sell order: sell all ${a ? `${fmtAsset(amount, a.decimals)} ${a.symbol}` : amount.toString()} from your ${accountOf(args[5] as number)} once it gets at least ${cashText(limit)} ${CASH_SYMBOL} per token (${cashText(limitUsdcOut(amount, limit, a?.decimals ?? 18))} ${CASH_SYMBOL} in total), ${expires ? `until ${new Date(expires * 1000).toISOString()}` : "until you cancel it"}. All or nothing. The ${CASH_SYMBOL} goes to your own ${accountOf(args[6] as number)}. Your tokens stay where they are until it fills; until then the amount is held for this order, so it is not available to sell, withdraw, lock or send. Moves nothing now.`,
       };
     }
     case "cancelOrder":

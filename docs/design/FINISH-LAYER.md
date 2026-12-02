@@ -177,8 +177,7 @@ that a utility needs go into `@theme inline` as `--shadow-*`.
   --bead-hi: rgb(255 255 255 / 0.38);          /* the specular dot on filled dot-grid dots */
   --point-halo: color-mix(in oklab, var(--data-1) 16%, transparent);
 
-  /* Focus light */
-  --focus-halo: 0 0 0 4px color-mix(in srgb, var(--focus) 18%, transparent);
+  /* Focus light: removed (December 2026). Keyboard focus is the one 2px ring, see R12. */
 
   /* Motion */
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
@@ -334,7 +333,7 @@ a dark 2px ring); Linear's invert button (five-layer soft drop, max 0.08 alpha).
 .face-primary:active::before { opacity: 0; }
 .face-primary:disabled { background: var(--sunken); color: var(--faint); box-shadow: none; transform: none; }
 .face-primary:disabled::before { content: none; }
-.face-primary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: var(--primary-shadow), var(--focus-halo); }
+.face-primary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; } /* the ring only: no halo (R12) */
 @media (prefers-reduced-motion: reduce) { .face-primary, .face-primary::before { transition: none; } .face-primary:active { transform: none; } }
 ```
 
@@ -609,8 +608,11 @@ the phone action bars stay solid.
 
 ### R12. Focus and hover light
 
-- Focus: V3 2px `--focus` outline stays; buttons and cards add `--focus-halo` (4px soft cobalt). Ink
-  grounds keep `.focus-on-ink`.
+- Focus: the V3 2px `--focus` outline with a gap is the only focus mark on buttons, chips, tabs and cards.
+  The soft `--focus-halo` planned here was built and then removed (December 2026): next to the ring it
+  doubled the mark, and on chips and tabs it replaced their own shadow, so they jumped on focus. After a
+  mouse or touch interaction no ring is drawn (`components/focus-modality.tsx`); text fields keep their
+  border-and-edge focus from V3 6.2. Ink grounds keep `.focus-on-ink`.
 - Hover on cards: no lift, no scale. Clickable cards change shadow (R1). The vault card sweeps (R5).
 - Hover on list rows and nav: V3 tints unchanged.
 - No pointer-following spotlight borders anywhere (avoid-ai-design K10). The landing tilt is the only

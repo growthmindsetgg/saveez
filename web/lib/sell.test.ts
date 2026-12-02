@@ -8,8 +8,11 @@ import {
   amountOfPercent,
   cancelOrdersCalls,
   expiresAtFor,
+  allocateFree,
+  availableOf,
   centsUp,
-  committedTo,
+  freeOrdersLabel,
+  holdingOf,
   keeperSkips,
   limitOrderCalls,
   limitPriceLabel,
@@ -17,10 +20,15 @@ import {
   limitVsPriceBps,
   marketSellCalls,
   orderFunding,
-  ordersLeftShort,
+  ordersToFree,
+  overAvailableText,
   placeOrderCall,
+  lockReservedBlock,
+  quickAmounts,
+  reservedBlock,
   sellCall,
   setSellRouterCall,
+  unfundedOrders,
   walletOrderNeed,
   walletSellApproval,
   type OpenOrder,
@@ -128,20 +136,53 @@ test("limit maths: rounded up, percent vs price, percent of holding, expiry insi
 
 const NOW = 1_800_000_000;
 
-test("committedTo counts live orders of one token and place only (expired and other places left out)", () => {
+test("holdingOf: Total = In open orders + Available, per token and place (expired, other places and other assets left out)", () => {
   const open = [
     order(1n, { amount: ONE, source: 0 }),
     order(2n, { amount: 2n * ONE, source: 0 }),
     order(3n, { amount: ONE, source: 1 }),
     order(4n, { amount: ONE, source: 0, expiresAt: NOW - 1 }),
     order(5n, { amount: ONE, source: 0, stock: B.token }),
+    order(6n, { amount: ONE, source: 0, status: 3 }),
   ];
-  assert.equal(committedTo(open, A.token, "vault", NOW), 3n * ONE);
-  assert.equal(committedTo(open, A.token, "vault", NOW, [2n]), ONE);
-  assert.equal(committedTo(open, A.token, "wallet", NOW), ONE);
+  const v = holdingOf(open, A.token, "vault", 5n * ONE, NOW);
+  assert.equal(v.total, 5n * ONE);
+  assert.equal(v.reserved, 3n * ONE, "orders 1 and 2 only: 4 is expired, 5 is another asset, 6 is cancelled, 3 sells from the wallet");
+  assert.equal(v.available, 2n * ONE);
+  assert.equal(v.reserved + v.available, v.total);
+  const w = holdingOf(open, A.token, "wallet", 3n * ONE, NOW);
+  assert.deepEqual([w.reserved, w.available], [ONE, 2n * ONE]);
+  assert.equal(availableOf(open, B.token, "wallet", ONE, NOW), ONE, "no wallet order for B");
+  // An expired order counts again only while the clock is unknown (0), never once it is known to be past.
+  assert.equal(availableOf(open, A.token, "vault", 5n * ONE, 0), ONE);
+  // Nothing free, nothing available (and never negative).
+  assert.deepEqual([holdingOf(open, A.token, "vault", 0n, NOW).available, holdingOf(open, A.token, "vault", -1n, NOW).total], [0n, 0n]);
 });
 
-test("orderFunding: short alone is short; orders that fit alone but not together are ALL marked together", () => {
+test("holdingOf keeps the token's own decimals (a 6-decimal asset is not read as 18)", () => {
+  const six = 10n ** 6n;
+  const open = [order(1n, { amount: 1_500_000n, source: 1 })];
+  const h = holdingOf(open, A.token, "wallet", 2n * six, NOW);
+  assert.deepEqual([h.reserved, h.available], [1_500_000n, 500_000n]);
+  assert.equal(overAvailableText(2n * six, h, "TOK", 6), "Only 0.5 TOK is available. 1.5 TOK is held by your open orders.");
+});
+
+test("allocateFree: oldest first; an order that does not fit holds nothing and the next one is tried", () => {
+  const open = [
+    order(1n, { amount: 3n * ONE, createdAt: 5 }),
+    order(2n, { amount: ONE, createdAt: 10 }),
+    order(3n, { amount: ONE, createdAt: 20 }),
+    order(4n, { amount: ONE / 2n, createdAt: 30 }),
+  ];
+  const a = allocateFree(open, 2n * ONE);
+  assert.deepEqual(a.funded.map((o) => o.id), [2n, 3n], "1 needs 3 of 2; 2 and 3 fit; 4 no longer fits");
+  assert.deepEqual(a.unfunded.map((o) => o.id), [1n, 4n]);
+  assert.equal(a.reserved, 2n * ONE);
+  // Same createdAt: the lower id is older.
+  assert.deepEqual(allocateFree([order(9n, { createdAt: 1 }), order(8n, { createdAt: 1 })], ONE).funded.map((o) => o.id), [8n]);
+});
+
+test("orderFunding and unfundedOrders: Can't fill is exactly what the allocation leaves out (the keeper uses the same)", () => {
   const open = [
     order(1n, { amount: ONE, source: 0, createdAt: 10 }),
     order(2n, { amount: ONE, source: 0, createdAt: 20 }),
@@ -152,16 +193,78 @@ test("orderFunding: short alone is short; orders that fit alone but not together
   const free = (_t: Address, src: "vault" | "wallet") => (src === "vault" ? (3n * ONE) / 2n : undefined);
   const f = orderFunding(open, free, NOW);
   assert.equal(f.get("3")?.state, "short", "3 tokens with 1.5 free can never fill");
-  // SellRouter has no age priority (red audit R2-B05): whichever fills first uses the tokens, so both are marked.
-  assert.equal(f.get("1")?.state, "together");
-  assert.equal(f.get("2")?.state, "together");
+  assert.equal(f.get("1")?.state, "ok", "the oldest order that fits holds its token");
+  assert.equal(f.get("2")?.state, "short", "the 0.5 left does not cover order 2");
   assert.equal(f.get("4"), undefined, "unknown free balance: no verdict");
   assert.equal(f.get("5"), undefined, "expired orders are left out");
   assert.equal(f.get("1")?.free, (3n * ONE) / 2n);
+  assert.deepEqual([...unfundedOrders(open, (o) => (Number(o.source) === 0 ? (3n * ONE) / 2n : undefined), NOW)].sort(), ["2", "3"]);
   // Enough for both: both ok.
   const both = orderFunding(open.slice(0, 2), () => 2n * ONE, NOW);
   assert.equal(both.get("1")?.state, "ok");
   assert.equal(both.get("2")?.state, "ok");
+  // Owners are kept apart (the keeper sees everyone's orders).
+  const other = "0x3333333333333333333333333333333333333333" as Address;
+  assert.deepEqual([...unfundedOrders([order(1n), order(2n, { owner: other })], () => ONE, NOW)], []);
+});
+
+test("the inline message: one sentence, only when open orders hold what is missing", () => {
+  const open = [order(1n, { amount: ONE / 2n, source: 0 })];
+  const h = holdingOf(open, A.token, "vault", ONE, NOW);
+  assert.equal(overAvailableText(ONE / 2n, h, "NVDA", 18), undefined, "exactly Available fits");
+  assert.equal(overAvailableText(ONE, h, "NVDA", 18), "Only 0.5 NVDA is available. 0.5 NVDA is held by your open orders.");
+  assert.equal(overAvailableText(2n * ONE, holdingOf([], A.token, "vault", ONE, NOW), "NVDA", 18), undefined, "no order holds anything: just more than you have");
+  const block = reservedBlock(ONE, h, open, A.token, "vault", NOW, "NVDA", 18);
+  assert.equal(block?.text, "Only 0.5 NVDA is available. 0.5 NVDA is held by your open orders.");
+  assert.deepEqual(block?.cancel, { ids: [1n], label: "Cancel the order to free it" });
+  assert.equal(reservedBlock(ONE / 4n, h, open, A.token, "vault", NOW, "NVDA", 18), undefined);
+  assert.equal(freeOrdersLabel(3), "Cancel 3 orders to free it");
+  // More than the person has at all: the cancel offers every order that holds tokens.
+  assert.deepEqual(reservedBlock(5n * ONE, h, open, A.token, "vault", NOW, "NVDA", 18)?.cancel?.ids, [1n]);
+  // No em dashes in the copy.
+  assert.ok(!(block!.text + freeOrdersLabel(1) + freeOrdersLabel(2)).includes("—"));
+});
+
+test("ordersToFree: the fewest orders that free enough, checked again after each cancel", () => {
+  const open = [
+    order(1n, { amount: ONE, source: 0, createdAt: 1 }),
+    order(2n, { amount: 3n * ONE, source: 0, createdAt: 2 }),
+    order(3n, { amount: 2n * ONE, source: 0, createdAt: 3 }),
+  ];
+  // 6 free, all held. Want 2: the smallest single order that is enough is order 3.
+  assert.deepEqual(ordersToFree(open, A.token, "vault", 6n * ONE, 2n * ONE, NOW)?.map((o) => o.id), [3n]);
+  // Want 5: no single order is enough, so the largest first (2: 3 tokens), then 3 (2 tokens).
+  assert.deepEqual(ordersToFree(open, A.token, "vault", 6n * ONE, 5n * ONE, NOW)?.map((o) => o.id), [2n, 3n]);
+  assert.deepEqual(ordersToFree(open, A.token, "vault", 6n * ONE, 0n, NOW), []);
+  assert.equal(ordersToFree(open, A.token, "vault", 6n * ONE, 7n * ONE, NOW), undefined, "more than the person has");
+  // 4 free: order 7 (5, oldest) can't fill, 8 (3) holds. Want 2: cancelling 8 lets nothing else in (7 needs 5).
+  const legacy = [order(7n, { amount: 5n * ONE, source: 0, createdAt: 1 }), order(8n, { amount: 3n * ONE, source: 0, createdAt: 2 })];
+  assert.deepEqual(ordersToFree(legacy, A.token, "vault", 4n * ONE, 2n * ONE, NOW)?.map((o) => o.id), [8n]);
+  // 5 free: 7 holds all 5 and 8 cannot fill. Cancelling 7 lets 8 hold 3 of the freed 5, so 8 must go too.
+  assert.deepEqual(ordersToFree(legacy, A.token, "vault", 5n * ONE, 3n * ONE, NOW)?.map((o) => o.id), [7n, 8n]);
+});
+
+test("lockReservedBlock: a lock takes the vault first, then the wallet; the cancel frees vault orders first", () => {
+  const open = [order(1n, { amount: ONE, source: 0 }), order(2n, { amount: ONE, source: 1 }), order(3n, { amount: ONE / 2n, source: 1, createdAt: 2 })];
+  // Vault 2 (1 held), wallet 2 (1.5 held): 1.5 available together.
+  assert.equal(lockReservedBlock(ONE + ONE / 2n, open, A.token, 2n * ONE, 2n * ONE, NOW, "NVDA", 18), undefined, "exactly Available fits");
+  const v = lockReservedBlock(2n * ONE, open, A.token, 2n * ONE, 2n * ONE, NOW, "NVDA", 18);
+  assert.equal(v?.text, "Only 1.5 NVDA is available. 2.5 NVDA is held by your open orders.");
+  assert.deepEqual(v?.cancel?.ids, [1n], "the vault order frees enough");
+  // Needs 1.5 more: the vault order frees 1, then the smallest wallet order that frees the last 0.5 (order 3).
+  const w = lockReservedBlock(3n * ONE, open, A.token, 2n * ONE, 2n * ONE, NOW, "NVDA", 18);
+  assert.deepEqual(w?.cancel?.ids, [1n, 3n]);
+  assert.equal(w?.cancel?.label, "Cancel 2 orders to free it");
+});
+
+test("quick amounts are shares of Available, and All is exactly Available", () => {
+  const open = [order(1n, { amount: ONE, source: 0 })];
+  const available = availableOf(open, A.token, "vault", 3n * ONE, NOW);
+  const q = quickAmounts(available);
+  assert.deepEqual(q.map((x) => x.label), ["25%", "50%", "75%", "All"]);
+  assert.equal(q[3].amount, 2n * ONE, "All = Total minus what the order holds");
+  assert.equal(q[1].amount, ONE);
+  assert.deepEqual(quickAmounts(0n).map((x) => x.amount), [0n, 0n, 0n, 0n]);
 });
 
 test("one rounding for every 'at least' (R2-B11) and the keeper's dust rule judged like the keeper (R2-B14)", () => {
@@ -172,32 +275,14 @@ test("one rounding for every 'at least' (R2-B11) and the keeper's dust rule judg
   assert.equal(keeperSkips(500_000n, 900_000n), true);
 });
 
-test("ordersLeftShort: what a sale leaves unable to fill (all of it when everything is sold)", () => {
-  const open = [order(1n, { amount: ONE, source: 0, createdAt: 1 }), order(2n, { amount: ONE, source: 0, createdAt: 2 })];
-  assert.deepEqual(ordersLeftShort(open, A.token, "vault", 2n * ONE, NOW), []);
-  assert.deepEqual(ordersLeftShort(open, A.token, "vault", ONE, NOW).map((o) => o.id), [2n]);
-  assert.deepEqual(ordersLeftShort(open, A.token, "vault", 0n, NOW).map((o) => o.id), [1n, 2n]);
-  assert.deepEqual(ordersLeftShort(open, A.token, "wallet", 0n, NOW), []);
-});
-
-test("market sale with cancels: ONE approval sized without the cancelled orders, the sale, then the cancel", () => {
+test("a sale never cancels orders by itself: the steps are the switch or the approval, then the sale", () => {
   const open = [order(1n, { amount: 2n * ONE }), order(2n, { amount: ONE }), order(3n, { amount: ONE, source: 0 })];
   const sale = { asset: A, amount: ONE, slippageBps: 100, minUsdcOut: 1n, source: "wallet" as const, proceedsTo: "wallet" as const };
-  const calls = marketSellCalls(sale, { source: "wallet", vaultSellOn: false, walletAllowance: 3n * ONE, openOrders: open, cancelIds: [1n] });
-  assert.deepEqual(calls.map((c) => c.functionName), ["approve", "sell", "cancelOrder"]);
-  // Order 2 (1 token) still needs its approval, plus this sale: exactly 2 tokens, lowered from 3.
-  assert.deepEqual(calls[0].args, [SELL_ROUTER, 2n * ONE]);
-  // Already exactly right: no approval step.
-  const exact = marketSellCalls(sale, { source: "wallet", vaultSellOn: false, walletAllowance: 2n * ONE, openOrders: open, cancelIds: [1n] });
-  assert.deepEqual(exact.map((c) => c.functionName), ["sell", "cancelOrder"]);
-  // A vault sale cancelling two vault orders.
-  const vaultOpen = [order(7n, { source: 0 }), order(8n, { source: 0 })];
-  const v = marketSellCalls({ ...sale, source: "vault" }, { source: "vault", vault: VAULT, vaultSellOn: true, walletAllowance: 0n, openOrders: vaultOpen, cancelIds: [7n, 8n] });
-  assert.deepEqual(v.map((c) => c.functionName), ["sell", "cancelOrders"]);
-  assert.deepEqual(v[1].args, [[7n, 8n]]);
-  // Unknown ids are dropped (never cancel what is not open).
-  const none = marketSellCalls({ ...sale, source: "vault" }, { source: "vault", vault: VAULT, vaultSellOn: true, walletAllowance: 0n, openOrders: vaultOpen, cancelIds: [99n] });
-  assert.deepEqual(none.map((c) => c.functionName), ["sell"]);
+  const calls = marketSellCalls(sale, { source: "wallet", vaultSellOn: false, walletAllowance: 3n * ONE, openOrders: open });
+  assert.deepEqual(calls.map((c) => c.functionName), ["approve", "sell"]);
+  // The approval still covers the two open wallet orders (3 tokens) plus this sale.
+  assert.deepEqual(calls[0].args, [SELL_ROUTER, 4n * ONE]);
+  assert.deepEqual(marketSellCalls(sale, { source: "wallet", vaultSellOn: false, walletAllowance: 4n * ONE, openOrders: open }).map((c) => c.functionName), ["sell"]);
 });
 
 test("limitPriceLabel rounds up to the cent (audit S-04)", () => {

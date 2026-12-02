@@ -172,7 +172,8 @@
       <tr><td>Chat assistant with signed action cards</td><td><span class="pill live">Built</span></td></tr>
       <tr><td>Agent API and MCP endpoint (unsigned transactions only)</td><td><span class="pill review">New</span></td></tr>
       <tr><td>Private pay with Fairblock</td><td><span class="pill mock">Off</span> no Fairblock contract on Robinhood Chain</td></tr>
-      <tr><td>Selling from the vault, automatic rebalancing</td><td><span class="pill plan">Not built</span> withdraw to your wallet and sell elsewhere</td></tr>
+      <tr><td>Selling (now or a limit order) from the vault or the wallet</td><td><span class="pill review">New</span> no SaveEZ fee</td></tr>
+      <tr><td>Automatic rebalancing</td><td><span class="pill plan">Not built</span></td></tr>
     </tbody>
   </table></div>
 
@@ -308,8 +309,8 @@
   <h2>Getting ETH and USDG there</h2>
   <p>ETH reaches Robinhood Chain through the Arbitrum bridge linked from Robinhood's docs (<a href="https://docs.robinhood.com/chain/connecting" rel="noopener" target="_blank">docs.robinhood.com/chain/connecting</a>): send ETH from Ethereum and wait several minutes for it to arrive. Once you have ETH there, USDG can be swapped for on Robinhood Chain (for example on Uniswap); check Robinhood's docs for other ways in. SaveEZ does not run a bridge or a cash exchange.</p>
 
-  <h2>Why there is no test network</h2>
-  <p>Robinhood runs a test network (chain id 46630), but it has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so SaveEZ's buying, price checks and loans cannot run on it. Instead, every test runs on a fork: a private copy of Robinhood Chain mainnet on the developer's own computer, with the real tokens, pools, feeds, Morpho markets and the Steakhouse USDG vault, and no real money.</p>
+  <h2>The test network, and testing the real path</h2>
+  <p>Robinhood runs a test network (chain id 46630), but it has no Chainlink price feeds, no Uniswap v3 pools and no official USDG. SaveEZ runs there anyway with test versions of them (test USDG with a faucet, 10 test stock tokens, settable feeds and a test exchange) next to the real SaveEZ contracts; it is the default build. The real tokens, pools, feeds, Morpho markets and the Steakhouse USDG vault are tested on a fork: a private copy of Robinhood Chain mainnet on the developer's own computer, with no real money.</p>
   <ul>
     <li><strong>Contract fork tests.</strong> They run the real deploy logic on a fork, buy every one of the 22 assets, run recurring buys through the keeper (with its slippage cap), borrow and repay on all five Morpho markets, and earn in the Steakhouse vault. An end-to-end run on a fork, from the real deploy script to an agent-built plan, four keeper buys and a withdrawal, also passed.</li>
     <li><strong>Click-testing the app.</strong> Run <code>anvil --fork-url https://rpc.mainnet.chain.robinhood.com --auto-impersonate</code> and point the app at it with <code>NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545</code> in <code>web/.env.local</code>. The <a href="#getting-started-local-fork-tools">local fork tools</a> then give a wallet ETH, USDG and stock tokens on the fork.</li>
@@ -333,7 +334,7 @@
 
   <h2>Edge cases and limits</h2>
   <ul>
-    <li><strong>No sequencer uptime feed.</strong> Chainlink publishes no feed that says whether Robinhood Chain's sequencer is up, so the contracts cannot pause buys after an outage. They rely on a 26 hour price age limit, a minimum from the Chainlink price, the keeper slippage cap and the restricted trigger instead. The keeper should also skip runs when Robinhood's status page reports trouble.</li>
+    <li><strong>No sequencer uptime feed.</strong> Chainlink publishes no feed that says whether Robinhood Chain's sequencer is up, so the contracts cannot pause buys after an outage. They rely on a 26 hour price age limit, a minimum from the Chainlink price, the keeper slippage cap and the restricted trigger instead. The keeper also skips a whole run when the latest block is more than 5 minutes old (configurable) or cannot be read; it does not read Robinhood's status page, which a person watches.</li>
     <li><strong>Prices freeze when markets close.</strong> Stock feeds publish on trading days and hold Friday's price over weekends and holidays, so recurring buys wait for the next update.</li>
     <li><strong>Wrong network.</strong> If your wallet is on another chain, actions stay off until you switch.</li>
     <li><strong>Issuer rules.</strong> Robinhood stock tokens are not for US persons and are restricted in some other countries, and their issuer can block addresses, pause or burn tokens. See <a href="#security">Security</a>.</li>
@@ -382,7 +383,7 @@
         <text class="d-cap" x="20" y="124">Every due weekday</text>
         <rect class="d-box" x="110" y="134" width="260" height="52" rx="10"/>
         <text class="d-t" x="240" y="156" text-anchor="middle">Keeper checks the plan</text>
-        <text class="d-s" x="240" y="174" text-anchor="middle">weekdays 16:00 UTC (or you, or your executor)</text>
+        <text class="d-s" x="240" y="174" text-anchor="middle">every 15 min on weekdays (or you, or your executor)</text>
         <path class="d-e dash" d="M370 160H440V246" marker-end="url(#ah)"/>
         <rect class="d-box soft" x="384" y="250" width="86" height="70" rx="10"/>
         <text class="d-t" x="427" y="272" text-anchor="middle">Skip</text>
@@ -644,7 +645,7 @@
     <li><div><h4>Add the team</h4><p>Find people by SaveEZ ID, name or wallet address. They accept the invite. Salaries typed into the team list are stored in the optional account database, not on chain.</p></div></li>
     <li><div><h4>Pay once, or start a schedule</h4><p>Pay everyone now, or start a schedule: daily, weekly, every 2 weeks or monthly (30 days). A schedule pays from the treasury while it has money. The shortest rhythm is one day. It can be paused and resumed; resuming gives no back pay for the paused time.</p></div></li>
   </ol>
-  <p>A schedule does not pay itself. When a payday is due, someone has to press the button. Anyone may do it (the contract only lets it pay the amounts the employer set), and SaveEZ's <a href="#keeper-api">trigger bot</a> presses it on weekdays at 16:00 UTC (schedules under 1 USDG per payday are skipped by the bot). Each press pays exactly one payday. Paydays that were missed are skipped, not piled up: the schedule moves to its next future date, so a late press can never sweep the employer's next deposit. Back pay, if owed, is a separate one-off payment. If the treasury is short, the payday waits until it is topped up.</p>
+  <p>A schedule does not pay itself. When a payday is due, someone has to press the button. Anyone may do it (the contract only lets it pay the amounts the employer set), and SaveEZ's <a href="#keeper-api">trigger bot</a> presses it within about 15 minutes on weekdays: a daily schedule pays on weekdays only (weekend paydays are skipped), and a weekly or longer schedule's weekend payday is paid early on Monday (schedules under 1 USDG per payday are skipped by the bot). Each press pays exactly one payday. Paydays that were missed are skipped, not piled up: the schedule moves to its next future date, so a late press can never sweep the employer's next deposit. Back pay, if owed, is a separate one-off payment. If the treasury is short, the payday waits until it is topped up.</p>
 
   <h2>How it works for a team member</h2>
   <p>On the Payday page you see salary waiting to be claimed. Claiming sends it to <strong>any wallet you choose</strong>. Before you claim, one split picker asks how much to invest:</p>
@@ -1425,7 +1426,7 @@
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
     <p>Buying once is free. A recurring buy costs 0.15% of what it buys: 15 cents on $100. A loan costs 0.1% a year on top of the lender's interest: about $1 on $1,000 borrowed for a year. Earning interest costs 0.1% a year, paid only out of the interest you earn.</p>
-    <p>Gifts, withdrawals and collecting your pay are free (you only pay the network's own small gas fee).</p>
+    <p>Selling (now or with a limit order), gifts, withdrawals and collecting your pay are free (you only pay the network's own small gas fee).</p>
   </div>
 
   <h2>The three fees</h2>
@@ -1444,7 +1445,7 @@
     <li><strong>Fixed at deployment.</strong> Fee rates are set when a contract is deployed, and no function exists to change them.</li>
     <li><strong>Capped in code at 0.2%</strong> (20 basis points). A deployment with a higher fee would fail.</li>
     <li><strong>Never from salary paid out</strong> (the recurring fee applies only to the share you invest), never from money in a vault, never from collateral.</li>
-    <li><strong>No fee on gifts.</strong> The GiftBox contract has no fee setting at all.</li>
+    <li><strong>No fee on selling or gifts.</strong> The SellRouter and GiftBox contracts have no fee setting at all.</li>
     <li><strong>The fee wallet has no powers.</strong> It only receives.</li>
   </ul>
 
@@ -1559,7 +1560,6 @@
     <li><strong>Liquidation.</strong> A loan whose health falls below 1.00 can be liquidated. Prices can jump when markets reopen after a weekend. The emergency rule only acts when a salary is claimed.</li>
     <li><strong>Pool depth.</strong> Recurring buys go to one Uniswap v3 pool per asset. A 10,000 USDG buy costs about 0.2% to 6% in price impact depending on the asset.</li>
     <li><strong>The interest vault has a curator.</strong> Idle USDG earns in the Steakhouse USDG vault (a Morpho Vault V2). Its curator chooses where the money is lent and can raise its fees; withdrawals can fail while its markets are fully borrowed.</li>
-    <li><strong>No sell route yet.</strong> You can withdraw tokens to your wallet and sell them elsewhere.</li>
     <li><strong>Key loss.</strong> A vault has one owner key and no recovery.</li>
     <li><strong>The database is a normal web service.</strong> Names, team lists (including salaries the employer typed in), attendance and gift messages are only as private as that database and its keys.</li>
     <li><strong>Prices can fall a lot.</strong> Stocks and ETFs can lose much of their value, and tokens add smart contract, issuer and liquidity risk. The app gives information, not investment advice.</li>
@@ -1569,7 +1569,7 @@
   <p>From the security checklist, still open at the time of writing:</p>
   <ul>
     <li><strong>An independent audit</strong> of the contracts and the app's money paths.</li>
-    <li><strong>Trigger bot throughput.</strong> The bot runs once each weekday and sends at most 25 transactions per run, shared fairly between paydays, buys and gift refunds. With many users, some due items wait for a later run (you can always run your own).</li>
+    <li><strong>Trigger bot throughput.</strong> The bot checks every 15 minutes on weekdays and works through what is due in pages of at most 25 transactions, up to 100 per run and a daily cap, shared fairly between paydays, buys, gift refunds and order fills. A load test with many users is still to be done (you can always run your own due buy).
     <li><strong>Uncapped portfolio reads.</strong> Some reads load every entry for a wallet, such as every payroll schedule it belongs to. That can get slow for very busy wallets.</li>
     <li><strong>Dependency upgrade</strong> to wagmi 3, which clears known issues in wallet add-ons SaveEZ does not use.</li>
     <li><strong>Jurisdiction.</strong> A legal review of who may use the site, the self-declaration, the agent confirmation and the decision on unknown countries.</li>
@@ -1831,7 +1831,7 @@
         <text class="d-s" x="365" y="178" text-anchor="middle">crons: daily and Monday</text>
         <rect class="d-box" x="262" y="196" width="206" height="40" rx="8"/>
         <text class="d-t" x="365" y="213" text-anchor="middle">Trigger bot</text>
-        <text class="d-s" x="365" y="228" text-anchor="middle">cron, weekdays 16:00 UTC</text>
+        <text class="d-s" x="365" y="228" text-anchor="middle">cron, every 15 min on weekdays</text>
 
         <rect class="d-box" x="530" y="40" width="134" height="64" rx="10"/>
         <text class="d-t" x="597" y="66" text-anchor="middle">Supabase</text>
@@ -2143,21 +2143,21 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
 
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
-    <p>Blockchains do not act on their own: someone has to send a transaction to make a scheduled payday or a weekly buy happen. SaveEZ's trigger bot does that once each weekday. It cannot change what you set up and it holds none of your money; its wallet only pays the network fee. You can always run your own due buy yourself, switch the bot off for your plans, or approve another helper.</p>
+    <p>Blockchains do not act on their own: someone has to send a transaction to make a scheduled payday or a weekly buy happen. SaveEZ's trigger bot checks every 15 minutes on weekdays. It cannot change what you set up and it holds none of your money; its wallet only pays the network fee. You can always run your own due buy yourself, switch the bot off for your plans, or approve another helper.</p>
   </div>
 
   <h2>The trigger bot</h2>
-  <p><code>GET /api/keeper</code> runs on a Vercel cron at <strong>16:00 UTC, Monday to Friday</strong> (<code>0 16 * * 1-5</code>), which is 11:00 New York time in winter, matching the slot recurring buys are set to.</p>
+  <p><code>GET /api/keeper</code> runs on a Vercel cron <strong>every 15 minutes, Monday to Friday (UTC)</strong> (<code>*/15 * * * 1-5</code>), plus Saturday 00:00 UTC for Friday's last quarter hour. The shortest plan is daily and a slot may run up to half an interval late (12 hours), so on weekdays nothing due is missed. There are no runs from Saturday 00:00 to Monday 00:00 UTC. A daily payroll schedule is not pressed for a weekend slot, so it pays five times a week.</p>
   <figure class="diagram">
     <div class="diagram-frame">
-      <svg viewBox="0 0 480 486" width="480" role="img" aria-label="One trigger bot run. The Vercel cron calls the keeper route with the shared secret. The bot reads up to 300 payroll schedules and 300 registered recurring plans, resuming where the last run stopped, and the newest 1000 gift boxes. It takes turns between due paydays (runSchedule), expired gift refunds (refundExpired) and due recurring buys (executePlan, only where SipRouter allows this keeper). Every send is simulated first, at most 25 sends per run, at most 3 per owner, and failing items back off.">
+      <svg viewBox="0 0 480 486" width="480" role="img" aria-label="One trigger bot run. The Vercel cron calls the keeper route with the shared secret. The bot first checks the latest block is fresh and takes the run lock. It then works in pages: up to 300 payroll schedules and 300 registered recurring plans per page, resuming where the last run stopped, and the newest 1000 gift boxes. It takes turns between due paydays (runSchedule), expired gift refunds (refundExpired) and due recurring buys (executePlan, only where SipRouter allows this keeper). Every send is simulated first, at most 25 sends per page and 100 per run, at most 3 per owner, and failing items back off.">
         <rect class="d-box accent" x="100" y="12" width="280" height="50" rx="10"/>
         <text class="d-t acc" x="240" y="33" text-anchor="middle">Vercel cron calls /api/keeper</text>
         <text class="d-s" x="240" y="51" text-anchor="middle">Authorization: Bearer CRON_SECRET</text>
         <path class="d-e" d="M240 62V84" marker-end="url(#ah)"/>
         <rect class="d-box" x="20" y="88" width="300" height="76" rx="10"/>
         <text class="d-t" x="36" y="110">Payroll schedules</text>
-        <text class="d-s" x="36" y="130">300 per run, resumes next run; skip under 1 USDG</text>
+        <text class="d-s" x="36" y="130">300 per page, resumes; skip under 1 USDG</text>
         <text class="d-m" x="36" y="150">runSchedule(id): one payday</text>
         <path class="d-e" d="M170 164V186" marker-end="url(#ah)"/>
         <rect class="d-box" x="20" y="190" width="300" height="76" rx="10"/>
@@ -2167,18 +2167,18 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
         <path class="d-e" d="M170 266V288" marker-end="url(#ah)"/>
         <rect class="d-box" x="20" y="292" width="300" height="76" rx="10"/>
         <text class="d-t" x="36" y="314">Recurring buys</text>
-        <text class="d-s" x="36" y="334">registered plans, 300 per run; only if allowed</text>
+        <text class="d-s" x="36" y="334">registered plans, 300 per page; only if allowed</text>
         <text class="d-m" x="36" y="354">executePlan(user, asset)</text>
         <rect class="d-box warn" x="336" y="88" width="132" height="280" rx="10"/>
         <text class="d-t" x="402" y="114" text-anchor="middle">Every run</text>
-        <text class="d-s" x="402" y="140" text-anchor="middle">takes turns</text>
-        <text class="d-s" x="402" y="156" text-anchor="middle">between the three</text>
+        <text class="d-s" x="402" y="140" text-anchor="middle">fresh block, lock,</text>
+        <text class="d-s" x="402" y="156" text-anchor="middle">then takes turns</text>
         <text class="d-s" x="402" y="180" text-anchor="middle">simulates first</text>
-        <text class="d-s" x="402" y="204" text-anchor="middle">25 sends, max</text>
-        <text class="d-s" x="402" y="220" text-anchor="middle">3 per owner</text>
+        <text class="d-s" x="402" y="204" text-anchor="middle">25 sends a page</text>
+        <text class="d-s" x="402" y="220" text-anchor="middle">100 a run, 3 per owner</text>
         <text class="d-s" x="402" y="244" text-anchor="middle">failures back off</text>
         <text class="d-s" x="402" y="268" text-anchor="middle">stops sending</text>
-        <text class="d-s" x="402" y="284" text-anchor="middle">after 45 seconds</text>
+        <text class="d-s" x="402" y="284" text-anchor="middle">after 240 seconds</text>
         <text class="d-s" x="402" y="308" text-anchor="middle">gas only, no</text>
         <text class="d-s" x="402" y="324" text-anchor="middle">user funds</text>
         <path class="d-e dash" d="M320 126H334M320 228H334M320 330H334"/>
@@ -2195,10 +2195,11 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
     <li><strong>Who may run what.</strong> Paydays (<code>Payroll.runSchedule</code>) and expired gift refunds (<code>GiftBox.refundExpired</code>) may be run by anyone. A due recurring buy (<code>SipRouter.executePlan</code>) may be run only by the plan's owner, the keeper address fixed in SipRouter at deployment (unless the owner called <code>setKeeperAllowed(false)</code>), or an executor the owner approved with <code>setExecutor</code>. Anyone else is refused. The bot skips plans where it is not allowed.</li>
     <li><strong>The keeper slippage cap.</strong> A buy the keeper runs may fill at most <code>keeperMaxSlippageBps</code> below the Chainlink price after the pool fee (set once at deployment with <code>KEEPER_MAX_SLIPPAGE_BPS</code>, default 100 bps, 25 to 300 allowed), even if the plan allows up to 10%. When the pool is further away, the keeper's run is refused on price and the buy waits. The owner and their own executors keep the plan's limit.</li>
     <li><strong>The keeper address is fixed forever.</strong> It is written into SipRouter when the contracts are deployed (<code>KEEPER_ADDRESS</code> in the deploy script), so the keeper wallet must be made before deploying. The deploy script refuses a keeper that is the deployer or the fee wallet. If its key is lost or leaked, the bot cannot be replaced without a new deployment. People can still run their own buys, approve another executor, or switch the keeper off. A leaked key can cost each due buy at most the keeper slippage cap plus the pool fee and any gap between the Chainlink price and the pool; it cannot change a plan or touch a vault. The playbook is in <code>docs/MAINNET.md</code>.</li>
-    <li><strong>Fair turns.</strong> Paydays, buys and gift refunds have their own caps per run (15, 15 and 10), with at most 25 sends in total and 3 per owner. Failed simulations use no send slots and have their own caps. A failing item skips the next run, then 2, 4 and at most 8 days; a plan that fails 6 runs in a row is dropped. A run that hits a cap logs "keeper run hit a cap".</li>
-    <li><strong>Weekends.</strong> Stock price feeds hold Friday's price, and recurring buys refuse prices older than 26 hours, so those buys are skipped (not counted as failures) until the feeds update on Monday. The same happens while Robinhood flags a token with <code>oraclePaused()</code>: <code>planView.priceOk</code> is false. Missed buys and missed paydays are skipped, not caught up: a buy can run until half an interval after its slot, then the slot is skipped (<code>planView.due</code> turns false). At the time of writing the bot still decides "due" from <code>nextBuyAt</code>, so it may simulate a slot that is already too late; switching it to <code>planView.due</code> is an open item.</li>
-    <li><strong>No sequencer feed.</strong> Robinhood Chain has no Chainlink sequencer uptime feed, so the contracts cannot tell when the chain was just down. The bot should skip runs while Robinhood's status page reports trouble or the latest block is more than about a minute old; that check is off chain and not built yet.</li>
-    <li><strong>Secrets</strong> (names only): <code>CRON_SECRET</code> (at least 16 characters, compared in constant time), <code>KEEPER_PRIVATE_KEY</code> (the gas-only keeper wallet whose address is in SipRouter), optional <code>KEEPER_RPC_URL</code>. Recurring buys also need the database: the bot finds plans in the <code>recurring_plans</code> table and keeps its cursors and back-off list in <code>keeper_state</code>.</li>
+    <li><strong>Pages and caps.</strong> One run works in pages: each page reads the next window and sends at most 25 transactions, with caps per step (paydays 15, buys 15, gift refunds 10, order fills 10). A window whose step hit its cap is read again on the next page; the run ends once every list has been read once, or at 100 sends, 20 pages, 240 seconds or the daily cap (<code>KEEPER_MAX_TX_PER_DAY</code>, default 500). At most 3 attempts per owner per run. Failed simulations use no send slots and have their own caps. A failing item backs off 1 day, then 2, 4 and at most 8 days; a plan that fails 6 times in a row is dropped. A buy the pool refuses at the keeper cap is tried again after 2 hours. A run that hits a cap logs "keeper run hit a cap".</li>
+    <li><strong>One run at a time.</strong> A lock row in <code>keeper_state</code> stops two runs (a slow one and the next cron call, or a repeated call) from sending together. A lock left by a run that died expires after 6 minutes; if the lock cannot be written, the run sends nothing.</li>
+    <li><strong>Weekends.</strong> Stock price feeds hold Friday's price, and recurring buys refuse prices older than 26 hours, so those buys are skipped (not counted as failures) until the feeds update on Monday. The same happens while Robinhood flags a token with <code>oraclePaused()</code>: <code>planView.priceOk</code> is false. Missed buys and missed paydays are skipped, not caught up: a buy can run until half an interval after its slot, then the slot is skipped (<code>planView.due</code> turns false), and the bot only runs a plan while <code>planView.due</code> is true.</li>
+    <li><strong>No sequencer feed.</strong> Robinhood Chain has no Chainlink sequencer uptime feed, so the contracts cannot tell when the chain was just down. Before the first page and every later one the bot reads the latest block; if it is older than <code>KEEPER_MAX_BLOCK_AGE_SECONDS</code> (default 300, kept within 60 to 1800) or cannot be read, nothing is sent and the answer says why (<code>skippedRun</code>). It does not read Robinhood's status page; a person watches that.</li>
+    <li><strong>Secrets</strong> (names only): <code>CRON_SECRET</code> (at least 16 characters, compared in constant time), <code>KEEPER_PRIVATE_KEY</code> (the gas-only keeper wallet whose address is in SipRouter), optional <code>KEEPER_RPC_URL</code>, <code>KEEPER_MAX_BLOCK_AGE_SECONDS</code> and <code>KEEPER_MAX_TX_PER_DAY</code>. Recurring buys also need the database: the bot finds plans in the <code>recurring_plans</code> table and keeps its cursors and back-off list in <code>keeper_state</code>.</li>
     <li><strong>Registering a plan</strong>: saving a recurring buy calls <code>POST /api/keeper/register</code> with the wallet and asset. No sign-in is needed, because the route checks that the plan really exists on chain. Plans under 1 USDG per buy are refused.</li>
     <li>The cron only runs on the hosting project where it is configured (<code>web/vercel.json</code>), and only once <code>CRON_SECRET</code> and <code>KEEPER_PRIVATE_KEY</code> are set there. Without them nothing runs automatically, and due items wait until someone runs them in the app.</li>
   </ul>
@@ -2207,7 +2208,8 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <div class="table-wrap"><table>
     <thead><tr><th>Path</th><th>Schedule (UTC)</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><code>/api/keeper</code></td><td><code>0 16 * * 1-5</code></td><td>Trigger bot</td></tr>
+      <tr><td><code>/api/keeper</code></td><td><code>*/15 * * * 1-5</code></td><td>Trigger bot</td></tr>
+      <tr><td><code>/api/keeper?run=saturday</code></td><td><code>0 0 * * 6</code></td><td>Trigger bot, once for Friday's last quarter hour</td></tr>
       <tr><td><code>/api/research/run</code></td><td><code>30 22 * * 1-5</code></td><td>Daily research note after the US close</td></tr>
       <tr><td><code>/api/research/weekly/run?slot=1</code> to <code>10</code></td><td>Mondays, hourly 12:00 to 21:00</td><td>Weekly report, one step per call</td></tr>
       <tr><td><code>/api/research/scores/run</code></td><td><code>0 23 * * 1-5</code></td><td>Scores daily notes after 1 and 5 trading days</td></tr>
@@ -2422,7 +2424,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
       <tr><td>Recurring buy</td><td>A plan that buys an asset from your wallet on a schedule.</td></tr>
       <tr><td>Treasury</td><td>The employer's USDG balance inside the Payroll contract.</td></tr>
       <tr><td>Schedule</td><td>A repeating payroll: daily, weekly, every 2 weeks or monthly.</td></tr>
-      <tr><td>Trigger bot (keeper)</td><td>A small automated job that runs due paydays, recurring buys and gift refunds each weekday, paying only gas. Its address is fixed in SipRouter when the contracts are deployed.</td></tr>
+      <tr><td>Trigger bot (keeper)</td><td>A small automated job that runs due paydays, recurring buys, limit sell order fills and gift refunds, every 15 minutes on weekdays, paying only gas. Its address is fixed in SipRouter when the contracts are deployed.</td></tr>
       <tr><td>Executor</td><td>A helper wallet you approve to run your due recurring buys. Only you, the keeper (unless you switch it off) and your executors can run them.</td></tr>
       <tr><td>Morpho</td><td>An existing lending protocol on Robinhood Chain. SaveEZ borrows through its markets and runs no lending pool of its own.</td></tr>
       <tr><td>Collateral</td><td>Assets you lock as a guarantee for a loan.</td></tr>
@@ -2514,7 +2516,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <p>No. New buys always land free. You lock them yourself. The only automatic lock is the optional emergency rule, and only when a payday is claimed.</p>
 
   <h2>What does it cost?</h2>
-  <p>One-time buys, gifts and withdrawals are free. Recurring buys cost 0.15%, loans 0.1% a year on top of Morpho's interest, and earning interest 0.1% a year taken from the interest. You also pay Robinhood Chain's small gas fee in ETH. See <a href="#fees">Fees</a>.</p>
+  <p>One-time buys, selling, gifts, withdrawals and collecting your pay are free. Recurring buys cost 0.15%, loans 0.1% a year on top of Morpho's interest, and earning interest 0.1% a year taken only from the interest. You also pay Robinhood Chain's small gas fee in ETH. See <a href="#fees">Fees</a>.</p>
 
   <h2>Is the research investment advice?</h2>
   <p>No. It is general research for every reader, with sources for every number and a scorecard that keeps wrong calls. It does not give advice for one person: each asset gets a general view (Accumulate, Hold, Reduce or Avoid new buys) and the report has example ideas, but nothing is tailored to you. See <a href="#research">Research</a>.</p>
@@ -2529,7 +2531,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <p>After it expires (7, 30 or 90 days), anyone can trigger the refund, and the trigger bot does it on its weekday run. The USDG goes back to the sender only. See <a href="#gifts">Gift boxes</a>.</p>
 
   <h2>Why did my recurring buy not run?</h2>
-  <p>Common reasons: it was not due yet, the price feed was older than 26 hours (weekends and holidays), your wallet did not have enough USDG that day, the approval you gave is used up, or the plan already made its last buy (plans have 1 to 520 buys and then end). The trigger bot runs on weekdays at 16:00 UTC, and you can run a due buy yourself.</p>
+  <p>Common reasons: it was not due yet, the price feed was older than 26 hours (weekends and holidays), your wallet did not have enough USDG that day, the approval you gave is used up, or the plan already made its last buy (plans have 1 to 520 buys and then end). The trigger bot checks every 15 minutes on weekdays (none at weekends), and you can run a due buy yourself.</p>
 
   <h2>Why is my borrow refused?</h2>
   <p>The Morpho markets SaveEZ uses are small and mostly borrowed already, so only a small amount is free to borrow at a time. A borrow is also refused if it would put your loan below the risk level you chose, or above your vault's safety cap. The SPCX, GOOGL and AAPL markets also stop lending while their price oracle refuses to price (for example after a very long market closure).</p>

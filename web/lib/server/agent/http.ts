@@ -1,4 +1,6 @@
 import { NETWORK_INFO } from "./env.ts";
+import { AGENT_RULES, rateLimitExhausted, rateLimitPolicy } from "./limit.ts";
+import type { Rule } from "../rate-limit.ts";
 
 /**
  * Response helpers for the agent surface. Wildcard CORS is used ONLY for static discovery documents
@@ -11,7 +13,19 @@ export const PUBLIC_CORS: Record<string, string> = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "Accept, Content-Type",
   "Access-Control-Max-Age": "86400",
+  "Access-Control-Expose-Headers": "RateLimit-Policy, RateLimit, Retry-After, x-markdown-tokens",
 };
+
+/**
+ * `RateLimit-Policy` headers for agent answers, by surface. Read GETs: 120 a minute (the same numbers
+ * as proxy.ts's read rule when the account database counts them). prepare_*: the shared 20 a minute.
+ * MCP and A2A: messages, plus prepare_* calls inside them.
+ */
+export const RATE_POLICY = {
+  read: { "RateLimit-Policy": rateLimitPolicy(AGENT_RULES.read) },
+  prepare: { "RateLimit-Policy": rateLimitPolicy(AGENT_RULES.prepare) },
+  rpc: { "RateLimit-Policy": rateLimitPolicy(AGENT_RULES.rpc, AGENT_RULES.prepare) },
+} satisfies Record<string, Record<string, string>>;
 
 const DISCOVERY_CACHE = "public, max-age=300, s-maxage=3600";
 
@@ -68,8 +82,11 @@ export function agentJson(body: unknown, status = 200, opts: { cors?: boolean; h
 export const tooManyMessage = (retryAfter: number) =>
   `Too many requests. Wait ${retryAfter} seconds and try again (limits per client: prepare_* 20 calls a minute across REST, MCP and A2A; read tools 120 a minute; MCP/A2A 60 messages a minute, every message in a batch counts).`;
 
-export const tooMany = (retryAfter: number) =>
-  agentJson({ ok: false, network: NETWORK_INFO, error: tooManyMessage(retryAfter), code: "rate_limited", retryAfterSeconds: retryAfter }, 429, { headers: { "Retry-After": String(retryAfter) } });
+/** A 429 in the agent error shape. With `rule`, also the IETF RateLimit and RateLimit-Policy fields for it. */
+export const tooMany = (retryAfter: number, rule?: Rule) =>
+  agentJson({ ok: false, network: NETWORK_INFO, error: tooManyMessage(retryAfter), code: "rate_limited", retryAfterSeconds: retryAfter }, 429, {
+    headers: { "Retry-After": String(retryAfter), ...(rule ? { RateLimit: rateLimitExhausted(rule, retryAfter), "RateLimit-Policy": rateLimitPolicy(rule) } : {}) },
+  });
 
 /** The same, shaped as a JSON-RPC error for /mcp and /a2a. */
 export const tooManyRpc = (retryAfter: number) =>

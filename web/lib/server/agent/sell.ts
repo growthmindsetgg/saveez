@@ -21,8 +21,10 @@ import {
   limitVsPriceBps,
   marketSellCalls,
   MIN_KEEPER_ORDER_USDC,
+  holdingOf,
   orderFunding,
-  ordersLeftShort,
+  ordersToFree,
+  overAvailableText,
   statusOf,
   vsPriceLabel,
   walletOrderNeed,
@@ -333,14 +335,7 @@ export async function prepareSellTool(tool: "prepare_sell" | "prepare_limit_sell
   if (pos.transfersPaused) return fail("refused", `Transfers of ${sym} are paused by its issuer right now, so it cannot be sold. Nothing is lost: it is still the person's, and selling works again once the pause ends.`);
   const balance = input.source === "vault" ? pos.idle : pos.wallet;
   const where = input.source === "vault" ? "free in the vault (stock locked as loan collateral never counts)" : "in the wallet";
-  const amount = input.amount !== undefined ? parseUnits(input.amount, asset.decimals) : amountOfPercent(balance, input.percent ?? 0);
-  if (amount <= 0n) return fail("refused", `The wallet has no ${sym} ${where} to sell.`, { hint: "get_portfolio shows where the person's tokens are (inVault, inWallet, locked)." });
-  if (input.percent !== undefined) interpreted.push(`percent: ${input.percent}% of ${fmtAsset(balance, asset.decimals)} ${sym} ${input.source === "vault" ? "in the vault" : "in the wallet"} -> ${fmtAsset(amount, asset.decimals)} ${sym}`);
-  if (amount > balance) {
-    return fail("refused", `That is more ${sym} than is ${where}: ${fmtAsset(balance, asset.decimals)} ${sym}.`, { hint: `Sell at most ${fmtAsset(balance, asset.decimals).replace(/,/g, "")}, or use percent: 100.` });
-  }
-  if (limit && amount >= 1n << 128n) return fail("invalid_input", "That amount is too large for one order.");
-
+  // The open orders first: what they hold is not available (the Sell page's exchange model, lib/sell.ts holdingOf).
   let sell: SellState;
   try {
     sell = await chain.sellState(wallet, state.vault, input.source === "wallet" ? [asset.token] : []);
@@ -350,6 +345,30 @@ export async function prepareSellTool(tool: "prepare_sell" | "prepare_limit_sell
   if (limit && sell.orders.length >= MAX_OPEN_ORDERS) {
     return fail("refused", `This wallet already has ${MAX_OPEN_ORDERS} open sell orders, the most allowed. Cancel one first (prepare_cancel_order).`);
   }
+  const holding = holdingOf(sell.orders, asset.token, input.source, balance, nowSec);
+  const fmt = (v: bigint) => fmtAsset(v, asset.decimals).replace(/,/g, "");
+  const amount = input.amount !== undefined ? parseUnits(input.amount, asset.decimals) : amountOfPercent(holding.available, input.percent ?? 0);
+  if (input.percent !== undefined)
+    interpreted.push(
+      `percent: ${input.percent}% of the ${fmt(holding.available)} ${sym} available ${input.source === "vault" ? "in the vault" : "in the wallet"}${holding.reserved > 0n ? ` (${fmt(holding.reserved)} more is held by open orders)` : ""} -> ${fmt(amount)} ${sym}`,
+    );
+  // Above Available because open orders hold the rest: the Sell page's own sentence, and the orders to cancel.
+  const held = overAvailableText(amount > 0n ? amount : 1n, holding, sym, asset.decimals);
+  if (held) {
+    // Nothing available at all (for example percent "all" with every token held): every order that holds tokens.
+    const free = amount > 0n ? (ordersToFree(sell.orders, asset.token, input.source, balance, amount > balance ? balance : amount, nowSec) ?? holding.funded) : holding.funded;
+    const ids = free.map((o) => o.id.toString());
+    return fail("refused", held, {
+      hint: `Sell at most ${fmt(holding.available)}, or ask the person whether to cancel first: prepare_cancel_order { "wallet": "${wallet}", "orderIds": ${JSON.stringify(ids)} } frees it. Cancelling is an exit and is never blocked.`,
+      available: { total: fmt(holding.total), inOpenOrders: fmt(holding.reserved), available: fmt(holding.available) },
+      ordersToCancel: ids,
+    });
+  }
+  if (amount <= 0n) return fail("refused", `The wallet has no ${sym} ${where} to sell.`, { hint: "get_portfolio shows where the person's tokens are (inVault, inWallet, locked)." });
+  if (amount > balance) {
+    return fail("refused", `That is more ${sym} than is ${where}: ${fmt(balance)} ${sym}.`, { hint: `Sell at most ${fmt(balance)}, or use percent: 100.` });
+  }
+  if (limit && amount >= 1n << 128n) return fail("invalid_input", "That amount is too large for one order.");
   const setup = {
     source: input.source,
     vault: state.vault,
@@ -413,7 +432,11 @@ export async function prepareSellTool(tool: "prepare_sell" | "prepare_limit_sell
       { label: "Expires", value: expiresAt ? new Date(expiresAt * 1000).toISOString() : "Never (until you cancel it)" },
     );
     fees.slippage = `A fill never goes below the limit (${usd(total)} ${CASH_SYMBOL} in total), nor more than ${input.slippageBps / 100}% below the reference price after the exchange fee (the SaveEZ keeper is also held to its own fixed cap).`;
-    risks.push(LIMIT_NOTE, "An order is not a reservation: if the tokens are moved, locked as collateral or sold before it fills, the fill fails and the order stays open until it is cancelled or expires.", MARKET_CLOSED_NOTE);
+    risks.push(
+      LIMIT_NOTE,
+      "SaveEZ holds the amount for this order (the Sell page, chat and these tools keep it out of what is available to sell, withdraw or lock), but nothing locks it on chain: if the tokens leave the wallet another way before it fills, the fill fails and the order shows Can't fill until it is cancelled or expires.",
+      MARKET_CLOSED_NOTE,
+    );
     if (vs !== undefined && vs <= 0) risks.unshift(`The limit is at or below the price now (${vsPriceLabel(vs)}), so the order can fill right away at about the market price.`);
     // Audit S-08: the keeper skips orders under 1 USDG, and an unread keeper setting is "could not read", never "on".
     risks.push(
@@ -434,18 +457,11 @@ export async function prepareSellTool(tool: "prepare_sell" | "prepare_limit_sell
     notes.push("First sale from this vault: step 1 switches selling on for the vault (EmployeeVault.setSellRouter with the deployed SellRouter). It stays on until the person switches it off on the Sell page; while on, SellRouter can take free vault stock only for sales the person asked for or orders they placed. Collateral, cash and the earning position are never reachable.");
     risks.push("Switching selling on is a standing permission for the deployed SaveEZ SellRouter only. Switch it off on the Sell page when no longer selling from the vault.");
   }
-  // Audit S-06: open orders this sale (or this order filling first) leaves unable to fill.
-  const left = ordersLeftShort(sell.orders, asset.token, input.source, balance - amount, nowSec);
-  if (left.length > 0) {
-    const ids = left.map((o) => o.id.toString());
-    risks.unshift(
-      `This leaves ${left.length === 1 ? "an open order" : `${left.length} open orders`} for ${sym} from the ${input.source} unable to fill (order ${ids.join(", ")}): there would not be enough ${sym} left. Ask the person whether to cancel ${left.length === 1 ? "it" : "them"} (prepare_cancel_order).`,
-    );
-    extra.ordersLeftUnableToFill = ids;
-  }
+  // The exchange model: the amount never exceeds Available, so every open order keeps the tokens it holds.
+  extra.available = { total: fmt(holding.total), inOpenOrders: fmt(holding.reserved), available: fmt(holding.available), afterThis: fmt(holding.available - amount) };
   if (input.source === "wallet") {
     const need = walletOrderNeed(sell.orders, asset.token);
-    if (need > 0n && left.length === 0) notes.push(`The approval also covers ${fmtAsset(need, asset.decimals)} ${sym} for the wallet's other open wallet orders, so they can still fill.`);
+    if (need > 0n) notes.push(`The approval also covers ${fmtAsset(need, asset.decimals)} ${sym} for the wallet's other open wallet orders, so they can still fill.`);
   }
   if (input.proceedsTo === "vault" && !state.vault) notes.push("The wallet has no vault yet: SellRouter creates it in the same transaction and the cash lands there.");
   risks.push("Robinhood stock tokens carry issuer controls: the issuer can pause a token, block an address or burn tokens from any address.", "Nothing here is investment advice.");
@@ -589,7 +605,8 @@ export async function getOrdersTool(walletInput: string, chain: ChainReader, now
     return chainDown();
   }
   // Audit S-02: SellRouter.canFill reports a price or limit problem before the balance, so an order whose
-  // tokens are gone can read "waiting for the price". The free balance decides "can't fill" here.
+  // tokens are gone can read "waiting for the price". The shared allocation decides "can't fill" here
+  // (lib/sell.ts: the free balance goes to the oldest orders first; the keeper skips exactly the same ones).
   const funding = orderFunding(
     sell.orders,
     (token, src) => {
@@ -608,14 +625,17 @@ export async function getOrdersTool(walletInput: string, chain: ChainReader, now
     const sym = a ? baseTicker(a) : "tokens";
     const text =
       f?.state === "short"
-        ? `Can't fill: not enough ${sym} in the ${accountOf(o.source)} (it has ${a ? fmtAsset(f.free, a.decimals) : f.free.toString()}, this order sells ${a ? fmtAsset(o.amount, a.decimals) : o.amount.toString()}). Cancel it, or move tokens back.`
+        ? f.free >= o.amount
+          ? `Can't fill: older orders already hold the ${sym} in the ${accountOf(o.source)}. Cancel this one, or one of them.`
+          : `Can't fill: not enough ${sym} in the ${accountOf(o.source)} (it has ${a ? fmtAsset(f.free, a.decimals) : f.free.toString()}, this order sells ${a ? fmtAsset(o.amount, a.decimals) : o.amount.toString()}). Cancel it, or move tokens back.`
         : code
           ? FILL_CHECK_TEXT[code]
           : "Could not check this order right now.";
     return {
       ...line,
       canFill: f ? f.state === "ok" : null,
-      ...(f?.state === "together" ? { fundingNote: `Fits alone, but together with older orders for ${sym} it needs more than the free balance: not all of them can fill.` } : {}),
+      // "Reserved for this order" on the Sell page: true when the free balance covers it under the shared allocation.
+      reservedForThisOrder: f ? f.state === "ok" : null,
       fillCheck: code
         ? { code, text, ...(c && c.minUsdcOut > 0n ? { minimumUsdg: usd(c.minUsdcOut) } : {}), checkedFor: sell.keeperAllowed === true ? "the SaveEZ keeper" : "the wallet owner" }
         : { code: "Unknown", text },
@@ -635,7 +655,7 @@ export async function getOrdersTool(walletInput: string, chain: ChainReader, now
       ? `${wallet} has ${n} open sell order${n === 1 ? "" : "s"} on ${NAME}${expired ? ` (${expired} expired, to cancel)` : ""}. ${sell.keeperAllowed === undefined ? "Could not read whether the SaveEZ keeper may fill them." : `The SaveEZ keeper is ${sell.keeperAllowed ? "allowed" : "switched off"} to fill them.`} Selling from the vault is ${sell.vaultSellOn ? "switched on" : "switched off"}.`
       : `${wallet} has no open sell orders on ${NAME}. Selling from the vault is ${sell.vaultSellOn ? "switched on" : "switched off"}.`,
     orders,
-    note: `Limit prices and amounts are in ${CASH_SYMBOL} per token and tokens. Orders are all or nothing and fill only when the price reaches the limit; the tokens stay where they are until then. Public on-chain data, read only.`,
+    note: `Limit prices and amounts are in ${CASH_SYMBOL} per token and tokens. Orders are all or nothing and fill only when the price reaches the limit. Until then the tokens stay where they are, and SaveEZ holds each order's amount out of what is available to sell, withdraw or lock (reservedForThisOrder). Public on-chain data, read only.`,
     viewUrl: `${site}/sell`,
     nextActions: n
       ? [`prepare_cancel_order { "wallet": "${wallet}", "orderIds": ["${orders[0].id}"] } cancels one order, or { "all": true } cancels all (an exit, never blocked).`]

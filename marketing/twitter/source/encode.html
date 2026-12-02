@@ -1,0 +1,42 @@
+<!doctype html><html><body style="margin:0;background:#111"><canvas id="c" width="1280" height="720"></canvas><script src="mp4mux.js"></script><script>
+window.probe=()=>['video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.4d0028','video/mp4;codecs=avc1.42E01F','video/mp4','video/webm;codecs=vp9'].map(t=>[t,MediaRecorder.isTypeSupported(t)]);
+window.encode=async(n,fps,type)=>{
+  const c=document.getElementById('c'),x=c.getContext('2d');
+  const first=await createImageBitmap(await (await fetch('frames/f0000.png')).blob()); x.drawImage(first,0,0);
+  const stream=c.captureStream(0); const track=stream.getVideoTracks()[0];
+  const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:8_000_000}); const chunks=[];
+  rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  const done=new Promise(r=>rec.onstop=r);
+  // pre-decode a small lookahead
+  const get=async i=>createImageBitmap(await (await fetch('frames/f'+String(i).padStart(4,'0')+'.png')).blob());
+  let next=get(0);
+  rec.start();
+  const t0=performance.now(); const dt=1000/fps;
+  for(let i=0;i<n;i++){
+    const bmp=await next; if(i+1<n) next=get(i+1);
+    const target=t0+i*dt; while(performance.now()<target) await new Promise(r=>setTimeout(r,1));
+    x.drawImage(bmp,0,0); bmp.close(); track.requestFrame();
+  }
+  await new Promise(r=>setTimeout(r,dt*2)); rec.stop(); await done;
+  const blob=new Blob(chunks,{type}); const buf=await blob.arrayBuffer();
+  await fetch('/save',{method:'POST',body:buf}); return blob.size;
+};
+
+window.encode2=async(n,fps)=>{
+  const samples=[]; let avcC=null, err=null, cs=null;
+  const enc=new VideoEncoder({output:(chunk,meta)=>{ if(meta&&meta.decoderConfig&&meta.decoderConfig.description&&!avcC){ avcC=new Uint8Array(meta.decoderConfig.description); cs=meta.decoderConfig.colorSpace||null; } const d=new Uint8Array(chunk.byteLength); chunk.copyTo(d); samples.push({data:d,key:chunk.type==='key',ts:chunk.timestamp}); }, error:e=>err=String(e)});
+  const cfg={codec:'avc1.640028',width:1280,height:720,bitrate:7_000_000,framerate:fps,avc:{format:'avc'},latencyMode:'quality'};
+  const sup=await VideoEncoder.isConfigSupported(cfg); if(!sup.supported) return 'unsupported';
+  enc.configure(cfg);
+  for(let i=0;i<n;i++){
+    const bmp=await createImageBitmap(await (await fetch('frames/f'+String(i).padStart(4,'0')+'.png')).blob());
+    const vf=new VideoFrame(bmp,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
+    enc.encode(vf,{keyFrame:i%60===0}); vf.close(); bmp.close();
+    while(enc.encodeQueueSize>8) await new Promise(r=>setTimeout(r,5));
+  }
+  await enc.flush(); if(err) return err; if(!avcC) return 'no avcC';
+  samples.sort((a,b)=>a.ts-b.ts);
+  const mp4=muxMp4({w:1280,h:720,timescale:30000,delta:Math.round(30000/fps),samples,avcC,colorSpace:cs});
+  await fetch('/save',{method:'POST',body:mp4}); return {bytes:mp4.length,samples:samples.length,keys:samples.filter(s=>s.key).length,colorSpace:cs&&{primaries:cs.primaries,transfer:cs.transfer,matrix:cs.matrix,fullRange:cs.fullRange}};
+};
+</script></body></html>

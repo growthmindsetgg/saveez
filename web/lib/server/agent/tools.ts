@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseAction } from "../../chat/intent.ts";
 import { EXPLANATIONS } from "../../chat/tools.ts";
 import { ASSETS, BORROW_CANDIDATES, BORROW_FEE_BPS, EARN_FEE_BPS, SELL_ROUTER, SIP_FEE_BPS, feeLabel, type Asset } from "../../contracts.ts";
-import { DEFAULT_SELL_SLIPPAGE_BPS, LIMIT_NOTE, MARKET_CLOSED_NOTE, MAX_OPEN_ORDERS, MAX_ORDER_EXPIRY_DAYS, MAX_SELL_SLIPPAGE_BPS } from "../../sell.ts";
+import { DEFAULT_SELL_SLIPPAGE_BPS, LIMIT_NOTE, MARKET_CLOSED_NOTE, MAX_OPEN_ORDERS, MAX_ORDER_EXPIRY_DAYS, MAX_SELL_SLIPPAGE_BPS, holdingOf, type OpenOrder } from "../../sell.ts";
 import { CASH } from "../../network.ts";
 import { assetValue, fmtAsset, fmtHealth, fmtPrice, fmtUsdc } from "../../format.ts";
 import { BADGES, STREAK_GRACE_DAYS, XP_RULES, gameState, planStreak, streakFor, titleFor, xpExplanationText, xpGuide, type GameInput, type PlanRuns } from "../../game.ts";
@@ -382,7 +382,7 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
     name: "get_portfolio",
     title: "Get a wallet's SaveEZ portfolio",
     readOnly: true,
-    description: `Use to see what a wallet holds in SaveEZ on ${NET}: ${CASH_SYMBOL} in the wallet and vault, ${CASH_SYMBOL} earning interest, each asset (in the vault, in the wallet, locked as collateral), loans and recurring plans, with USD values and totals. Public on-chain data, read only, no sign-in.${UNTIL_LAUNCH}`,
+    description: `Use to see what a wallet holds in SaveEZ on ${NET}: ${CASH_SYMBOL} in the wallet and vault, ${CASH_SYMBOL} earning interest, each asset (in the vault, in the wallet, locked as collateral, held by open sell orders and available now), loans and recurring plans, with USD values and totals. Public on-chain data, read only, no sign-in.${UNTIL_LAUNCH}`,
     example: { wallet: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" },
   },
   get_progress: {
@@ -438,14 +438,14 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
     name: "prepare_sell",
     title: "Prepare a sale now",
     readOnly: false,
-    description: `Use when the person wants to sell a stock or ETF now ("sell 2 NVDA", "sell half my Apple"). Sells \`amount\` tokens (or \`percent\` of the holding) from the wallet's own vault (default) or the wallet itself through the SaveEZ SellRouter, for ${CASH_SYMBOL} that goes to the vault or the wallet (default: where the tokens were), never anywhere else. The minimum is the Chainlink reference value minus the exchange fee minus \`slippageBps\` (default 1%), checked on chain. The first sale from a vault adds a step that switches selling on for it (EmployeeVault.setSellRouter, a standing permission for the deployed SellRouter only, which the person can switch off on the Sell page); a sale from the wallet adds an exact token approval. ${MARKET_CLOSED_NOTE} No SaveEZ fee. ${SELL_EXIT} ${UNSIGNED}${SELL_UNTIL_LAUNCH}`,
+    description: `Use when the person wants to sell a stock or ETF now ("sell 2 NVDA", "sell half my Apple"). Sells \`amount\` tokens (or \`percent\` of what is available) from the wallet's own vault (default) or the wallet itself through the SaveEZ SellRouter, for ${CASH_SYMBOL} that goes to the vault or the wallet (default: where the tokens were), never anywhere else. The minimum is the Chainlink reference value minus the exchange fee minus \`slippageBps\` (default 1%), checked on chain. The first sale from a vault adds a step that switches selling on for it (EmployeeVault.setSellRouter, a standing permission for the deployed SellRouter only, which the person can switch off on the Sell page); a sale from the wallet adds an exact token approval. What open sell orders hold is not available (the Sell page's Total, In open orders and Available): an amount above Available is refused with \`ordersToCancel\`, and the person cancels those first. ${MARKET_CLOSED_NOTE} No SaveEZ fee. ${SELL_EXIT} ${UNSIGNED}${SELL_UNTIL_LAUNCH}`,
     example: { wallet: WALLET_PLACEHOLDER, ticker: "NVDA", amount: "2" },
   },
   prepare_limit_sell: {
     name: "prepare_limit_sell",
     title: "Prepare a limit sell order",
     readOnly: false,
-    description: `Use when the person wants to sell only at a price ("sell my AAPL if it reaches 400"). Places a limit sell order: sell all of \`amount\` tokens (or \`percent\` of the holding) once it gets at least \`limitPrice\` ${CASH_SYMBOL} per token, optionally expiring after \`expiresInDays\` (up to ${MAX_ORDER_EXPIRY_DAYS}). ${LIMIT_NOTE} The SaveEZ keeper fills it when the price is reached (the person can switch the keeper off); a fill never goes below the limit. At most ${MAX_OPEN_ORDERS} open orders per wallet. Same first-time steps as prepare_sell. get_orders shows open orders, prepare_cancel_order cancels them. No SaveEZ fee. ${SELL_EXIT} ${UNSIGNED}${SELL_UNTIL_LAUNCH}`,
+    description: `Use when the person wants to sell only at a price ("sell my AAPL if it reaches 400"). Places a limit sell order: sell all of \`amount\` tokens (or \`percent\` of what is available, at most Available) once it gets at least \`limitPrice\` ${CASH_SYMBOL} per token, optionally expiring after \`expiresInDays\` (up to ${MAX_ORDER_EXPIRY_DAYS}). ${LIMIT_NOTE} The SaveEZ keeper fills it when the price is reached (the person can switch the keeper off); a fill never goes below the limit. At most ${MAX_OPEN_ORDERS} open orders per wallet. Same first-time steps as prepare_sell. get_orders shows open orders, prepare_cancel_order cancels them. No SaveEZ fee. ${SELL_EXIT} ${UNSIGNED}${SELL_UNTIL_LAUNCH}`,
     example: { wallet: WALLET_PLACEHOLDER, ticker: "AAPL", amount: "1", limitPrice: "400" },
   },
   prepare_borrow: {
@@ -534,6 +534,10 @@ export type ToolError = {
   jurisdiction?: { country: string | null; status: string };
   /** With code rate_limited: seconds to wait. */
   retryAfterSeconds?: number;
+  /** prepare_sell / prepare_limit_sell above Available: the Sell page's three numbers for that asset and place. */
+  available?: { total: string; inOpenOrders: string; available: string };
+  /** prepare_sell / prepare_limit_sell above Available: the open orders whose cancel frees the amount asked. */
+  ordersToCancel?: string[];
 };
 export type ToolResult = { ok: true; network: typeof NETWORK_INFO; [k: string]: unknown } | ToolError;
 
@@ -1023,7 +1027,7 @@ export async function runTool(name: string, args: unknown, deps: AgentDeps, opts
       return ok({ ...echo, topic, text: explainText(topic), ...(topic === "xp" ? { xp: xpGuide(), rulesUrl: `${site}/xp` } : {}) });
     }
     case "get_portfolio":
-      return portfolio(input.wallet as string, deps, site);
+      return portfolio(input.wallet as string, deps, site, nowSec);
     case "get_progress":
       return progress(input.wallet as string, deps, site, nowSec);
     case "get_points": {
@@ -1178,7 +1182,7 @@ async function quote(t: string, amount: string, deps: AgentDeps, echo: { interpr
   });
 }
 
-async function portfolio(walletInput: string, deps: AgentDeps, site: string): Promise<ToolResult> {
+async function portfolio(walletInput: string, deps: AgentDeps, site: string, nowSec: number): Promise<ToolResult> {
   const deployed = contractsDeployed();
   if (!deployed.ok) return notDeployedError(deployed.reason);
   const w = normalizeWallet(walletInput);
@@ -1190,6 +1194,17 @@ async function portfolio(walletInput: string, deps: AgentDeps, site: string): Pr
     return toolError("chain_unavailable", `Could not read ${NETWORK_INFO.name} right now. Try again in a moment.`);
   }
   const usd = (v: bigint) => fmtUsdc(v).replace(/,/g, "");
+  // Open sell orders hold part of the free balance (the Sell page's exchange model, lib/sell.ts holdingOf):
+  // per place, Total = In open orders + Available. Before SellRouter is deployed nothing is held. A failed
+  // order read gives null for both fields, never the whole balance as available.
+  let orders: OpenOrder[] | undefined = [];
+  if (SELL_ROUTER) {
+    try {
+      orders = (await deps.chain.sellState(w, s.vault, [])).orders;
+    } catch {
+      orders = undefined;
+    }
+  }
   let assetsUsd = 0n;
   let debtUsd = 0n;
   const holdings = s.positions
@@ -1200,6 +1215,9 @@ async function portfolio(walletInput: string, deps: AgentDeps, site: string): Pr
       assetsUsd += (vaultValue ?? 0n) + (walletValue ?? 0n);
       debtUsd += p.debt + p.fee;
       const loan = usd(p.debt + p.fee);
+      const fmt = (v: bigint) => fmtAsset(v, p.asset.decimals);
+      const vh = orders ? holdingOf(orders, p.asset.token, "vault", p.idle, nowSec) : undefined;
+      const wh = orders ? holdingOf(orders, p.asset.token, "wallet", p.wallet, nowSec) : undefined;
       return {
         ticker: baseTicker(p.asset),
         name: p.asset.name,
@@ -1208,6 +1226,10 @@ async function portfolio(walletInput: string, deps: AgentDeps, site: string): Pr
         inVault: fmtAsset(p.idle, p.asset.decimals),
         inWallet: fmtAsset(p.wallet, p.asset.decimals),
         locked: fmtAsset(p.collateral, p.asset.decimals),
+        // Held by open limit sell orders, per place (not available to sell, withdraw, lock or send until they fill or are cancelled).
+        inOpenOrders: vh && wh ? { vault: fmt(vh.reserved), wallet: fmt(wh.reserved) } : null,
+        // What a sale, a withdrawal, a lock or a send may use now, per place (inVault / inWallet minus inOpenOrders).
+        available: vh && wh ? { vault: fmt(vh.available), wallet: fmt(wh.available) } : null,
         vaultValueUsd: vaultValue !== undefined ? usd(vaultValue) : null,
         walletValueUsd: walletValue !== undefined ? usd(walletValue) : null,
         loanUsdg: loan,
@@ -1246,7 +1268,8 @@ async function portfolio(walletInput: string, deps: AgentDeps, site: string): Pr
     earningUsdc: usd(earning),
     holdings,
     viewUrl: `${site}/dashboard?view=${w}`,
-    note: `Public on-chain data for this address. Amounts ending in Usdg are ${CASH_SYMBOL} (fields ending in Usdc are the same values under their old names). Token amounts are in token units; USD values use the on-chain Chainlink price. viewUrl opens the same portfolio read-only in the SaveEZ app.`,
+    ...(orders ? {} : { openOrdersRead: false }),
+    note: `Public on-chain data for this address.${orders ? "" : " The open sell orders could not be read, so inOpenOrders and available are null: do not treat inVault or inWallet as available."} inVault (free in the vault) and inWallet are totals; inOpenOrders is what open limit sell orders hold there and available is the rest, what can be sold, withdrawn, locked or sent now. Amounts ending in Usdg are ${CASH_SYMBOL} (fields ending in Usdc are the same values under their old names). Token amounts are in token units; USD values use the on-chain Chainlink price. viewUrl opens the same portfolio read-only in the SaveEZ app.`,
   });
 }
 

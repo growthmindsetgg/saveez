@@ -97,7 +97,6 @@
     <li><strong>Liquidation.</strong> A loan whose health falls below 1.00 can be liquidated. Prices can jump when markets reopen after a weekend. The emergency rule only acts when a salary is claimed.</li>
     <li><strong>Pool depth.</strong> Recurring buys go to one Uniswap v3 pool per asset. A 10,000 USDG buy costs about 0.2% to 6% in price impact depending on the asset.</li>
     <li><strong>The interest vault has a curator.</strong> Idle USDG earns in the Steakhouse USDG vault (a Morpho Vault V2). Its curator chooses where the money is lent and can raise its fees; withdrawals can fail while its markets are fully borrowed.</li>
-    <li><strong>No sell route yet.</strong> You can withdraw tokens to your wallet and sell them elsewhere.</li>
     <li><strong>Key loss.</strong> A vault has one owner key and no recovery.</li>
     <li><strong>The database is a normal web service.</strong> Names, team lists (including salaries the employer typed in), attendance and gift messages are only as private as that database and its keys.</li>
     <li><strong>Prices can fall a lot.</strong> Stocks and ETFs can lose much of their value, and tokens add smart contract, issuer and liquidity risk. The app gives information, not investment advice.</li>
@@ -107,7 +106,7 @@
   <p>From the security checklist, still open at the time of writing:</p>
   <ul>
     <li><strong>An independent audit</strong> of the contracts and the app's money paths.</li>
-    <li><strong>Trigger bot throughput.</strong> The bot runs once each weekday and sends at most 25 transactions per run, shared fairly between paydays, buys and gift refunds. With many users, some due items wait for a later run (you can always run your own).</li>
+    <li><strong>Trigger bot throughput.</strong> The bot checks every 15 minutes on weekdays and works through what is due in pages of at most 25 transactions, up to 100 per run and a daily cap, shared fairly between paydays, buys, gift refunds and order fills. A load test with many users is still to be done (you can always run your own due buy).
     <li><strong>Uncapped portfolio reads.</strong> Some reads load every entry for a wallet, such as every payroll schedule it belongs to. That can get slow for very busy wallets.</li>
     <li><strong>Dependency upgrade</strong> to wagmi 3, which clears known issues in wallet add-ons SaveEZ does not use.</li>
     <li><strong>Jurisdiction.</strong> A legal review of who may use the site, the self-declaration, the agent confirmation and the decision on unknown countries.</li>

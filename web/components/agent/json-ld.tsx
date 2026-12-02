@@ -1,5 +1,6 @@
 import { BRAND } from "@/lib/brand";
 import { SIP_FEE_BPS, feeLabel } from "@/lib/contracts";
+import { faqPageData } from "@/lib/landing-faq";
 import { CASH, NETWORK_NAME } from "@/lib/network";
 
 /**
@@ -42,6 +43,15 @@ export function JsonLd() {
       },
     ],
   };
-  // "<" is escaped so the JSON can never close the script tag.
+  return <LdScript data={data} />;
+}
+
+/** Home page only (Google's rule: FAQ markup must match questions visible on that page). */
+export function FaqJsonLd({ recurringFee }: { recurringFee: string }) {
+  return <LdScript data={faqPageData(recurringFee)} />;
+}
+
+/** "<" is escaped so the JSON can never close the script tag. */
+function LdScript({ data }: { data: unknown }) {
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />;
 }

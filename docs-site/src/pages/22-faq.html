@@ -56,7 +56,7 @@
   <p>No. New buys always land free. You lock them yourself. The only automatic lock is the optional emergency rule, and only when a payday is claimed.</p>
 
   <h2>What does it cost?</h2>
-  <p>One-time buys, gifts and withdrawals are free. Recurring buys cost 0.15%, loans 0.1% a year on top of Morpho's interest, and earning interest 0.1% a year taken from the interest. You also pay Robinhood Chain's small gas fee in ETH. See <a href="#fees">Fees</a>.</p>
+  <p>One-time buys, selling, gifts, withdrawals and collecting your pay are free. Recurring buys cost 0.15%, loans 0.1% a year on top of Morpho's interest, and earning interest 0.1% a year taken only from the interest. You also pay Robinhood Chain's small gas fee in ETH. See <a href="#fees">Fees</a>.</p>
 
   <h2>Is the research investment advice?</h2>
   <p>No. It is general research for every reader, with sources for every number and a scorecard that keeps wrong calls. It does not give advice for one person: each asset gets a general view (Accumulate, Hold, Reduce or Avoid new buys) and the report has example ideas, but nothing is tailored to you. See <a href="#research">Research</a>.</p>
@@ -71,7 +71,7 @@
   <p>After it expires (7, 30 or 90 days), anyone can trigger the refund, and the trigger bot does it on its weekday run. The USDG goes back to the sender only. See <a href="#gifts">Gift boxes</a>.</p>
 
   <h2>Why did my recurring buy not run?</h2>
-  <p>Common reasons: it was not due yet, the price feed was older than 26 hours (weekends and holidays), your wallet did not have enough USDG that day, the approval you gave is used up, or the plan already made its last buy (plans have 1 to 520 buys and then end). The trigger bot runs on weekdays at 16:00 UTC, and you can run a due buy yourself.</p>
+  <p>Common reasons: it was not due yet, the price feed was older than 26 hours (weekends and holidays), your wallet did not have enough USDG that day, the approval you gave is used up, or the plan already made its last buy (plans have 1 to 520 buys and then end). The trigger bot checks every 15 minutes on weekdays (none at weekends), and you can run a due buy yourself.</p>
 
   <h2>Why is my borrow refused?</h2>
   <p>The Morpho markets SaveEZ uses are small and mostly borrowed already, so only a small amount is free to borrow at a time. A borrow is also refused if it would put your loan below the risk level you chose, or above your vault's safety cap. The SPCX, GOOGL and AAPL markets also stop lending while their price oracle refuses to price (for example after a very long market closure).</p>

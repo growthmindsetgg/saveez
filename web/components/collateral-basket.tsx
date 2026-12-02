@@ -31,7 +31,9 @@ import { LEVELS, createVaultCall, lockCalls, raiseCapCall, repayCalls, type Leve
 import { addValue, apyPpm, healthOf, liquidationCost, loanReduction, roomOf, splitRebalance, splitRepay, summarize, yearly, type Leg } from "@/lib/basket";
 import {
   basketLeg,
+  basketOf,
   borrowPartCalls,
+  freeIdle,
   freeTokens,
   legStatus,
   liquidationPrice,
@@ -44,11 +46,12 @@ import {
   repayAndUnlockCalls,
   type BorrowPos,
 } from "@/lib/borrow-legs";
-import { ADDR, BORROW_FEE_BPS, feeLabel, type Address } from "@/lib/contracts";
+import { ADDR, BORROW_FEE_BPS, feeLabel } from "@/lib/contracts";
 import { CASH, IS_TESTNET, NETWORK_NAME } from "@/lib/network";
 import { amountProblem, assetForUsdc, assetValue, fmtAsset, fmtHealth, fmtPrice, fmtUsdc, parseAmount, parseUsdc, usdcInput } from "@/lib/format";
 import { portfolioReady } from "@/lib/portfolio-ready";
-import { cancelOrdersCalls, ordersLeftShort, ordersWord, type OpenOrder } from "@/lib/sell";
+import { cancelOrdersCalls, holdingOf, lockReservedBlock } from "@/lib/sell";
+import { ReservedHint } from "@/components/app/reserved-hint";
 import type { useBorrowBasket } from "@/lib/useBorrowBasket";
 import type { Portfolio, Position } from "@/lib/usePortfolio";
 import type { useSellState } from "@/lib/useSellState";
@@ -252,7 +255,7 @@ export function CollateralBasket({
   initialTab?: Tab;
   /** The basket (lib/useBorrowBasket.ts): legs with each one's price status. */
   b: BasketState;
-  /** Open sell orders (lib/useSellState.ts), so locking can warn about orders left unable to fill. */
+  /** Open sell orders (lib/useSellState.ts): what they hold is not available to lock (lib/sell.ts holdingOf). */
   sell: Sell;
 }) {
   const viewer = useViewer();
@@ -264,7 +267,6 @@ export function CollateralBasket({
   const tagOf = (i: number) => (b.positions.filter((x) => x.asset.borrowable)[i]?.loanKnown === false ? "Not read" : basket.positions[i]?.oraclePaused === true ? "Paused" : "No price");
   const levelId = useId();
   const lockChoiceId = useId();
-  const cancelId = useId();
   const [tab, setTab] = useState<Tab>(initialTab);
   const [lockUsd, setLockUsd] = useState<Record<string, string>>({});
   const [borrowAmt, setBorrowAmt] = useState("");
@@ -274,16 +276,27 @@ export function CollateralBasket({
   const [repayAmt, setRepayAmt] = useState("");
   const [unlockSym, setUnlockSym] = useState<string | undefined>(undefined);
   const [unlockAmt, setUnlockAmt] = useState("");
-  const [cancelShort, setCancelShort] = useState(true);
   // "Everything free" locks the exact free balance (red audit R2-B10), not a dollar figure cut to cents.
   const [lockExact, setLockExact] = useState<ReadonlySet<string>>(new Set());
   // Set once a full repayment is confirmed on chain: shows the check until the next edit.
   const [repaidAll, setRepaidAll] = useState(false);
 
   // Only assets with a lending market can be locked and borrowed against (same order as the basket).
-  const basket = b.basket;
-  // The basket's own positions, with usePortfolio's per-asset `known` / `limitKnown` flags (one source of truth).
-  const positions = b.positions.filter((x) => x.asset.borrowable);
+  // The basket's own positions, with usePortfolio's per-asset `known` / `limitKnown` flags (one source of truth),
+  // and what open sell orders hold in each place: never offered for a lock (the exchange model). Orders not
+  // read yet hold nothing here, as on Take assets out.
+  const positions = b.positions
+    .filter((x) => x.asset.borrowable)
+    .map((x) =>
+      sell.known
+        ? {
+            ...x,
+            reservedIdle: holdingOf(sell.orders, x.asset.token, "vault", x.idle, b.now).reserved,
+            reservedWallet: holdingOf(sell.orders, x.asset.token, "wallet", x.wallet, b.now).reserved,
+          }
+        : x,
+    );
+  const basket = basketOf(positions, b.now);
   const legs = basket.legs;
   // Exits never wait for a price or another market (R2-A04, R2-B01): each loan counts once its own reads came back.
   const loanKnown = (x: { loanKnown?: boolean }) => x.loanKnown !== false && b.exit.settled;
@@ -313,23 +326,18 @@ export function CollateralBasket({
     if (lockExact.has(x.asset.symbol) && usd > 0n) wanted = free;
     const amount = wanted > free ? free : wanted;
     const value = x.price ? assetValue(amount, x.price, x.asset.decimals) : 0n;
-    const fromIdle = amount < x.idle ? amount : x.idle;
-    return { pos: x, usd, amount, value, fromIdle, fromWallet: amount - fromIdle, tooMuch: wanted > free + 1n };
+    const idle = freeIdle(x);
+    const fromIdle = amount < idle ? amount : idle;
+    // Above Available because open orders hold the rest: the shared line with one cancel action.
+    const block = wanted > free + 1n && sell.known ? lockReservedBlock(wanted, sell.orders, x.asset.token, x.idle, x.wallet, b.now, x.asset.symbol, x.asset.decimals) : undefined;
+    return { pos: x, usd, amount, value, fromIdle, fromWallet: amount - fromIdle, tooMuch: wanted > free + 1n, block };
   });
   const lockTotal = lockPlan.reduce((a, l) => a + l.value, 0n);
   const afterLock = summarize(
     legs.map((l, i) => addValue(l, lockPlan[i].value)),
     cap,
   );
-  // Audit S-01: locking takes tokens from the vault (idle) or the wallet; open orders selling them may no longer fill.
-  const shortFor = (locks: readonly { pos: { asset: { token: Address }; idle: bigint; wallet: bigint }; fromIdle: bigint; fromWallet: bigint }[]): OpenOrder[] =>
-    b.exit.settled && sell.known
-      ? locks.flatMap((l) => [
-          ...(l.fromIdle > 0n ? ordersLeftShort(sell.orders, l.pos.asset.token, "vault", l.pos.idle - l.fromIdle, b.now) : []),
-          ...(l.fromWallet > 0n ? ordersLeftShort(sell.orders, l.pos.asset.token, "wallet", l.pos.wallet - l.fromWallet, b.now) : []),
-        ])
-      : [];
-  const lockShort: OpenOrder[] = shortFor(lockPlan.filter((l) => l.amount > 0n));
+  const lockBlocks = lockPlan.filter((l) => l.block);
 
   // ---- borrow: one amount, split across the usable markets (lib/borrow-legs.ts planBorrow)
   const levelInfo = LEVELS.map((l) => {
@@ -350,8 +358,6 @@ export function CollateralBasket({
   const freeValueTotal = basket.positions.reduce((s, x, i) => s + (basket.status[i].usable && x.price ? assetValue(freeTokens(x), x.price, x.asset.decimals) : 0n), 0n);
   const canOfferLock = freeValueTotal > 0n && borrow > upTo;
   const afterBorrow = planOk ? summarize(planOk.after, planOk.capBps) : undefined;
-  // Red audit R2-B03 (rest of S-01): locking free stock in the same step can leave open sell orders unable to fill.
-  const borrowShort: OpenOrder[] = planOk ? shortFor(planOk.locks) : [];
 
   // ---- repay: riskiest first, counting each leg's fee (lib/basket.ts splitRepay)
   const repay = parseUsdc(repayAmt);
@@ -396,9 +402,12 @@ export function CollateralBasket({
     .map((x, i) => ({ key: x.asset.symbol, value: Number(legs[i].value), color: x.asset.color, label: x.asset.symbol }))
     .filter((x) => x.value > 0);
 
+  /** The same dollars of each stock, never more than what is available of it (that one then locks all of it). */
   function fillEach(dollars: string) {
-    setLockExact(new Set());
-    setLockUsd(Object.fromEntries(positions.filter((x) => freeTokens(x) > 0n && x.price).map((x) => [x.asset.symbol, dollars])));
+    const each = parseUsdc(dollars);
+    const rows = positions.filter((x) => freeTokens(x) > 0n && x.price).map((x) => ({ x, freeVal: assetValue(freeTokens(x), x.price!, x.asset.decimals) }));
+    setLockExact(new Set(rows.filter((r) => each >= r.freeVal).map((r) => r.x.asset.symbol)));
+    setLockUsd(Object.fromEntries(rows.map((r) => [r.x.asset.symbol, each >= r.freeVal ? usdcInput(r.freeVal) : dollars])));
   }
 
   function fillMax() {
@@ -430,13 +439,16 @@ export function CollateralBasket({
     return calls;
   }
 
+  /** "Cancel the order to free it": one tap, an exit. The typed amounts stay, so they fit once done. */
+  const freeByCancelling = (ids: bigint[]) =>
+    void tx.run(cancelOrdersCalls(ids, sell.orders, sell.allowanceOf), ids.length === 1 ? "Order cancelled. Its tokens are available again." : `${ids.length} orders cancelled. Their tokens are available again.`);
+
   async function doLock() {
     // The vault's address is known before it exists, so a first lock can create it in the same flow.
     const target = p.vault ?? p.predictedVault;
     if (!target || !me) return;
     const calls: Call[] = [];
     if (!p.vault) calls.push(createVaultCall(me));
-    if (cancelShort && lockShort.length > 0) calls.push(...cancelOrdersCalls([...new Set(lockShort.map((o) => o.id))], sell.orders, sell.allowanceOf));
     calls.push(...(await lockCallsFor(target, lockPlan.filter((l) => l.amount > 0n))));
     const lockLabel = `Lock $${fmtUsdc(lockTotal)} as collateral`;
     if (await tx.run(vaultBatch(target, calls, lockLabel), `Locked $${fmtUsdc(lockTotal)} as collateral.`)) {
@@ -448,7 +460,6 @@ export function CollateralBasket({
   async function doBorrow() {
     if (!vault || !me || !planOk) return;
     const calls: Call[] = [];
-    if (cancelShort && borrowShort.length > 0) calls.push(...cancelOrdersCalls([...new Set(borrowShort.map((o) => o.id))], sell.orders, sell.allowanceOf));
     if (planOk.raiseCap) calls.push(raiseCapCall(vault));
     calls.push(...(await lockCallsFor(vault, planOk.locks)));
     calls.push(...borrowPartCalls(vault, basket.positions, planOk.parts, me));
@@ -582,7 +593,11 @@ export function CollateralBasket({
   const repayUnlockReason =
     walletReason ?? (!vault ? "No vault yet" : repayUnlockPlan && shortOfCash(repayAllApproval(repayUnlockPlan.owed)) ? `Not enough ${CASH.symbol} in your wallet` : undefined);
   const lockIssue = Object.values(lockUsd).map((v) => amountProblem(v, CASH.decimals)).find((x) => x !== undefined);
-  const lockReason = entryReason ?? (!(vault ?? p.predictedVault) ? "Loading your vault…" : lockIssue ? "Fix the dollar amounts" : lockTotal === 0n ? "Enter an amount to lock" : undefined);
+  // An amount above Available is never quietly cut down: the button waits until it fits (or the orders are cancelled).
+  const lockOver = lockPlan.some((l) => l.tooMuch);
+  const lockReason =
+    entryReason ??
+    (!(vault ?? p.predictedVault) ? "Loading your vault…" : lockIssue ? "Fix the dollar amounts" : lockOver ? "More than is available" : lockTotal === 0n ? "Enter an amount to lock" : undefined);
   const unlockReason =
     walletReason ??
     (!vault
@@ -705,7 +720,6 @@ export function CollateralBasket({
     ...(now.weakest !== undefined
       ? [{ label: "Weakest loan", value: <BeforeAfter from={fmtHealth(now.weakest)} to={lockTotal > 0n ? fmtHealth(afterLock.weakest) : undefined} tone={lockTotal > 0n ? healthTone(afterLock.weakest) : undefined} /> }]
       : []),
-    ...(lockShort.length > 0 ? [{ label: "Open orders", value: cancelShort ? `${lockShort.length} cancelled in the same step` : `${lockShort.length} can no longer fill`, tone: cancelShort ? undefined : ("warn" as const) }] : []),
     { label: "Fee", value: "None" },
     ...(!vault ? [{ label: "Vault", value: "Created in the same step" }] : []),
     network,
@@ -963,17 +977,6 @@ export function CollateralBasket({
                   </label>
                 )}
 
-                {borrowShort.length > 0 && (
-                  <Notice tone="warn">
-                    <p id={`${cancelId}-borrow`}>
-                      Locking that stock leaves {ordersWord(borrowShort.length)} unable to fill: locked stock is never sold. You can still go ahead.
-                    </p>
-                    <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 font-medium text-ink sm:min-h-9">
-                      <input type="checkbox" aria-describedby={`${cancelId}-borrow`} className="h-4 w-4 shrink-0 accent-cobalt" checked={cancelShort} onChange={(e) => setCancelShort(e.target.checked)} />
-                      Cancel {borrowShort.length === 1 ? "that order" : `those ${borrowShort.length} orders`} in the same step
-                    </label>
-                  </Notice>
-                )}
                 <ReviewPanel title="Your loan" items={borrowItems} />
 
                 {/* Warnings only when they apply. */}
@@ -1112,7 +1115,8 @@ export function CollateralBasket({
                               ${fmtUsdc(freeValue)}
                             </FillAmount>{" "}
                             · {l.pos.idle === 0n ? "wallet" : l.pos.wallet === 0n ? "vault" : "vault and wallet"}
-                            {l.tooMuch ? " · capped" : ""}
+                            {(l.pos.reservedIdle ?? 0n) + (l.pos.reservedWallet ?? 0n) > 0n ? " · some held by open orders" : ""}
+                            {l.tooMuch && !l.block ? <span className="font-medium text-danger"> · more than is free</span> : ""}
                           </>
                         )}
                       </div>
@@ -1127,7 +1131,7 @@ export function CollateralBasket({
                         placeholder="0.00"
                         disabled={free === 0n || !l.pos.price}
                         value={lockUsd[a.symbol] ?? ""}
-                        aria-invalid={!!amountProblem(lockUsd[a.symbol] ?? "", CASH.decimals)}
+                        aria-invalid={!!amountProblem(lockUsd[a.symbol] ?? "", CASH.decimals) || l.tooMuch}
                         title={amountProblem(lockUsd[a.symbol] ?? "", CASH.decimals)}
                         onChange={(e) => {
                           setLockExact((s) => {
@@ -1144,16 +1148,12 @@ export function CollateralBasket({
                 );
               })}
             </div>
-            {lockShort.length > 0 && (
-              <Notice tone="warn">
-                <p id={`${cancelId}-why`}>
-                  Locking this leaves {ordersWord(lockShort.length)} unable to fill: locked stock is never sold. You can still go ahead.
+            {lockBlocks.map((l) =>
+              l.block ? (
+                <p key={l.pos.asset.symbol} className="text-caption">
+                  <ReservedHint block={l.block} onCancel={freeByCancelling} disabled={!viewer.canAct || tx.state.busy} />
                 </p>
-                <label htmlFor={cancelId} className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 font-medium text-ink sm:min-h-9">
-                  <input id={cancelId} type="checkbox" aria-describedby={`${cancelId}-why`} className="h-4 w-4 shrink-0 accent-cobalt" checked={cancelShort} onChange={(e) => setCancelShort(e.target.checked)} />
-                  Cancel {lockShort.length === 1 ? "that order" : `those ${lockShort.length} orders`} in the same step
-                </label>
-              </Notice>
+              ) : null,
             )}
             {lockIssue && (
               <p role="alert" className="text-caption font-medium text-danger">

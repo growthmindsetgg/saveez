@@ -14,7 +14,7 @@ import {FeePush} from "./libraries/FeePush.sol";
 /// @notice Employers fund a USDC treasury and pay salaries from it, either as one-off payroll runs
 /// or as a recurring schedule (for example daily, weekly or monthly) that keeps running for as long
 /// as the treasury is funded. Employees claim to any wallet and may send shares of each salary
-/// (the SIP shares) into assets held in their own vault: tokenized stocks, and also BTC or ETH tokens.
+/// (the SIP shares) into assets held in their own vault: Robinhood stock and ETF tokens.
 ///
 /// No owner and no admin. The only fee is a SIP fee fixed forever at deployment (at most 0.2%),
 /// charged on the USDC that the standing "every payday" plan puts into assets (a one-time choice at
@@ -38,7 +38,7 @@ contract Payroll is ReentrancyGuardTransient {
     IERC20 public immutable usdc;
     VaultFactory public immutable factory;
     ISwapAdapter public immutable swapAdapter;
-    /// @notice Platform fee on USDC going into assets, in basis points (25 = 0.25%). Cannot be changed.
+    /// @notice Platform fee on USDC going into assets, in basis points (15 = 0.15%, the default; at most 20 = 0.2%). Cannot be changed.
     uint16 public immutable sipFeeBps;
     address public immutable feeRecipient;
     /// @notice Shortest allowed time between two paydays of a schedule (1 day on mainnet, shorter on testnet for demos).

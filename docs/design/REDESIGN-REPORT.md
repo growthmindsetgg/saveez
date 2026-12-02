@@ -9,8 +9,9 @@ docs/audit/RED-AUDIT-2026-12-R2.md, 50 more) fixed by four agents, then checked 
 
 - Wallets: EIP-6963 picker (every installed wallet by name, OKX no longer hijacks), switch wallet,
   disconnect and reconnect, "Stop waiting", picker reopens after Escape (bug found in my own check, fixed).
-- Sell: market sell warns about open limit orders and can cancel them in the same step; orders that can no
-  longer fill show "Can't fill" with Cancel; the keeper skips them.
+- Sell (since replaced by the exchange model, December 2026): each asset shows Total, In open orders and
+  Available; a sale, a withdrawal, a lock or a send never takes what open orders hold, and cancelling is its
+  own one-tap action. Orders that can no longer fill show "Can't fill" with Cancel; the keeper skips them.
 - Borrow against total collateral (docs/BORROW-BASKET.md): one amount split across the per-stock Morpho
   loans in one transaction, optional "lock just enough", weakest-loan health headline, withdraw Max within
   the loan limit, no dust left after a lock (found in my own check, fixed).

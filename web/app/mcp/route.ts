@@ -1,5 +1,5 @@
 import { NETWORK_INFO, siteFor } from "@/lib/server/agent/env";
-import { agentJson, readBody } from "@/lib/server/agent/http";
+import { RATE_POLICY, agentJson, readBody } from "@/lib/server/agent/http";
 import { RPC, handleMcpBody, rpcError } from "@/lib/server/agent/mcp";
 import { agentDeps, requestLimiter } from "@/lib/server/agent/runtime";
 import { geoCheck } from "@/lib/server/geo";
@@ -22,8 +22,8 @@ export async function POST(request: Request) {
   const body = await readBody(request);
   if (!body.ok) return agentJson(rpcError(null, RPC.INVALID_REQUEST, body.error), body.status);
   const out = await handleMcpBody(body.text, agentDeps(), { site: siteFor(request.url), limit: requestLimiter(request), geo: geoCheck(request.headers) });
-  if (out.status === 202) return new Response(null, { status: 202 });
-  return agentJson(out.body, out.status, out.retryAfter !== undefined ? { headers: { "Retry-After": String(out.retryAfter) } } : {});
+  if (out.status === 202) return new Response(null, { status: 202, headers: RATE_POLICY.rpc });
+  return agentJson(out.body, out.status, { headers: { ...RATE_POLICY.rpc, ...(out.retryAfter !== undefined ? { "Retry-After": String(out.retryAfter) } : {}) } });
 }
 
 const notStreaming = () =>

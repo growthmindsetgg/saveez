@@ -210,6 +210,8 @@ test("/xp has a markdown version (negotiated), a sitemap entry and the same numb
   assert.ok(config.includes('{ source: "/xp", md: "/md/xp" }'));
   const sitemap = readFileSync(new URL("../../../app/sitemap.ts", import.meta.url), "utf8");
   assert.match(sitemap, /path: "\/xp"/);
-  const webmcp = readFileSync(new URL("../../../components/agent/webmcp.tsx", import.meta.url), "utf8");
-  assert.match(webmcp, /name: "explain_xp"[\s\S]*readOnlyHint: true[\s\S]*topic: "xp"/);
+  // In-browser agents (WebMCP) reach the XP rules through the same read-only `explain` tool as REST and MCP.
+  const webmcp = readFileSync(new URL("../../../components/agent/webmcp-tools.ts", import.meta.url), "utf8");
+  assert.match(webmcp, /name: "explain"[\s\S]*enum: \[\.\.\.WEBMCP_EXPLAIN_TOPICS\][\s\S]*readOnlyHint: true/);
+  assert.match(webmcp, /WEBMCP_EXPLAIN_TOPICS = \[[^\]]*"xp"/);
 });

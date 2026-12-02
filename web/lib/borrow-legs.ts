@@ -62,6 +62,10 @@ export type BorrowPos = {
   limitFailed?: boolean;
   /** When the cash token's USD feed was last updated (unix seconds); the custom Morpho oracles revert past 25 hours. */
   cashFeedUpdatedAt?: bigint;
+  /** Free vault stock held by open sell orders (lib/sell.ts holdingOf): never offered for a lock. 0 when left out. */
+  reservedIdle?: bigint;
+  /** Wallet stock held by open wallet sell orders: never offered for a lock. 0 when left out. */
+  reservedWallet?: bigint;
 };
 
 export type LegStatus = {
@@ -126,8 +130,13 @@ export function basketOf(positions: readonly BorrowPos[], nowSec: number): Baske
   return { positions: ps, status, legs, weekend };
 }
 
-/** Free tokens a leg could lock: vault first, then wallet. Nothing while transfers are paused. */
-export const freeTokens = (pos: BorrowPos) => (pos.transfersPaused ? 0n : pos.idle + pos.wallet);
+const minus = (a: bigint, b: bigint | undefined) => (b && b > 0n ? (a > b ? a - b : 0n) : a);
+/** Free vault stock a lock may take: what open vault sell orders hold is not available. */
+export const freeIdle = (pos: BorrowPos) => minus(pos.idle, pos.reservedIdle);
+/** Wallet stock a lock may take: what open wallet sell orders hold is not available. */
+export const freeWallet = (pos: BorrowPos) => minus(pos.wallet, pos.reservedWallet);
+/** Free tokens a leg could lock (Available, the exchange way): vault first, then wallet. Nothing while transfers are paused. */
+export const freeTokens = (pos: BorrowPos) => (pos.transfersPaused ? 0n : freeIdle(pos) + freeWallet(pos));
 
 /** USDC value of the free stock per leg (0 for a leg that is not usable). */
 export const freeValues = (b: Basket) => b.positions.map((x, i) => (b.status[i].usable && x.price ? assetValue(freeTokens(x), x.price, x.asset.decimals) : 0n));
@@ -154,7 +163,8 @@ export function lockParts(b: Basket, extraValue: bigint[]): LockPart[] {
   return b.positions
     .map((pos, i) => {
       const tokens = tokensFor(extraValue[i], pos, freeTokens(pos));
-      const fromIdle = tokens < pos.idle ? tokens : pos.idle;
+      const idle = freeIdle(pos);
+      const fromIdle = tokens < idle ? tokens : idle;
       return { pos, fromIdle, fromWallet: tokens - fromIdle, value: pos.price ? assetValue(tokens, pos.price, pos.asset.decimals) : 0n };
     })
     .filter((x) => x.fromIdle + x.fromWallet > 0n);

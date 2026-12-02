@@ -1,6 +1,6 @@
 import { NETWORK_INFO, siteFor } from "@/lib/server/agent/env";
 import { logAgentPrepare } from "@/lib/server/points/prepares";
-import { agentJson, preflight, readBody, tooMany } from "@/lib/server/agent/http";
+import { RATE_POLICY, agentJson, preflight, readBody, tooMany } from "@/lib/server/agent/http";
 import { AGENT_RULES } from "@/lib/server/agent/limit";
 import { queryArgs } from "@/lib/server/agent/rest";
 import { agentDeps, agentLimit } from "@/lib/server/agent/runtime";
@@ -49,8 +49,11 @@ function known(tool: string): ToolName | null {
 
 const unknownTool = (name: string, cors: boolean) => agentJson(unknownToolError(name), 404, { cors });
 
-/** Runs a tool and answers; an unexpected failure becomes a plain 500 answer, never a crash (audit A-10). */
-async function run(tool: ToolName, args: unknown, request: Request, cors: boolean): Promise<Response> {
+/**
+ * Runs a tool and answers; an unexpected failure becomes a plain 500 answer, never a crash (audit A-10).
+ * `headers`: the RateLimit-Policy of the rule that applies (only where it is known on every deployment).
+ */
+async function run(tool: ToolName, args: unknown, request: Request, cors: boolean, headers: Record<string, string> = {}): Promise<Response> {
   let result: ToolResult;
   try {
     // The country is only needed by prepare_* (runTool ignores it for read tools).
@@ -58,9 +61,9 @@ async function run(tool: ToolName, args: unknown, request: Request, cors: boolea
     // Points: records a successful prepare for the agent track (never throws, never delays the answer).
     logAgentPrepare(result, { surface: "rest", tool });
   } catch {
-    return agentJson({ ok: false, network: NETWORK_INFO, code: "refused", error: "The tool failed. Try again." }, 500, { cors });
+    return agentJson({ ok: false, network: NETWORK_INFO, code: "refused", error: "The tool failed. Try again." }, 500, { cors, headers });
   }
-  return agentJson(result, statusOf(result), { cors });
+  return agentJson(result, statusOf(result), { cors, headers });
 }
 
 export async function GET(request: Request, ctx: Ctx) {
@@ -81,8 +84,8 @@ export async function GET(request: Request, ctx: Ctx) {
     );
   }
   const limited = await agentLimit(request, AGENT_RULES.read, true);
-  if (limited.limited) return tooMany(limited.retryAfter);
-  return run(tool, queryArgs(tool, new URL(request.url).searchParams), request, true);
+  if (limited.limited) return tooMany(limited.retryAfter, AGENT_RULES.read);
+  return run(tool, queryArgs(tool, new URL(request.url).searchParams), request, true, RATE_POLICY.read);
 }
 
 export async function POST(request: Request, ctx: Ctx) {
@@ -92,16 +95,20 @@ export async function POST(request: Request, ctx: Ctx) {
   // prepare_* is always counted here, in the bucket MCP and A2A use too (one shared 20 a minute, A-04),
   // also when proxy.ts limits /api with the database; read tools are left to proxy.ts in that case.
   const readOnly = TOOL_META[tool].readOnly;
-  const limited = await agentLimit(request, readOnly ? AGENT_RULES.read : AGENT_RULES.prepare, readOnly);
-  if (limited.limited) return tooMany(limited.retryAfter);
+  const rule = readOnly ? AGENT_RULES.read : AGENT_RULES.prepare;
+  const limited = await agentLimit(request, rule, readOnly);
+  if (limited.limited) return tooMany(limited.retryAfter, rule);
+  // A POST read tool can also be counted by proxy.ts's write rule (with the account database), so only
+  // prepare_* names its policy here: its 20 a minute is the binding limit on every deployment.
+  const policy = readOnly ? {} : RATE_POLICY.prepare;
   // Jurisdiction guard first for transaction tools: a blocked country gets 451 before the body is read.
   // Exits (selling, limit orders, cancelling sell orders) are never blocked.
   if (!readOnly && !isExitTool(tool)) {
     const geo = geoCheck(request.headers);
-    if (geo.blocked) return agentJson(restrictedError(geo), geo.reason === "config" ? 503 : 451);
+    if (geo.blocked) return agentJson(restrictedError(geo), geo.reason === "config" ? 503 : 451, { headers: policy });
   }
   const body = await readBody(request);
-  if (!body.ok) return agentJson({ ok: false, network: NETWORK_INFO, code: "invalid_input", error: body.error }, body.status);
+  if (!body.ok) return agentJson({ ok: false, network: NETWORK_INFO, code: "invalid_input", error: body.error }, body.status, { headers: policy });
   let args: unknown = {};
   if (body.text.trim()) {
     try {
@@ -116,10 +123,11 @@ export async function POST(request: Request, ctx: Ctx) {
           example: { tool, arguments: TOOL_META[tool].example },
         },
         400,
+        { headers: policy },
       );
     }
   }
-  return run(tool, args, request, false);
+  return run(tool, args, request, false, policy);
 }
 
 export const OPTIONS = preflight;

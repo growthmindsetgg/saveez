@@ -40,7 +40,7 @@ import { ADDR, CASH, MIN_SCHEDULE_INTERVAL, ZERO, type Address } from "@/lib/con
 import { findLogs } from "@/lib/chain-logs";
 import { fmtUsdc, intervalLabel, shortAddr, until, usdcInput } from "@/lib/format";
 import { readMoney } from "@/lib/money-input";
-import { WEEKDAY_NOTE, everyPhrase as everyPhraseOf, sameTeam, scheduleName, scheduleProblem } from "@/lib/payroll-checks";
+import { SCHEDULE_TIMING_NOTE, WEEKDAY_NOTE, everyPhrase as everyPhraseOf, sameTeam, scheduleName, scheduleProblem } from "@/lib/payroll-checks";
 import {
   saveBusiness,
   searchPeople,
@@ -1060,7 +1060,7 @@ export default function EmployerPage() {
                   {duplicateRunning.length > 0 ? "Start another schedule anyway" : `Start paying ${everyPhrase(Number(rhythm))}`}
                 </Button>
                 <span className="inline-flex items-center gap-1 text-caption text-muted">
-                  {payable.length === 0 ? "Add your team first." : Number(rhythm) === 86_400 ? WEEKDAY_NOTE : "Paid automatically, weekdays 16:00 UTC."}
+                  {payable.length === 0 ? "Add your team first." : Number(rhythm) === 86_400 ? WEEKDAY_NOTE : SCHEDULE_TIMING_NOTE}
                   <InfoTip label="Automatic paydays">
                     Our keeper pays each due payday once the treasury covers it. You can also press Pay now. Your team then claims their pay.
                   </InfoTip>

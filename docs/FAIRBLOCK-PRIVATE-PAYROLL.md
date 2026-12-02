@@ -1,8 +1,55 @@
 # Private payroll with Fairblock: research, design and decision
 
-Status: research done on 2026-12-01. **Decision: no build on Robinhood Chain yet.** Fairblock has no contract on Robinhood Chain (mainnet 4663 or testnet 46630). The service cannot be self-deployed, because every step is completed by Fairblock's own relayer and network. SaveEZ already has a working client-side integration, switched off in code (`web/lib/confidential.ts`). The way forward is to ask Fairblock to deploy on testnet 46630 first, then mainnet 4663, with USDG enabled. The asks are listed in section 9.
+Status: research done on 2026-12-01, **re-checked on 2026-12-02** (section 0). **Decision: no build on Robinhood Chain yet.** Fairblock has no contract on Robinhood Chain (mainnet 4663 or testnet 46630). The service cannot be self-deployed, because every step is completed by Fairblock's own relayer and network. SaveEZ already has a working client-side integration, switched off in code (`web/lib/confidential.ts`). The way forward is to ask Fairblock to deploy on testnet 46630 first, then mainnet 4663, with USDG enabled. The asks are listed in section 9.
 
-No contracts were added, so `forge build` and `forge test` were not needed. Nothing was deployed and no transaction was sent.
+No contracts were added. Nothing was deployed and no transaction was sent. The 2 December re-check only made read-only calls (`cast code`, `cast call`) and web reads.
+
+---
+
+## 0. Re-check of 2 December 2026
+
+**Answer: confidential payroll with Fairblock is still not available on Robinhood Chain mainnet (4663), and a third party cannot deploy it.** Nothing changed since 1 December. Do not tell users or partners it works on Robinhood Chain.
+
+### What was checked today, and what it showed
+
+| Check | Result (2026-12-02) | Verified? |
+|---|---|---|
+| Fairblock supported-networks page, https://docs.fairblock.network/ct/sdk-reference/supported-networks | Mainnet: Arbitrum One 42161, Base 8453, Ethereum 1. Testnet: Stable 2201, Arc 5042002, Base Sepolia 84532, Ethereum Sepolia 11155111, Arbitrum Sepolia 421614, Tempo 42431. **No 4663, no 46630.** The page has no date. | Yes (fetched today) |
+| SDK chain table, `src/constants.js` on `main` of https://github.com/Fairblock/stabletrust-sdk (`STABLETRUST_CONTRACTS_BY_CHAIN_ID`) | Same 9 chains as the docs. No Robinhood Chain entry. | Yes (fetched today) |
+| npm `@fairblock/stabletrust`, https://registry.npmjs.org/@fairblock/stabletrust | Latest is still **2.0.17**, published 2026-10-31. No newer release. SaveEZ pins 2.0.17 (`web/package.json`). | Yes |
+| Fairblock GitHub org, most recently pushed repos (https://api.github.com/orgs/Fairblock/repos?sort=pushed) | `stabletrust-sdk` last pushed 2026-10-31, `docs` 2026-10-15, `fairyring` 2026-09-30. Only `Unruggable-AI` moved since (2026-11-27). No sign of new chain work. | Yes. A GitHub code search for "robinhood" in the org could not run (the API needs sign-in), so that row of section 2 is carried over from 1 December. |
+| Robinhood Chain mainnet RPC (`rpc.mainnet.chain.robinhood.com`, chain id 4663, block 128,339,745) | No code at **any** of the 9 published Fairblock addresses (3 mainnet, 6 testnet). | Yes (`cast code`). A Robinhood Chain deployment would likely use a new address, so this is a sanity check only; the docs and SDK are the real evidence. |
+| Robinhood Chain testnet RPC (`rpc.testnet.chain.robinhood.com`, chain id 46630) | No code at any of the 9 addresses. | Yes |
+| Fairblock PEP precompile address `0x94` (used by their Orbit tutorial) | Empty on 4663 and 46630. For comparison, real Arbitrum precompiles (`0x64` ArbSys, `0x71` ArbWasm) show the `0xfe` marker on both chains. So Robinhood Chain's node has **no Fairblock precompile**. | Consistent with "not installed"; strong evidence but not a statement from Robinhood |
+| Stylus on Robinhood Chain | `ArbWasm.stylusVersion()` at `0x71` returns 3 on both 4663 and 46630, so Stylus (Rust/WASM contracts) is switched on. (`ArbSys.arbOSVersion()` returns 116; Nitro reports this number with an offset, so the ArbOS version itself is not quoted here.) | Yes (read only) |
+| Web search "Fairblock Robinhood Chain" | No announcement, partnership or integration. Only Fairblock marketing that names Robinhood as a kind of institution that needs confidentiality. | Yes, as far as search goes |
+| USDG on Fairblock's contracts | A Fairblock-branded docs page on a `vercel.app` domain (not `docs.fairblock.network`; who runs it is unknown), https://fairblock-docusaurus.vercel.app/docs/confidential_transfers/stabletrust, says deposits start with "USDC, USDT, USDG" and CUSD. Not on the official docs domain. On chain, the Ethereum mainnet contract `0xa966...cAcD0` holds **0 USDG** (USDG on Ethereum `0xe343...491D`, read today). For scale, the Arbitrum One contract holds 47.33 USDC. | **Lead only.** Whether USDG is enabled anywhere is not verified. |
+| Audits | A press article of 2 October 2026 (https://mpost.io/fairblock-launches-cusd-privacy-stablecoin-on-arbitrum-enabling-confidential-on-chain-payments-for-institutions-and-individuals/) says CUSD "is audited by Nethermind". It gives no report, no scope and no findings. | **Lead only.** Still no published audit report of the Stabletrust diamond found. Ask Fairblock for the Nethermind report and its scope. |
+
+### Can a third party (SaveEZ) deploy it on Robinhood Chain?
+
+- **Confidential transfers (Stabletrust), the only product that hides salaries: no.** Fairblock's own Orbit guide says that for confidential stablecoin transfers developers "do not need to deploy or install any precompiles, modules, or smart contracts; everything is handled automatically by Fairblock's simple smart contracts on each supported chain" (https://github.com/Fairblock/docs/blob/main/pep/guides/build/platform-setup/evm-arbitrum.mdx). In the verified code (section 3) every deposit, transfer and withdrawal is finished by Fairblock's `onlyOperator` relayer, reporting results from FairyRing. A copy deployed by SaveEZ would take deposits and never finish them. Fairblock has to deploy the contract, set the operator, run the relayer for 4663, and add the chain to FairyRing and their backend.
+- **PEP (threshold IBE, conditional decryption) via Stylus contracts: technically possible, not useful for payroll, not verified.** Stylus is on, so Fairblock's Arbitrum Stylus IBE contracts could in principle be deployed by anyone, and decryption keys would still have to be relayed from FairyRing (Fairblock's FairyPort relayer or an equivalent). This has not been tried. It also only hides a transaction **until** a condition (a block height or ID); after that the amount is public. That does not keep salaries private.
+- **PEP via the `0x94` precompile: no.** It needs a modified Nitro node. Only Robinhood (the chain operator) could do that, and the guide calls it "purely educational".
+
+### What a confidential payroll on Robinhood Chain would need
+
+1. **From Fairblock:** a Stabletrust (ConfidentialMirror) deployment on 46630 and then 4663, with the operator and relayer covering the chain, FairyRing and backend support (`CHAIN_KEY_BY_ID` in the SDK), and USDG enabled with the right scale multiplier. Details and governance questions in section 9.
+2. **No bridging of salaries.** Funds stay on Robinhood Chain in Fairblock's contract; only proofs and ciphertexts go to FairyRing through Fairblock's relayer. (Fairblock's guide: "without bridging user's funds".)
+3. **From Robinhood:** nothing for Stabletrust. Only the PEP precompile route would need Robinhood to change its node, and SaveEZ does not need that route.
+4. **From SaveEZ:** the small steps in section 10 (chain-aware constant, explicit contract address, CSP for WASM, end-to-end test on 46630), the user warnings in section 7, the legal review, and the fee decision in `docs/REVENUE-MODEL.md`.
+
+### What can honestly be done before the mainnet launch
+
+| Option | Honest? | Notes |
+|---|---|---|
+| Keep private pay **off** in code (`FAIRBLOCK_ON_THIS_CHAIN = false`), launch everything else | Yes | Current state. Nothing to change. |
+| Contact Fairblock with the asks in section 9 (testnet 46630 first) | Yes | Owner action. The only path to a real feature. |
+| A **"Private pay: coming when our partner supports Robinhood Chain"** notice and an employer waitlist | Yes, if worded as not available | Must not say or imply it works. Collect only an email and company name, with consent. Do not promise a date. |
+| Keep the design and the switched-off code current (already built: `web/lib/confidential.ts`, `web/components/private-payday.tsx`, `web/components/private-collect.tsx`) | Yes | Keep the switch a code constant, never an environment variable, so a build cannot turn it on by mistake. |
+| Run private pay on **another chain** where Fairblock is live (Arbitrum One, Base, Ethereum) | Possible but not recommended | Real money on a network SaveEZ does not support, a different cash token (USDC; USDG support there is unverified), and moving money to Robinhood Chain afterwards shows the amount anyway. Already rejected in section 5. |
+| A SaveEZ-built encryption layer or a mock that "looks private" | **No** | New unaudited cryptography, or plain-number bookkeeping that pretends to be private. Rejected in section 5. |
+| Charging a confidential fee | Not before a decision | No SaveEZ contract is in the private pay money path today. Options in `docs/REVENUE-MODEL.md` section 5. |
 
 ---
 
@@ -34,7 +81,7 @@ Everything fetched was treated as untrusted data. Repos were shallow-cloned with
 | Arbitrum One RPC | Diamond `owner()` is `0x67a649460b127593c5f2d5d591bb774f190317a8`, a Safe with a 3 of 5 threshold. No timelock was found in front of it. `predicateEnabled()` = false, `paused()` = false. | read 2026-12-01 |
 | Robinhood Chain RPCs (`rpc.mainnet.chain.robinhood.com` chain 0x1237, `rpc.testnet.chain.robinhood.com` chain 0xb626) | Sanity check only: no code at the six Ethereum, Arbitrum and Base Fairblock addresses or at the owner Safe address. I did not query the Stable, Arc and Tempo addresses. | read 2026-12-01 |
 | Web search "Fairblock Robinhood Chain" | No announcement or integration found. | 2026-12-01 |
-| Audits (web search, Fairblock GitHub) | No published audit of the Stabletrust diamond or the confidential-transfer CosmWasm contracts. Zellic assessed FairyRing in Oct to Nov 2024 (https://reports.zellic.io/publications/fairyring). The repos `arbitrum-contracts-audit` (Stylus IBE), `loan-auction-audit` and `debid-audit` cover other products. | 2026-12-01 |
+| Audits (web search, Fairblock GitHub) | No published audit of the Stabletrust diamond or the confidential-transfer CosmWasm contracts. (Update 2026-12-02: a press article says CUSD is audited by Nethermind, with no report or scope; see section 0.) Zellic assessed FairyRing in Oct to Nov 2024 (https://reports.zellic.io/publications/fairyring). The repos `arbitrum-contracts-audit` (Stylus IBE), `loan-auction-audit` and `debid-audit` cover other products. | 2026-12-01 |
 | SaveEZ repo | `docs/LAUNCH.md` mentions `web/scripts/fairblock-*.mjs` and `private-payday-e2e.mjs`, but they are no longer in `web/scripts`. The earlier test network cannot be named from the repo. | 2026-12-01 |
 
 ### What Fairblock offers, by product
@@ -193,7 +240,7 @@ Suggested user copy (plain, no jargon): "Private pay is held by Fairblock, not y
 4. **Source verification** of the diamond and every facet on Robinhood Chain's Blockscout (and Sourcify).
 5. **Governance answers:** who owns the diamond on Robinhood Chain, is there a timelock on `diamondCut`, `setOperator` and `setFeeConfig`, and what happens to funds if the operator stops. Ask for a user escape hatch (withdraw after a timeout).
 6. **Fee schedule** on Robinhood Chain (fee token, transfer fee, withdrawal fee and percentage) and a commitment on notice before changes.
-7. **Audits** of the diamond facets, the FairyRing confidential-transfer contracts and the proof WASM. None is published; the only public one is Zellic's 2024 FairyRing assessment. Also ask how `syncAccountState` is controlled, and where the forced withdrawal described in their compliance docs is implemented.
+7. **Audits** of the diamond facets, the FairyRing confidential-transfer contracts and the proof WASM. None is published; the only public one is Zellic's 2024 FairyRing assessment. Also ask for the Nethermind CUSD audit report a press article mentions (section 0) and whether its scope covers the Stabletrust diamond. Also ask how `syncAccountState` is controlled, and where the forced withdrawal described in their compliance docs is implemented.
 8. **Compliance:** Predicate status on this chain, and whether SaveEZ employers can get scoped auditor access in the Compliance Dashboard for their own team.
 9. **Optional:** whether contract accounts are supported (architecture B), and Fairycloak relay access (needed for a one-click payday without one signature per payee).
 

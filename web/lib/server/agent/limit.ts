@@ -16,6 +16,20 @@ export const AGENT_RULES = {
   prepare: { name: "agent-prepare", limit: 20, windowSeconds: 60 },
 } satisfies Record<string, Rule>;
 
+/**
+ * The IETF `RateLimit-Policy` field (draft-ietf-httpapi-ratelimit-headers): one `"name";q=<limit>;w=<window seconds>`
+ * item per rule, comma-separated. Only the static policy is sent: with the account database the
+ * counter lives in proxy.ts for some routes, so a per-request "remaining" could not be truthful everywhere.
+ */
+export function rateLimitPolicy(...rules: Rule[]): string {
+  return rules.map((r) => `"${r.name}";q=${r.limit};w=${r.windowSeconds}`).join(", ");
+}
+
+/** The IETF `RateLimit` field for a refused request: nothing left in `rule`, the window resets in `retryAfter` seconds. */
+export function rateLimitExhausted(rule: Rule, retryAfter: number): string {
+  return `"${rule.name}";r=0;t=${retryAfter}`;
+}
+
 /** At most this many JSON-RPC messages in one POST /mcp batch. Each one is counted on its own. */
 export const MAX_BATCH = 5;
 

@@ -87,9 +87,9 @@ export function gameState(g: GameInput) {
 }
 
 /**
- * How late a due buy may run and still keep a streak alive. The keeper runs once each weekday, a
- * stock's price can be too old over a weekend or holiday (the buy waits for a fresh one), and a failed
- * try backs off a day: three days covers those without hiding a real gap.
+ * How late a due buy may run and still keep a streak alive. The keeper runs every 15 minutes on weekdays
+ * (none at weekends), a stock's price can be too old over a weekend or holiday (the buy waits for a fresh
+ * one), and a failed try backs off a day: three days covers those without hiding a real gap.
  */
 export const STREAK_GRACE_SECONDS = 3 * 86_400;
 

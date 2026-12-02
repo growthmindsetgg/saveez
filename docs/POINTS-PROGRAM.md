@@ -34,7 +34,7 @@ Other facts that matter for the design:
 
 - No agent identity exists in code. Grep for ERC-8004, agent registry, API key, `x-agent`: nothing. The agent API is open ("No sign-up and no API key", `web/app/agents/page.tsx`). Analytics classifies agent requests only by user agent and path (`web/lib/server/analytics/classify.ts`) and stores counts in Upstash Redis, not by wallet.
 - Supabase today: `profiles`, `employees`, `businesses`, `keeper_state`, `recurring_plans`, `research_*`, `gifts` (`supabase/schema.sql`). RLS on, no policies, service role only. This is the pattern to copy.
-- Cron today (`web/vercel.json`): keeper `0 16 * * 1-5`, research runs, and weekly research on Mondays 12:00 to 21:00 UTC. The keeper route is guarded by `CRON_SECRET` (`web/app/api/keeper/route.ts`, `cronAuthorized`).
+- Cron today (`web/vercel.json`): keeper `*/15 * * * 1-5` (every 15 minutes on weekdays) plus `0 0 * * 6`, research runs, and weekly research on Mondays 12:00 to 21:00 UTC. The keeper route is guarded by `CRON_SECRET` (`web/app/api/keeper/route.ts`, `cronAuthorized`).
 
 ## 2. Design: weekly points
 

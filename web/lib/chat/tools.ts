@@ -84,13 +84,13 @@ export const ACTION_TOOLS: (ToolDef & { name: ActionName })[] = [
   { name: "cancel_plan", description: "Prepare cancelling the person's recurring plan for one asset.", strict: true, input_schema: obj({ asset }) },
   {
     name: "sell",
-    description: `Prepare selling a SaveEZ vault asset now at market for ${C}. Amount is a percent of what is free where the tokens are ("50" percent = half), a number of tokens (unit tokens, for example "2" for 2 shares), or a ${C} value. The ${C} only goes to the person's own vault or wallet. No SaveEZ fee. Selling pauses while the market is closed. ${PREPARE}`,
+    description: `Prepare selling a SaveEZ vault asset now at market for ${C}. Amount is a percent of what is available where the tokens are ("50" percent = half; what open sell orders hold is not available), a number of tokens (unit tokens, for example "2" for 2 shares), or a ${C} value. More than is available is refused: the person cancels orders first. The ${C} only goes to the person's own vault or wallet. No SaveEZ fee. Selling pauses while the market is closed. ${PREPARE}`,
     strict: true,
     input_schema: obj({ ...assetAmountProps, from: sellFrom, cash_to: sellCashTo }, ["from", "cash_to"]),
   },
   {
     name: "limit_sell",
-    description: `Prepare a limit sell order: sell all of the amount once the price reaches at least price ${C} per share (all or nothing). Amount is a percent of what is free where the tokens are, or a number of tokens. expires_days 1 to 365, or leave it out for no expiry. The tokens stay where they are until it fills. No SaveEZ fee. ${PREPARE}`,
+    description: `Prepare a limit sell order: sell all of the amount once the price reaches at least price ${C} per share (all or nothing). Amount is a percent of what is available where the tokens are (what other open orders hold is not available), or a number of tokens. expires_days 1 to 365, or leave it out for no expiry. Until it fills or is cancelled, the order holds its amount: it is not available to sell, withdraw or lock. No SaveEZ fee. ${PREPARE}`,
     strict: true,
     input_schema: obj(
       {
@@ -221,7 +221,7 @@ export const EXPLANATIONS: Record<ExplainTopic, string> = {
   selling: [
     `You can sell a vault asset for ${C} on the Sell page or with a card from the assistant. There is no SaveEZ fee; the exchange's own pool fee is part of the price.`,
     `Sell now sells at the market price, with a guaranteed minimum: the reference price minus the pool fee minus a 1% price limit. The ${C} goes to your own vault or wallet, nothing else.`,
-    "A limit sell order sells everything in the order once the price reaches yours (all or nothing). Your tokens stay where they are until it fills, so keep them there. The SaveEZ keeper fills it for you, unless you switch the keeper off; you can cancel it any time, and it can expire after up to 365 days.",
+    "A limit sell order sells everything in the order once the price reaches yours (all or nothing). Until it fills or you cancel it, the order holds its amount, the way an exchange does: your balance shows Total, In open orders and Available, and you can only sell, withdraw or lock what is Available. To use held tokens, cancel the order first (one tap). The SaveEZ keeper fills it for you, unless you switch the keeper off; you can cancel it any time, and it can expire after up to 365 days.",
     "Your first sale from your vault switches selling on for your vault. It lets the SaveEZ sell contract take free stock out of your vault only to sell it, when you sell or an order fills. Stock locked for a loan is never sold. You can switch it off on the Sell page at any time.",
     "Selling pauses while the market is closed (weekends and holidays) or while the issuer pauses the price. Withdrawing always works.",
     `You could also borrow ${C} against an asset that can back a loan, and keep the position.`,

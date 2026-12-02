@@ -90,7 +90,7 @@ test("W-02b fixed: 1-USDC schedules from one attacker cannot take every slot; st
   assert.ok(by("payday") <= STEP_CAP.payday);
 });
 
-const DAY = 86_400; // the cron calls the bot once each weekday (vercel.json)
+const DAY = 86_400; // back-off is counted in time (days); vercel.json now calls the bot every 15 minutes on weekdays, and one run a day is the slowest case
 
 test("W-02c fixed: failing simulations do not use send slots, are capped per run, back off between daily runs, and never block proven plans", async () => {
   const book: FailureBook = {};

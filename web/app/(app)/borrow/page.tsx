@@ -17,7 +17,8 @@ import { ADDR, ASSETS, BORROWABLE, CASH, SIP_FEE_BPS, assetByToken, feeLabel } f
 import { amountProblem, fmtAsset, fmtHealth, fmtPct, fmtUsdc, parseAmount } from "@/lib/format";
 import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
 import { IS_TESTNET, NETWORK_NAME } from "@/lib/network";
-import { cancelOrdersCall, ordersLeftShort, ordersWord } from "@/lib/sell";
+import { cancelOrdersCalls, holdingOf, reservedBlock } from "@/lib/sell";
+import { ReservedHint } from "@/components/app/reserved-hint";
 import { healthOf, summarize } from "@/lib/basket";
 import { needsRepayToUnlock, repayAllApproval, repayAllPlan, repayAndUnlockCalls } from "@/lib/borrow-legs";
 import { vaultBatch } from "@/lib/batch";
@@ -55,7 +56,7 @@ function BorrowPageInner() {
   const p = usePortfolio(viewer.address);
   const b = useBorrowBasket(p);
 
-  // Open sell orders, so taking assets out or locking them can warn about orders left unable to fill (audit S-01).
+  // Open sell orders: what they hold is not available to take out or lock (lib/sell.ts holdingOf).
   const sell = useSellState(viewer.address, p.vault, ALL_TOKENS);
   const now = b.now;
   // One transaction hook per card that sends (audit IN-2), so each status shows next to its own button.
@@ -64,11 +65,9 @@ function BorrowPageInner() {
   const anyBusy = withdrawTx.state.busy || ruleTx.state.busy;
   const me = viewer.address;
   const shareId = useId();
-  const cancelId = useId();
   const [symbol, setSymbol] = useState(ASSETS[0].symbol);
   const [ruleChoiceSymbol, setRuleSymbol] = useState<string | undefined>(undefined);
   const [withdrawAmt, setWithdrawAmt] = useState("");
-  const [cancelShort, setCancelShort] = useState(true);
   const [share, setShare] = useState("50");
   const [threshold, setThreshold] = useState("1.5");
   // Payroll v2: how far below a fresh oracle price the emergency buy may fill (0.5% to 10%, default 1%;
@@ -90,10 +89,13 @@ function BorrowPageInner() {
   const limit = withdrawLimit({ idle: pos.idle, collateral: pos.collateral, debt: pos.debt, fee: pos.fee, maxDebt: pos.maxDebt, capBps: p.borrowCapBps });
   const overHeld = withdraw > totalHeld;
   const overLimit = !overHeld && withdraw > limit.withdrawable;
-  // Audit S-01: open vault orders for this asset that the withdrawal leaves unable to fill (idle goes first).
-  const idleAfter = withdraw >= pos.idle ? 0n : pos.idle - withdraw;
-  const leftShort = ready && sell.known && withdraw > 0n && !overHeld && !overLimit ? ordersLeftShort(sell.orders, asset.token, "vault", idleAfter, now) : [];
-  const cancelIds = cancelShort ? leftShort.map((o) => o.id) : [];
+  // The exchange model: free vault stock held by open vault orders is not available to take out. Free stock
+  // comes out before locked stock, so with any order holding tokens the most is Available itself. Orders not
+  // read yet hold nothing here (taking assets out is an exit: a failed read never blocks it).
+  const vaultHolding = ready && sell.known ? holdingOf(sell.orders, asset.token, "vault", pos.idle, now) : undefined;
+  const reserved = vaultHolding?.reserved ?? 0n;
+  const maxOut = vaultHolding && reserved > 0n && vaultHolding.available < limit.withdrawable ? vaultHolding.available : limit.withdrawable;
+  const block = vaultHolding && withdraw > 0n && !overHeld && !overLimit ? reservedBlock(withdraw, vaultHolding, sell.orders, asset.token, "vault", now, asset.symbol, asset.decimals) : undefined;
   // This asset's market price is refused (paused or stale) while its loan is open: locked stock cannot come out on its
   // own (the health check needs that price), so offer one step that repays this loan and unlocks it (lib/borrow-legs.ts).
   const repayUnlock = ready && needsRepayToUnlock(pos, limit.limitUnknown);
@@ -119,11 +121,13 @@ function BorrowPageInner() {
 
   async function doWithdraw() {
     if (!vault || !me) return;
-    // The withdrawal first, then the cancel: a rejected withdrawal never leaves the orders cancelled for nothing.
-    const calls: Call[] = [withdrawCall(vault, asset, withdraw, me), ...(cancelIds.length > 0 ? [cancelOrdersCall(cancelIds)] : [])];
-    const ok = await withdrawTx.run(calls, `${asset.symbol} sent to your wallet.${cancelIds.length ? ` ${ordersWord(cancelIds.length).replace("open ", "")} cancelled.` : ""}`);
+    const ok = await withdrawTx.run([withdrawCall(vault, asset, withdraw, me)], `${asset.symbol} sent to your wallet.`);
     if (ok) setWithdrawAmt("");
   }
+
+  /** "Cancel the order to free it": one tap, an exit. The typed amount stays, so it fits once done. */
+  const freeByCancelling = (ids: bigint[]) =>
+    void withdrawTx.run(cancelOrdersCalls(ids, sell.orders, sell.allowanceOf), ids.length === 1 ? "Order cancelled. Its tokens are available again." : `${ids.length} orders cancelled. Their tokens are available again.`);
 
   async function doRepayUnlock() {
     if (!vault || !repayUnlock) return;
@@ -162,7 +166,9 @@ function BorrowPageInner() {
             ? "More than you hold"
             : overLimit
               ? "More than your loan allows"
-              : undefined);
+              : block
+                ? "More than is available"
+                : undefined);
   // Judged on what is expected to be owed (never on the upper bound allowed for a fee that could not be read).
   const walletKnown = portfolioReady(p) || p.walletUsdc > 0n;
   const repayUnlockReason =
@@ -171,9 +177,10 @@ function BorrowPageInner() {
   const fromHint = limit.limitedByLoan
     ? `${fmtAsset(pos.idle, asset.decimals)} free, ${fmtAsset(limit.unlockable, asset.decimals)} can be unlocked, ${fmtAsset(limit.stays, asset.decimals)} stays locked for your loan`
     : `${fmtAsset(pos.idle, asset.decimals)} free, ${fmtAsset(pos.collateral, asset.decimals)} locked`;
+  const heldHint = reserved > 0n ? `. ${fmtAsset(reserved, asset.decimals)} is held by your open orders` : "";
   const withdrawItems: ReviewItem[] = [
     { label: "You withdraw", value: withdraw > 0n ? `${fmtAsset(withdraw, asset.decimals)} ${asset.symbol}` : "-", emphasis: true },
-    { label: "From", value: "Your vault", hint: fromHint },
+    { label: "From", value: "Your vault", hint: fromHint + heldHint },
     ...(pos.debt > 0n
       ? [
           {
@@ -181,12 +188,9 @@ function BorrowPageInner() {
             value: `$${fmtUsdc(pos.debt)}, health ${fmtHealth(pos.health)}`,
             hint: limit.limitUnknown
               ? `Locked ${asset.symbol} comes out once this loan is repaid.`
-              : `You can take out up to ${fmtAsset(limit.withdrawable, asset.decimals)} ${asset.symbol} now. Repay first to take everything.`,
+              : `You can take out up to ${fmtAsset(maxOut, asset.decimals)} ${asset.symbol} now.${maxOut < limit.withdrawable ? " Your open orders hold the rest of the free stock." : ""} Repay first to take everything.`,
           },
         ]
-      : []),
-    ...(leftShort.length > 0
-      ? [{ label: "Open orders", value: cancelShort ? `${leftShort.length} cancelled in the same step` : `${leftShort.length} can no longer fill`, tone: cancelShort ? undefined : ("warn" as const) }]
       : []),
     { label: "Goes to", value: "Your wallet" },
     { label: "Fee", value: "None" },
@@ -303,10 +307,14 @@ function BorrowPageInner() {
                     <span className="font-medium text-danger">That is more than your vault holds.</span>
                   ) : overLimit ? (
                     <span className="font-medium text-danger">
+                      {/* The smaller of the loan limit and Available (open orders hold the rest of the free stock). */}
                       {limit.limitUnknown
-                        ? `With your ${asset.symbol} loan open and its price not available, only free ${asset.symbol} can come out (${fmtAsset(limit.withdrawable, asset.decimals)}). Repay the loan in full to take everything.`
-                        : `With your loan open you can take out up to ${fmtAsset(limit.withdrawable, asset.decimals)} ${asset.symbol}. Repay some first to take more.`}
+                        ? `With your ${asset.symbol} loan open and its price not available, only free ${asset.symbol} can come out (${fmtAsset(maxOut, asset.decimals)}). Repay the loan in full to take everything.`
+                        : `With your loan open you can take out up to ${fmtAsset(maxOut, asset.decimals)} ${asset.symbol}. Repay some first to take more.`}
+                      {reserved > 0n ? ` ${fmtAsset(reserved, asset.decimals)} ${asset.symbol} is held by your open orders.` : ""}
                     </span>
+                  ) : block ? (
+                    <ReservedHint block={block} onCancel={freeByCancelling} disabled={!viewer.canAct || anyBusy} />
                   ) : !ready ? (
                     b.exit.settled ? (
                       <span className="font-medium text-warn">
@@ -320,11 +328,15 @@ function BorrowPageInner() {
                     )
                   ) : (
                     <>
-                      {limit.limitedByLoan ? "You can take out up to " : "In your vault: "}
-                      <FillAmount onFill={() => setWithdrawAmt(tokenInput(limit.withdrawable, asset.decimals))} label={`Withdraw the most ${asset.symbol} you can`}>
-                        {fmtAsset(limit.withdrawable, asset.decimals)} {asset.symbol}
+                      {reserved > 0n ? "Available: " : limit.limitedByLoan ? "You can take out up to " : "In your vault: "}
+                      <FillAmount onFill={() => setWithdrawAmt(tokenInput(maxOut, asset.decimals))} label={`Withdraw the most ${asset.symbol} you can`}>
+                        {fmtAsset(maxOut, asset.decimals)} {asset.symbol}
                       </FillAmount>
-                      {limit.limitedByLoan ? ` of ${fmtAsset(totalHeld, asset.decimals)}. The rest backs your loan.` : ""}
+                      {reserved > 0n
+                        ? `. ${fmtAsset(reserved, asset.decimals)} is held by your open orders.`
+                        : limit.limitedByLoan
+                          ? ` of ${fmtAsset(totalHeld, asset.decimals)}. The rest backs your loan.`
+                          : ""}
                     </>
                   )
                 }
@@ -345,24 +357,6 @@ function BorrowPageInner() {
                     repaid. Repay it in full to take everything, or wait for the price to return. Free {asset.symbol} can be withdrawn now.
                   </Notice>
                 )
-              )}
-              {leftShort.length > 0 && (
-                <Notice tone="warn">
-                  <p id={`${cancelId}-why`}>
-                    This leaves {ordersWord(leftShort.length)} to sell {asset.symbol} from your vault unable to fill. You can still go ahead.
-                  </p>
-                  <label htmlFor={cancelId} className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 font-medium text-ink sm:min-h-9">
-                    <input
-                      id={cancelId}
-                      type="checkbox"
-                      aria-describedby={`${cancelId}-why`}
-                      className="h-4 w-4 shrink-0 accent-cobalt"
-                      checked={cancelShort}
-                      onChange={(e) => setCancelShort(e.target.checked)}
-                    />
-                    Cancel {leftShort.length === 1 ? "that order" : `those ${leftShort.length} orders`} in the same step
-                  </label>
-                </Notice>
               )}
               <ReviewPanel title="Your withdrawal" items={withdrawItems} />
               <div>

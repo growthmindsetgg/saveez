@@ -51,7 +51,10 @@ import {
   limitUsdcOut,
   limitVsPriceBps,
   marketSellCalls,
-  ordersLeftShort,
+  holdingOf,
+  lockReservedBlock,
+  overAvailableText,
+  reservedBlock,
   vsPriceLabel,
   walletOrderNeed,
   type OpenOrder,
@@ -221,10 +224,16 @@ export type Plan = {
   /** On a gift: the recipient's SaveEZ ID or username as asked, so the card can show their name. */
   giftRecipient?: string;
 };
-export type Refusal = { ok: false; reason: string };
+/**
+ * Why an amount was refused because open sell orders hold the tokens (lib/sell.ts reservedBlock): per asset,
+ * Total, In open orders and Available in token units, and the open orders whose cancel frees enough. The chat
+ * shows only `reason`; the agent API returns these as `available` and `ordersToCancel`, like prepare_sell.
+ */
+export type HeldBy = { symbol: string; decimals: number; total: bigint; reserved: bigint; available: bigint; ids: bigint[] };
+export type Refusal = { ok: false; reason: string; held?: HeldBy[] };
 export type BuildResult = Plan | Refusal;
 
-const refuse = (reason: string): Refusal => ({ ok: false, reason });
+const refuse = (reason: string, held?: HeldBy[]): Refusal => ({ ok: false, reason, ...(held?.length ? { held } : {}) });
 /** A cash amount with its token label, for example "5.00 USDG". */
 const usd = (v: bigint) => `${fmtUsdc(v)} ${CASH.symbol}`;
 const CASH_SYM = CASH.symbol;
@@ -553,15 +562,37 @@ function withdrawCash(params: { amount: string; unit: "percent" | "tokens" | "us
 
 const PLACE: Record<SellAccount, string> = { vault: "your vault", wallet: "your wallet" };
 
+/** The hint after the shared "Only X is available" sentence (lib/sell.ts overAvailableText). */
+const freeItHint = (a: Asset) => ` To free it, say "cancel my ${a.symbol} orders".`;
+
+/** One asset's held amounts for a refusal (Refusal.held). */
+const heldBy = (a: Asset, h: { total: bigint; reserved: bigint; available: bigint; funded: OpenOrder[] }, ids?: bigint[]): HeldBy => ({
+  symbol: a.symbol,
+  decimals: a.decimals,
+  total: h.total,
+  reserved: h.reserved,
+  available: h.available,
+  ids: ids ?? h.funded.map((o) => o.id),
+});
+
 /**
- * Tokens a sale of `params` takes from `from`: a percent of what is free there (vault: free stock only,
- * never collateral, which SellRouter cannot sell; wallet: the wallet balance), a number of tokens, or a
- * cash value at the reference price (rounded up). Plain words when it does not fit. Exported so the
- * card's chain reads (usePlan) quote exactly the amount the card then sells.
+ * Tokens a sale of `params` takes from `from`: a percent of what is AVAILABLE there (vault: free stock only,
+ * never collateral, which SellRouter cannot sell; wallet: the wallet balance; in both, minus what open
+ * orders hold, lib/sell.ts holdingOf), a number of tokens, or a cash value at the reference price
+ * (rounded up). Plain words when it does not fit, with the Sell page's own sentence when open orders hold
+ * the rest. Exported so the card's chain reads (usePlan) quote exactly the amount the card then sells:
+ * both pass the same orders and clock.
  */
-export function sellAmount(params: { amount: string; unit: "percent" | "tokens" | "usdc" }, pos: PositionLike, from: SellAccount): bigint | string {
+export function sellAmount(
+  params: { amount: string; unit: "percent" | "tokens" | "usdc" },
+  pos: PositionLike,
+  from: SellAccount,
+  orders?: { openOrders: readonly OpenOrder[]; nowSec: number },
+): bigint | string {
   const a = pos.asset;
-  const free = from === "vault" ? pos.idle : pos.wallet;
+  const total = from === "vault" ? pos.idle : pos.wallet;
+  const holding = orders ? holdingOf(orders.openOrders, a.token, from, total, orders.nowSec) : undefined;
+  const free = holding ? holding.available : total;
   let out: bigint;
   if (params.unit === "percent") {
     const bps = parseAmount(params.amount, 2);
@@ -575,6 +606,8 @@ export function sellAmount(params: { amount: string; unit: "percent" | "tokens" 
     out = assetForUsdc(want, pos.price, a.decimals);
     if (assetValue(out, pos.price, a.decimals) < want) out += 1n;
   }
+  const held = holding ? overAvailableText(out > 0n ? out : 1n, holding, a.symbol, a.decimals) : undefined;
+  if (held) return held + freeItHint(a);
   if (free <= 0n) {
     if (from === "vault" && pos.collateral > 0n) return `All your ${a.name} in your vault is locked for borrowing. Locked stock is never sold: unlock it first.`;
     return `You have no ${a.name} in ${PLACE[from]}.`;
@@ -603,12 +636,8 @@ function sellBasics(asset: string, from: SellAccount, ctx: BuildContext): { a: A
 
 const allowanceOf = (sell: SellContext, token: Address) => sell.walletAllowances[token.toLowerCase()] ?? 0n;
 
-/**
- * Rows and notes about the steps before a sale: the vault switch, or the exact wallet approval. `fundedAfter`
- * says whether tokens remain to fund the other open wallet orders (audit S-06): only then does the note say
- * they can still fill.
- */
-function prereqLines(a: Asset, amount: bigint, from: SellAccount, sell: SellContext, fundedAfter = true): { rows: Row[]; notes: string[] } {
+/** Rows and notes about the steps before a sale: the vault switch, or the exact wallet approval. */
+function prereqLines(a: Asset, amount: bigint, from: SellAccount, sell: SellContext): { rows: Row[]; notes: string[] } {
   if (from === "vault") {
     return sell.vaultSellOn
       ? { rows: [], notes: [] }
@@ -618,17 +647,7 @@ function prereqLines(a: Asset, amount: bigint, from: SellAccount, sell: SellCont
   if (allowanceOf(sell, a.token) >= need) return { rows: [], notes: [] };
   return {
     rows: [{ label: "Wallet approval", value: `Set to exactly ${amt(need, a)} for ${BRAND.name}'s sell contract` }],
-    notes: need > amount && fundedAfter ? ["The approval also covers your other open wallet orders, so they can still fill."] : [],
-  };
-}
-
-/** Audit S-01/S-06: the warning when a sale (or a new order filling first) leaves open orders unable to fill. */
-function shortLines(left: readonly OpenOrder[], a: Asset, from: SellAccount): { rows: Row[]; notes: string[] } {
-  if (left.length === 0) return { rows: [], notes: [] };
-  const n = left.length;
-  return {
-    rows: [{ label: "Open orders", value: `${n} ${n === 1 ? "order" : "orders"} for ${a.symbol} from ${PLACE[from]} can no longer fill after this` }],
-    notes: [`This leaves ${n === 1 ? "an open order" : `${n} open orders`} for ${a.symbol} unable to fill: there would not be enough ${a.symbol} left. You can cancel ${n === 1 ? "it" : "them"} with "cancel my ${a.symbol} orders".`],
+    notes: need > amount ? ["The approval also covers your other open wallet orders, so they can still fill."] : [],
   };
 }
 
@@ -641,7 +660,7 @@ function sell(params: SellParams, ctx: BuildContext): BuildResult {
   const base = sellBasics(params.asset, from, ctx);
   if (typeof base === "string") return refuse(base);
   const { a, pos, sell: s } = base;
-  const amount = sellAmount(params, pos, from);
+  const amount = sellAmount(params, pos, from, { openOrders: s.openOrders, nowSec: ctx.nowSec });
   if (typeof amount === "string") return refuse(amount);
   if (!s.quote || s.quote.amount !== amount) return refuse("Your balances changed while the card was made. Ask again.");
   if (s.quote.readFailed) return refuse(`Could not read the price of ${a.name} just now. Try again in a moment.`);
@@ -652,10 +671,7 @@ function sell(params: SellParams, ctx: BuildContext): BuildResult {
     { asset: a, amount, slippageBps: DEFAULT_SELL_SLIPPAGE_BPS, minUsdcOut: min, source: from, proceedsTo: cashTo },
     { source: from, vault: ctx.vault, vaultSellOn: s.vaultSellOn, walletAllowance: allowanceOf(s, a.token), openOrders: s.openOrders },
   );
-  const free = from === "vault" ? pos.idle : pos.wallet;
-  const left = ordersLeftShort(s.openOrders, a.token, from, free - amount, ctx.nowSec);
-  const short = shortLines(left, a, from);
-  const pre = prereqLines(a, amount, from, s, left.length === 0);
+  const pre = prereqLines(a, amount, from, s);
   const offer = from === "vault" && a.borrowable ? maxBorrowAt(pos, ctx, "mid") : 0n;
   return finish(
     {
@@ -669,11 +685,10 @@ function sell(params: SellParams, ctx: BuildContext): BuildResult {
         { label: "You get at least", value: `${usd(min)}, after the exchange fee and a ${fmtPct(DEFAULT_SELL_SLIPPAGE_BPS)} price limit` },
         { label: `${CASH_SYM} goes to`, value: PLACE[cashTo] },
         ...pre.rows,
-        ...short.rows,
       ],
       fee: "None: selling is free. The exchange's own pool fee is already inside the minimum.",
       receiverLabel: cashTo === "vault" ? "The cash goes into your own vault, controlled only by your wallet" : "The cash goes to your wallet",
-      notes: [...short.notes, ...pre.notes, ...(from === "vault" ? ["Stock locked for borrowing is never sold."] : []), "If the exchange would pay less than the minimum, nothing is sold."],
+      notes: [...pre.notes, ...(from === "vault" ? ["Stock locked for borrowing is never sold."] : []), "If the exchange would pay less than the minimum, nothing is sold."],
       calls,
       usdcValue: value,
       doneMessage: `Sold. The ${CASH_SYM} is in ${PLACE[cashTo]}.`,
@@ -694,7 +709,7 @@ function limitSell(params: LimitParams, ctx: BuildContext): BuildResult {
   const { a, pos, sell: s } = base;
   const limitPrice = parseUsdc(params.price);
   if (limitPrice <= 0n) return refuse("Enter a price above zero.");
-  const amount = sellAmount(params, pos, from);
+  const amount = sellAmount(params, pos, from, { openOrders: s.openOrders, nowSec: ctx.nowSec });
   if (typeof amount === "string") return refuse(amount);
   if (s.openOrders.length >= MAX_OPEN_ORDERS) return refuse(`You have ${MAX_OPEN_ORDERS} open orders, the most allowed. Cancel one first.`);
   const total = limitUsdcOut(amount, limitPrice, a.decimals);
@@ -711,10 +726,7 @@ function limitSell(params: LimitParams, ctx: BuildContext): BuildResult {
     { asset: a, amount, limitPrice, slippageBps: DEFAULT_SELL_SLIPPAGE_BPS, expiresAt, source: from, proceedsTo: cashTo },
     { source: from, vault: ctx.vault, vaultSellOn: s.vaultSellOn, walletAllowance: allowanceOf(s, a.token), openOrders: s.openOrders },
   );
-  const free = from === "vault" ? pos.idle : pos.wallet;
-  const left = ordersLeftShort(s.openOrders, a.token, from, free - amount, ctx.nowSec);
-  const short = shortLines(left, a, from);
-  const pre = prereqLines(a, amount, from, s, left.length === 0);
+  const pre = prereqLines(a, amount, from, s);
   // Audit S-08: the keeper skips orders under 1 USDG, and an unread keeper setting is not "on".
   // The keeper judges the larger of the limit value and the oracle floor (red audit R2-B14).
   const dust = keeperSkips(total, marketValue);
@@ -743,14 +755,13 @@ function limitSell(params: LimitParams, ctx: BuildContext): BuildResult {
         { label: "Who fills it", value: whoFills },
         ...(farBelow ? [{ label: "Far below the price now", value: `${vsPriceLabel(vs)}: it can fill right away, worth about ${usd(marketValue)} now` }] : []),
         ...pre.rows,
-        ...short.rows,
+        { label: "Held for this order", value: `${amt(amount, a)} in ${PLACE[from]}, not available to sell, withdraw or lock until it fills or you cancel` },
       ],
       fee: "None: selling is free. The exchange's own pool fee is paid from the sale.",
       receiverLabel: cashTo === "vault" ? "When it fills, the cash goes into your own vault" : "When it fills, the cash goes to your wallet",
       notes: [
         LIMIT_NOTE,
         ...(vs !== undefined && vs <= 0 ? ["Your price is at or below the price now, so it can fill right away at about the market price (never below your price)."] : []),
-        ...short.notes,
         ...pre.notes,
         "Nothing is sold while the market is closed. You can cancel the order any time.",
       ],
@@ -873,14 +884,22 @@ function withdraw(params: { asset: string; amount: string; unit: "percent" | "to
   // With a loan open the page offers free stock plus what the loan can spare (the same maths). When the market's
   // price is refused, locked stock cannot come out on its own: offer the page's "Repay this loan and unlock".
   const lim = vaultLimit(pos, ctx);
-  const requested = resolveAmount(params, pos, lim.withdrawable);
+  // What open vault sell orders hold is not available to take out (lib/sell.ts holdingOf). Free stock comes out
+  // before locked stock, so with any order holding tokens the most is Available itself (the Borrow page's rule).
+  const vh = ctx.sell ? holdingOf(ctx.sell.openOrders, a.token, "vault", pos.idle, ctx.nowSec) : undefined;
+  const maxOut = vh && vh.reserved > 0n && vh.available < lim.withdrawable ? vh.available : lim.withdrawable;
+  if (vh && vh.reserved > 0n) {
+    const want = resolveAmount(params, pos, maxOut);
+    const wanted = typeof want === "bigint" ? want : resolveAmount(params, pos, lim.withdrawable);
+    const block = typeof wanted === "bigint" && wanted > maxOut ? reservedBlock(wanted, vh, ctx.sell!.openOrders, a.token, "vault", ctx.nowSec, a.symbol, a.decimals) : undefined;
+    if (block) return refuse(block.text + freeItHint(a), [heldBy(a, vh, block.cancel?.ids)]);
+  }
+  const requested = resolveAmount(params, pos, maxOut);
   if (typeof requested === "string" && repayUnlockNeeded(pos, lim.limitUnknown, ctx) && typeof resolveAmount(params, pos, pos.idle + pos.collateral) === "bigint") return repayAndUnlock(pos, ctx);
   if (!pos.price) return refuse(`There is no price for ${a.name} right now.`);
   const amount = requested;
   if (typeof amount === "string") return refuse(amount);
   const value = assetValue(amount, pos.price, a.decimals);
-  // Red audit R2-B03: free vault stock goes first, so open vault orders for it may no longer fill.
-  const short = shortLines(ctx.sell ? ordersLeftShort(ctx.sell.openOrders, a.token, "vault", amount >= pos.idle ? 0n : pos.idle - amount, ctx.nowSec) : [], a, "vault");
   return finish(
     {
       action: "withdraw",
@@ -890,11 +909,10 @@ function withdraw(params: { asset: string; amount: string; unit: "percent" | "to
       rows: [
         { label: "Take out", value: amt(amount, a) },
         { label: "Worth about", value: `${usd(value)} at the current price` },
-        ...short.rows,
       ],
       fee: "None.",
       receiverLabel: "Goes to your wallet",
-      notes: short.notes,
+      notes: vh && vh.reserved > 0n ? [`${amt(vh.reserved, a)} stays in your vault, held by your open sell orders.`] : [],
       calls: [withdrawCall(ctx.vault, a, amount, ctx.me)],
       usdcValue: value,
       doneMessage: `${a.name} sent to your wallet.`,
@@ -910,7 +928,14 @@ function basketPositions(ctx: BuildContext): BorrowPos[] {
     // A liquidation limit read as 0 with stock locked means the market's oracle did not answer (red audit
     // R2-B01): that market takes no new borrowing (the batch would revert), repay and unlock-to-limit still work.
     const limitFailed = p.asset.borrowable && p.maxDebt === 0n && p.collateral > 0n;
-    return { ...p, ...(flag !== undefined ? { oraclePaused: flag } : {}), ...(limitFailed ? { limitFailed: true } : {}) };
+    // What open sell orders hold is never offered for a lock (lib/sell.ts holdingOf; the Borrow page does the same).
+    const reserved = ctx.sell
+      ? {
+          reservedIdle: holdingOf(ctx.sell.openOrders, p.asset.token, "vault", p.idle, ctx.nowSec).reserved,
+          reservedWallet: holdingOf(ctx.sell.openOrders, p.asset.token, "wallet", p.wallet, ctx.nowSec).reserved,
+        }
+      : {};
+    return { ...p, ...(flag !== undefined ? { oraclePaused: flag } : {}), ...(limitFailed ? { limitFailed: true } : {}), ...reserved };
   });
 }
 
@@ -952,6 +977,32 @@ function borrow(params: { asset: string; usdc: string; risk: "low" | "mid" | "hi
   if (all && b.status.every((s) => !s.usable)) return refuse("None of your stocks can take a new loan right now: their prices are paused or missing. You can still repay.");
   const lock = params.lock_free_stock === true;
   const plan = planBorrow(b, usdc, ctx.borrowCapBps, { risk: params.risk, lock });
+  // Locking free stock never takes what open sell orders hold (lib/sell.ts). When the free stock would be
+  // enough without those holds, say so in the shared words, per stock, with the orders to cancel.
+  if (!plan.ok && lock && ctx.sell && (plan.code === "collateral" || plan.code === "collateral_with_free")) {
+    const unheld = basketOf(
+      b.positions.map((p) => ({ ...p, reservedIdle: 0n, reservedWallet: 0n })),
+      ctx.nowSec,
+    );
+    if (planBorrow(unheld, usdc, ctx.borrowCapBps, { risk: params.risk, lock: true }).ok) {
+      const lines: string[] = [];
+      const held: HeldBy[] = [];
+      for (const p of b.positions) {
+        if ((p.reservedIdle ?? 0n) + (p.reservedWallet ?? 0n) <= 0n) continue;
+        const total = p.idle + p.wallet;
+        const block = lockReservedBlock(total, ctx.sell.openOrders, p.asset.token, p.idle, p.wallet, ctx.nowSec, p.asset.symbol, p.asset.decimals);
+        if (!block) continue;
+        lines.push(block.text);
+        const reserved = (p.reservedIdle ?? 0n) + (p.reservedWallet ?? 0n);
+        held.push({ symbol: p.asset.symbol, decimals: p.asset.decimals, total, reserved, available: total - reserved, ids: block.cancel?.ids ?? [] });
+      }
+      if (lines.length)
+        return refuse(
+          `At ${RISK_LABEL[params.risk]} risk this needs more free stock than is available to lock. ${lines.join(" ")}${held.length === 1 ? freeItHint(b.positions.find((p) => p.asset.symbol === held[0].symbol)!.asset) : ' To free it, say "cancel my orders".'}`,
+          held,
+        );
+    }
+  }
   if (!plan.ok) {
     if (plan.code === "collateral") {
       const canLock = planBorrow(b, usdc, ctx.borrowCapBps, { risk: params.risk, lock: true }).ok;
@@ -975,19 +1026,6 @@ function borrow(params: { asset: string; usdc: string; risk: "low" | "mid" | "hi
   const before = summarize(b.legs, ctx.borrowCapBps);
   const after = summarize(plan.after, plan.capBps);
   const used = b.positions.map((x, i) => ({ x, i })).filter((u) => plan.parts[u.i] > 0n);
-  // Red audit R2-B03: free stock locked in the same step can leave open sell orders unable to fill.
-  const lockShort = plan.locks.map((l) =>
-    shortLines(
-      ctx.sell
-        ? [
-            ...(l.fromIdle > 0n ? ordersLeftShort(ctx.sell.openOrders, l.pos.asset.token, "vault", l.pos.idle - l.fromIdle, ctx.nowSec) : []),
-            ...(l.fromWallet > 0n ? ordersLeftShort(ctx.sell.openOrders, l.pos.asset.token, "wallet", l.pos.wallet - l.fromWallet, ctx.nowSec) : []),
-          ]
-        : [],
-      l.pos.asset,
-      l.fromWallet > 0n && l.fromIdle === 0n ? "wallet" : "vault",
-    ),
-  );
   const liq = used
     .map((u) => {
       const lp = liquidationPrice(u.x, plan.after[u.i]);
@@ -1014,12 +1052,10 @@ function borrow(params: { asset: string; usdc: string; risk: "low" | "mid" | "hi
         { label: "Weakest loan after", value: `${fmtHealth(after.weakest)} (${RISK_LABEL[params.risk]} risk keeps each loan at ${fmtHealth(minHealthFor(params.risk))} or more)` },
         ...(liq.length ? [{ label: liq.length === 1 ? "Liquidation price" : "Liquidation prices", value: liq.join("; ") }] : []),
         ...(plan.raiseCap ? [{ label: "Vault safety cap", value: "Raised to 65% (your High risk choice)" }] : []),
-        ...lockShort.flatMap((x) => x.rows),
       ],
       fee: `${fmtPct(BORROW_FEE_BPS)} a year on the loan, paid when you repay. You receive the full amount. The lending market also charges variable interest.`,
       receiverLabel: `${CASH_SYM} goes to your wallet`,
       notes: [
-        ...lockShort.flatMap((x) => x.notes),
         ...(used.length > 1 ? ["Each stock is its own loan at Morpho. If one stock falls a lot, only that loan can be liquidated."] : []),
         ...(b.weekend ? ["Prices are from the last market close and can jump when the market opens, so new borrowing is capped at Mid risk until then."] : []),
         ...b.status.filter((s) => !s.usable && s.reason).map((s) => s.reason!),
@@ -1304,7 +1340,15 @@ function send(
     }
     if (units <= 0n) return refuse("Enter an amount above zero.");
     if (assetValue(units, pos.price, asset.decimals) > SEND_CAP_UNITS) return refuse(`A send from chat can move at most ${SEND_CAP_LABEL}. Use a smaller amount.`);
-    const have = params.from === "wallet" ? pos.wallet : freeInVault(pos);
+    // What open sell orders hold is not available to send (lib/sell.ts holdingOf), as on the Sell and Borrow
+    // pages. From the vault free stock goes first, so with any order holding tokens the most is Available itself.
+    const sh = ctx.sell ? holdingOf(ctx.sell.openOrders, asset.token, params.from, params.from === "wallet" ? pos.wallet : pos.idle, ctx.nowSec) : undefined;
+    const base = params.from === "wallet" ? pos.wallet : freeInVault(pos);
+    const have = sh && sh.reserved > 0n && sh.available < base ? sh.available : base;
+    if (sh && units > have) {
+      const block = reservedBlock(units, sh, ctx.sell!.openOrders, asset.token, params.from, ctx.nowSec, asset.symbol, asset.decimals);
+      if (block) return refuse(block.text + freeItHint(asset), [heldBy(asset, sh, block.cancel?.ids)]);
+    }
     if (units > have)
       return refuse(
         params.from === "vault" && pos.debt > 0n && pos.collateral > 0n
@@ -1481,10 +1525,15 @@ function lock(params: LockParams, ctx: BuildContext): BuildResult {
     const pos = ctx.positions.find((p) => p.asset.symbol === a.symbol);
     if (!pos?.price) return refuse(`There is no price for ${a.name} right now.`);
     if (pos.idle <= 0n) return refuse(`You have no free ${a.symbol} in your vault to lock.`);
-    const amount = amountOf(e, pos, pos.idle);
+    // What open vault sell orders hold is not available to lock (lib/sell.ts holdingOf), as on the Borrow page.
+    const vh = ctx.sell ? holdingOf(ctx.sell.openOrders, a.token, "vault", pos.idle, ctx.nowSec) : undefined;
+    const lockable = vh ? vh.available : pos.idle;
+    const amount = amountOf(e, pos, lockable);
     if (typeof amount === "string") return refuse(amount);
+    const block = vh ? reservedBlock(amount > 0n ? amount : 1n, vh, ctx.sell!.openOrders, a.token, "vault", ctx.nowSec, a.symbol, a.decimals) : undefined;
+    if (block) return refuse(block.text + freeItHint(a), [heldBy(a, vh!, block.cancel?.ids)]);
     if (amount <= 0n) return refuse("Enter an amount above zero.");
-    if (amount > pos.idle) return refuse(`You have ${amt(pos.idle, a)} free in your vault.`);
+    if (amount > lockable) return refuse(`You have ${amt(lockable, a)} free in your vault.`);
     picks.push({ pos, amount, i: b.positions.findIndex((x) => x.asset.symbol === a.symbol) });
   }
   const value = picks.reduce((s, p) => s + assetValue(p.amount, p.pos.price!, p.pos.asset.decimals), 0n);
@@ -1496,8 +1545,6 @@ function lock(params: LockParams, ctx: BuildContext): BuildResult {
   const after = summarize(afterLegs, ctx.borrowCapBps);
   const calls: Call[] = picks.map((p) => ({ label: `Lock ${p.pos.asset.symbol} as collateral`, address: ctx.vault!, abi: vaultAbi, functionName: "addCollateral", args: [p.pos.asset.token, p.amount] }));
   const names = picks.map((p) => p.pos.asset.symbol).join(", ");
-  // Red audit R2-B03: locking free vault stock can leave open vault orders for it unable to fill.
-  const short = picks.map((p) => shortLines(ctx.sell ? ordersLeftShort(ctx.sell.openOrders, p.pos.asset.token, "vault", p.pos.idle - p.amount, ctx.nowSec) : [], p.pos.asset, "vault"));
   return finish(
     {
       action: "lock",
@@ -1509,11 +1556,10 @@ function lock(params: LockParams, ctx: BuildContext): BuildResult {
         ...picks.map((p) => ({ label: "You lock", value: `${amt(p.amount, p.pos.asset)}, worth about ${dollars(assetValue(p.amount, p.pos.price!, p.pos.asset.decimals))}` })),
         { label: "Available to borrow after", value: usd(after.available) },
         ...(after.weakest !== undefined ? [{ label: "Weakest loan after", value: fmtHealth(after.weakest) }] : []),
-        ...short.flatMap((x) => x.rows),
       ],
       fee: "None.",
       receiverLabel: "Stays in your own vault, controlled only by your wallet",
-      notes: [...short.flatMap((x) => x.notes), `Locked ${names} backs only ${picks.length === 1 ? "its own loan" : "each stock's own loan"}. It stays yours and in your vault; unlock it any time the loan allows.`],
+      notes: [`Locked ${names} backs only ${picks.length === 1 ? "its own loan" : "each stock's own loan"}. It stays yours and in your vault; unlock it any time the loan allows.`],
       calls: vaultBatch(ctx.vault, calls, `Lock ${names} as collateral`),
       usdcValue: value,
       doneMessage: `Locked. Your ${names} can now back a loan.`,

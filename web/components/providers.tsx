@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { FocusModality } from "@/components/focus-modality";
 import { isAddress } from "viem";
 import { WagmiProvider, useAccount } from "wagmi";
 import { config } from "@/lib/wagmi";
@@ -77,6 +78,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <WagmiProvider config={config}>
       <QueryClientProvider client={queryClient}>
         <ThemeSync />
+        <FocusModality />
         <AnalyticsBeacon />
         <ViewerProvider>{children}</ViewerProvider>
       </QueryClientProvider>

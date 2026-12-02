@@ -40,7 +40,7 @@ import {
   type OrderScanDeps,
   type Target,
 } from "./keeper.ts";
-import type { OpenOrder } from "../sell.ts";
+import { unfundedOrders, type OpenOrder } from "../sell.ts";
 
 const plan = { usdcPerBuy: 10_000_000n, nextBuyAt: 1000, allowance: 30_000_000n, walletUsdc: 50_000_000n };
 
@@ -237,7 +237,7 @@ test("D-C-02: a refused keeper buy backs off without counting as a failure, neve
     assert.deepEqual(r.drop, []);
     assert.equal(r.sent[0]?.skipped, "refused-by-keeper-slippage-cap");
     assert.equal(book["buy:w:AAPL"].fails, 0);
-    // Backed off for the rest of the day, free again for the next weekday's run.
+    // Backed off for PRICE_REFUSED_BACKOFF_SECONDS (the 15-minute runs in between skip it), then tried again.
     assert.equal(backedOff(book, refused, now + 3600), true);
     assert.equal(backedOff(book, refused, now + PRICE_REFUSED_BACKOFF_SECONDS), false);
   }
@@ -517,3 +517,34 @@ test("orders: fills that each fit alone but not together are dropped before any 
   assert.equal(kept.fills.length, 3);
   assert.deepEqual([...overcommitted(orders, new Map([[fundingKey(orders[0]), 2n * orders[0].amount]]))], []);
 });
+
+test("orders: the keeper and the Sell page agree: an older order waiting for its price still holds its tokens", async () => {
+  // 1 token free. Order 1 (older) waits for its price; order 2 (newer) is fillable. The Sell page shows order 1
+  // "Reserved for this order" and order 2 "Can't fill" (lib/sell.ts allocateFree), so the keeper skips order 2.
+  const orders = [order(1n, { createdAt: 10 }), order(2n, { createdAt: 20 })];
+  const checks = new Map<bigint, FillState | undefined>([
+    [1n, fillNo(6)],
+    [2n, fillOk()],
+  ]);
+  const c = fakeChain(orders, checks);
+  let asked: string[] = [];
+  const scan = await scanSellOrders(
+    {
+      ...c.deps,
+      free: async (os) => {
+        asked = os.map((o) => o.id.toString());
+        return new Map([[fundingKey(orders[0]), orders[0].amount]]);
+      },
+    },
+    0,
+  );
+  assert.deepEqual(asked, ["1", "2"], "the waiting order of the same owner, stock and place is part of the allocation");
+  assert.deepEqual(scan.fills, []);
+  assert.equal(c.skipped.filter((s) => s === "order-no-balance-together").length, 1);
+  // The same verdict as the page's shared function.
+  assert.deepEqual([...unfundedOrders(orders, () => orders[0].amount, 0)], ["2"]);
+  // Enough for both: the fillable one goes.
+  const both = await scanSellOrders({ ...fakeChain(orders, checks).deps, free: async () => new Map([[fundingKey(orders[0]), 2n * orders[0].amount]]) }, 0);
+  assert.deepEqual(both.fills.map((t) => t.id), ["2"]);
+});
+

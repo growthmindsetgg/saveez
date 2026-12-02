@@ -1,3 +1,4 @@
+import { FaqJsonLd } from "@/components/agent/json-ld";
 import { Hero } from "@/components/landing/hero";
 import { BusinessSection, ClosingCta, FairPrices, Faq, HowItWorks, ProofStrip, SectionHead, VaultSection } from "@/components/landing/sections";
 import { SipPlayground, type PlaygroundAsset } from "@/components/landing/sip-playground";
@@ -47,7 +48,7 @@ export default function Home() {
       <BusinessSection />
 
       <Faq recurringFee={RECURRING_FEE} />
-
+      <FaqJsonLd recurringFee={RECURRING_FEE} />
       <ClosingCta />
     </MarketingShell>
   );

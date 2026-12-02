@@ -21,7 +21,7 @@
  */
 
 import { priceProblem } from "../plan-status.ts";
-import { fillCheckOf, isExpired, ORDER_PAGE, type FillCheck, type OpenOrder } from "../sell.ts";
+import { fillCheckOf, isExpired, ORDER_PAGE, reserveKey, unfundedOrders, type FillCheck, type OpenOrder } from "../sell.ts";
 
 export type PlanState = {
   usdcPerBuy: bigint;
@@ -105,14 +105,31 @@ export type ScheduleState = {
   nextPayAt: number;
   total: bigint;
   employerBalance: bigint;
+  /** Seconds between paydays (getSchedule). Undefined only in older callers: then any late slot runs. */
+  interval?: number;
 };
 
-export type ScheduleDecision = "run" | "paused" | "not-due" | "underfunded" | "dust";
+/**
+ * - weekend-slot: a daily schedule whose latest slot fell on a Saturday or Sunday (UTC). Payroll.runSchedule pays
+ *   ONE payday for any number of missed slots and moves to the next future slot, so pressing it early on Monday
+ *   would pay the weekend once more on top of Monday's own slot: six paydays a week. The bot waits for Monday's
+ *   slot instead, so a daily schedule pays five times a week, as its "Weekdays" label says (audit P-07), with the
+ *   cron running every 15 minutes. Anyone (the employer too) can still press it. Longer rhythms are unchanged: a
+ *   weekly payday that falls on a weekend is paid early on Monday.
+ */
+export type ScheduleDecision = "run" | "paused" | "not-due" | "weekend-slot" | "underfunded" | "dust";
+
+const DAY_SECONDS = 86_400;
 
 export function scheduleDecision(s: ScheduleState, now: number): ScheduleDecision {
   if (!s.active) return "paused";
   if (s.total < MIN_BOT_PAYDAY_USDC) return "dust";
   if (s.nextPayAt > now) return "not-due";
+  if (s.interval === DAY_SECONDS) {
+    const latestSlot = now - ((now - s.nextPayAt) % DAY_SECONDS);
+    const weekday = new Date(latestSlot * 1000).getUTCDay();
+    if (weekday === 0 || weekday === 6) return "weekend-slot";
+  }
   if (s.employerBalance < s.total) return "underfunded";
   return "run";
 }
@@ -175,7 +192,11 @@ export async function refundExpiredGifts(deps: GiftStepDeps, now: number): Promi
   return tried;
 }
 
-/** Most transactions one run may send, so a backlog cannot drain the bot's gas in one go. */
+/**
+ * Most transactions one page of a run may send (executeRun's budget). A run works in pages (runPages): scan a
+ * window, send up to this many, scan the next window, and so on, within MAX_TX_PER_INVOCATION, the daily cap
+ * (KEEPER_MAX_TX_PER_DAY) and the time budget, so a backlog cannot drain the bot's gas in one go.
+ */
 export const MAX_TX_PER_RUN = 25;
 
 // ---------------------------------------------------------------------------------------------
@@ -214,8 +235,9 @@ export const MAX_FAILED_PER_RUN = 8;
 /** After this many failures in a row a recurring plan row is dropped (the owner can register it again). */
 export const DROP_AFTER_FAILS = 6;
 /**
- * Back-off after a failure, counted in cron runs: the cron calls the bot once each weekday
- * (vercel.json, 16:00 UTC), so 1 day plus an hour skips the next run. Then 2, 4 and at most 8 days.
+ * Back-off after a failure, in time, not in runs: 1 day plus an hour, then 2, 4 and at most 8 days. The cron
+ * calls the bot every 15 minutes on weekdays (vercel.json), so a failing target is skipped by every run in
+ * between, and DROP_AFTER_FAILS stays tied to days of failures, never to the number of runs.
  */
 export const backoffSeconds = (fails: number) => Math.min(2 ** Math.max(0, fails - 1), 8) * 86_400 + 3600;
 
@@ -234,10 +256,11 @@ export const PROVEN_FOR_SECONDS = 35 * 86_400;
 /**
  * Back-off after the market refused a buy on price (delta audit D-C-02: the keeper's runs are capped at
  * SipRouter.keeperMaxSlippageBps). Not the plan's fault, so it is a skip, never a failure: no failure cap is
- * used and the row is never dropped for it. Fixed, not doubling: a weekly slot is only due for 3.5 days, and
- * 20 hours lets the next weekday's cron run (16:00 UTC) try again while a rerun the same day does not.
+ * used and the row is never dropped for it. Fixed, not doubling. A retry only costs a simulation, and the
+ * shortest plan (daily, SipRouter.MIN_INTERVAL) is due for 12 hours, so 2 hours gives it several more tries in
+ * its window while the 15-minute runs in between skip it without simulating again.
  */
-export const PRICE_REFUSED_BACKOFF_SECONDS = 20 * 3600;
+export const PRICE_REFUSED_BACKOFF_SECONDS = 2 * 3600;
 
 /** A send that did not go out but is not a failure: a skip with a reason, optionally backed off. */
 export type SendSkip = { skip: string; backoff: boolean };
@@ -364,10 +387,19 @@ export function rotate<T>(items: T[], offset: number): T[] {
 export type RunResult = { kind: TargetKind; id: string; hash?: string; error?: string; skipped?: string };
 
 /**
+ * The caps that hold for a whole invocation, shared by its pages (runPages): attempts per owner and failed
+ * simulations (per run and per step). The send budget and the per-step send caps are per page.
+ */
+export type RunCounters = { perOwner: Map<string, number>; failed: number; failedStep: Record<TargetKind, number> };
+export const newCounters = (): RunCounters => ({ perOwner: new Map(), failed: 0, failedStep: { payday: 0, buy: 0, "gift-refund": 0, "order-fill": 0 } });
+
+/**
  * Sends the due targets fairly. `send` simulates and sends one target and reports `{ hash }`, `{ error }`
  * or a skip (`{ skip, backoff }`, see buyRevertSkip). The book is updated in place: a success clears the
  * target, a failure backs it off and counts, a skip with back-off only backs it off (PRICE_REFUSED_BACKOFF_SECONDS).
- * Returns what was sent, plus the targets whose failures reached DROP_AFTER_FAILS.
+ * Returns what was sent, the targets whose failures reached DROP_AFTER_FAILS, and `capped`: the kinds that still
+ * had due targets left when the page's send budget or a step's cap ran out ("run-limit"), so the caller reads
+ * that window again on its next page instead of moving on.
  */
 export async function executeRun(p: {
   queues: Target[][];
@@ -377,14 +409,19 @@ export async function executeRun(p: {
   skip: (why: string) => void;
   /** True when the run must stop (near the function's time limit): the rest is skipped as "time-limit". */
   shouldStop?: () => boolean;
-}): Promise<{ sent: RunResult[]; drop: Target[] }> {
+  /** Sends allowed on this page (default and most MAX_TX_PER_RUN). */
+  maxTx?: number;
+  /** Shared with the invocation's other pages; a fresh set when left out. */
+  counters?: RunCounters;
+}): Promise<{ sent: RunResult[]; drop: Target[]; capped: TargetKind[] }> {
   const sent: RunResult[] = [];
   const drop: Target[] = [];
+  const capped = new Set<TargetKind>();
+  const budget = Math.max(0, Math.min(MAX_TX_PER_RUN, p.maxTx ?? MAX_TX_PER_RUN));
   const perStep: Record<TargetKind, number> = { payday: 0, buy: 0, "gift-refund": 0, "order-fill": 0 };
-  const failedStep: Record<TargetKind, number> = { payday: 0, buy: 0, "gift-refund": 0, "order-fill": 0 };
-  const perOwner = new Map<string, number>();
+  const c = p.counters ?? newCounters();
+  const { perOwner, failedStep } = c;
   let ok = 0;
-  let failed = 0;
   for (const t of roundRobin(p.queues.map((q) => fairOrder(q, p.book)))) {
     if (p.shouldStop?.()) {
       p.skip("time-limit");
@@ -394,8 +431,9 @@ export async function executeRun(p: {
       p.skip(`${t.kind}-backoff`);
       continue;
     }
-    if (ok >= MAX_TX_PER_RUN || perStep[t.kind] >= STEP_CAP[t.kind]) {
+    if (ok >= budget || perStep[t.kind] >= STEP_CAP[t.kind]) {
       p.skip("run-limit");
+      capped.add(t.kind);
       continue;
     }
     if (t.owner && (perOwner.get(t.owner) ?? 0) >= MAX_PER_OWNER) {
@@ -403,7 +441,7 @@ export async function executeRun(p: {
       continue;
     }
     // At the failure caps only targets that ran before still go: junk cannot block proven plans.
-    if ((failed >= MAX_FAILED_PER_RUN || failedStep[t.kind] >= MAX_FAILED_PER_STEP) && !proven(p.book, t)) {
+    if ((c.failed >= MAX_FAILED_PER_RUN || failedStep[t.kind] >= MAX_FAILED_PER_STEP) && !proven(p.book, t)) {
       p.skip("fail-limit");
       continue;
     }
@@ -428,7 +466,7 @@ export async function executeRun(p: {
       p.book[bookKey(t)] = { fails: 0, until: 0, ok: p.now };
       sent.push({ kind: t.kind, id: t.id, hash: r.hash });
     } else {
-      failed++;
+      c.failed++;
       failedStep[t.kind]++;
       const fails = failuresOf(p.book, t) + 1;
       p.book[bookKey(t)] = { fails, until: p.now + backoffSeconds(fails), ...(p.book[bookKey(t)]?.ok ? { ok: p.book[bookKey(t)].ok } : {}) };
@@ -436,7 +474,219 @@ export async function executeRun(p: {
       sent.push({ kind: t.kind, id: t.id, error: r.error ?? "failed" });
     }
   }
-  return { sent, drop };
+  return { sent, drop, capped: [...capped] };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Throughput (mainnet readiness item A). Vercel's cron calls the bot every 15 minutes on weekdays
+// (vercel.json). One call ("invocation") works in pages: each page reads the next window of schedules, plan
+// rows and sell orders, then sends up to MAX_TX_PER_RUN through executeRun. A window whose kind hit its cap is
+// read again on the next page (what was sent is no longer due, so the rest get their turn); otherwise the
+// cursor moves on. The run stops once every cursor has gone round once, or at MAX_PAGES_PER_INVOCATION,
+// MAX_TX_PER_INVOCATION, the daily cap or the time budget. Every page checks the chain first (item G).
+// ---------------------------------------------------------------------------------------------
+
+/** Most transactions one invocation sends across its pages. */
+export const MAX_TX_PER_INVOCATION = 100;
+/** Most pages one invocation works through. */
+export const MAX_PAGES_PER_INVOCATION = 20;
+/** No new page or send starts after this long (the route's maxDuration is 300 s; a send in flight and the final save fit in the rest). */
+export const TIME_BUDGET_MS = 240_000;
+
+/** Daily send cap (KEEPER_MAX_TX_PER_DAY): bounds what a flood of tiny plans or orders can cost in gas. */
+export const DEFAULT_MAX_TX_PER_DAY = 500;
+export const MIN_MAX_TX_PER_DAY = 25;
+export const MAX_MAX_TX_PER_DAY = 5000;
+
+/** A whole number from an env value within [min, max]; unset or not a whole number gives `fallback`. */
+export function boundedInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const s = (raw ?? "").trim();
+  if (!/^\d+$/.test(s)) return fallback;
+  const n = Number(s);
+  return n < min ? min : n > max ? max : n;
+}
+
+export const maxTxPerDay = (raw: string | undefined) => boundedInt(raw, DEFAULT_MAX_TX_PER_DAY, MIN_MAX_TX_PER_DAY, MAX_MAX_TX_PER_DAY);
+
+/** The UTC day of a unix time, "2026-12-03". */
+export const utcDay = (nowSec: number) => new Date(nowSec * 1000).toISOString().slice(0, 10);
+
+/** Sends still allowed today under the daily cap. */
+export function dailyTxLeft(m: Pick<KeeperMemory, "daily">, nowSec: number, cap: number): number {
+  const used = m.daily && m.daily.day === utcDay(nowSec) ? m.daily.tx : 0;
+  return Math.max(0, cap - used);
+}
+
+/** The daily counter after `n` more sends. */
+export function addDailyTx(m: Pick<KeeperMemory, "daily">, nowSec: number, n: number): { day: string; tx: number } {
+  const day = utcDay(nowSec);
+  return { day, tx: (m.daily && m.daily.day === day ? m.daily.tx : 0) + n };
+}
+
+// ---- chain-stall guard (mainnet readiness item G, audit D-C-15)
+//
+// Robinhood Chain has no Chainlink sequencer uptime feed, so PriceGuard's sequencer check always passes there.
+// Before it scans or sends anything, every page reads the latest block: if its timestamp is older than
+// KEEPER_MAX_BLOCK_AGE_SECONDS (default 5 minutes), the chain (or the RPC the bot reads) is stalled or stale,
+// and the run stops with a structured skip: nothing is sent, cursors and the failure book are left as they
+// were. A block read that fails is a skip too (fail closed). A block a little ahead of the bot's clock is
+// fresh (clocks differ by seconds). On a chain that only makes blocks when there are transactions, a long
+// quiet spell would also read as a stall; on weekdays Chainlink feed updates keep blocks coming.
+
+export const DEFAULT_MAX_BLOCK_AGE_SECONDS = 300;
+export const MIN_MAX_BLOCK_AGE_SECONDS = 60;
+export const MAX_MAX_BLOCK_AGE_SECONDS = 1800;
+
+/** KEEPER_MAX_BLOCK_AGE_SECONDS: unset or invalid gives 300; kept within 60 to 1800. */
+export const maxBlockAgeSeconds = (raw: string | undefined) => boundedInt(raw, DEFAULT_MAX_BLOCK_AGE_SECONDS, MIN_MAX_BLOCK_AGE_SECONDS, MAX_MAX_BLOCK_AGE_SECONDS);
+
+export type ChainHealth =
+  | { ok: true; blockNumber: bigint; ageSeconds: number; maxAgeSeconds: number }
+  | { ok: false; reason: "chain-stalled" | "chain-unreadable"; message: string; maxAgeSeconds: number; blockNumber?: bigint; blockTimestamp?: number; ageSeconds?: number };
+
+/** The verdict on the latest block: fresh, stalled (older than maxAge) or unreadable (undefined). */
+export function chainHealth(block: { number: bigint; timestamp: number } | undefined, nowSec: number, maxAgeSeconds: number): ChainHealth {
+  if (!block || !Number.isFinite(block.timestamp)) return { ok: false, reason: "chain-unreadable", message: "Could not read the latest block, so nothing was sent.", maxAgeSeconds };
+  const ageSeconds = Math.max(0, nowSec - block.timestamp);
+  if (ageSeconds > maxAgeSeconds)
+    return {
+      ok: false,
+      reason: "chain-stalled",
+      message: `The latest block (${block.number}) is ${ageSeconds} s old, more than ${maxAgeSeconds} s: the chain or its RPC looks stalled, so nothing was sent.`,
+      maxAgeSeconds,
+      blockNumber: block.number,
+      blockTimestamp: block.timestamp,
+      ageSeconds,
+    };
+  return { ok: true, blockNumber: block.number, ageSeconds, maxAgeSeconds };
+}
+
+/** Reads the latest block and judges it; a failed read is "chain-unreadable". */
+export async function readChainHealth(latest: () => Promise<{ number: bigint; timestamp: number }>, nowSec: number, maxAgeSeconds: number): Promise<ChainHealth> {
+  let block: { number: bigint; timestamp: number } | undefined;
+  try {
+    block = await latest();
+  } catch {
+    block = undefined;
+  }
+  return chainHealth(block, nowSec, maxAgeSeconds);
+}
+
+// ---- one run at a time (a lock in the keeper_state table)
+//
+// Two overlapping runs (a slow run and the next cron call, or Vercel calling a cron twice) would read the same
+// due targets and send from the same key: wasted gas, nonce clashes, and the stored memory overwritten. Only
+// the holder of the lock row runs. Taking it is atomic: an INSERT of the lock key (a second INSERT fails on the
+// primary key), or an UPDATE that only matches a row older than the lock's time to live (a run that died).
+// Only the holder's own token releases it.
+
+export const LOCK_KEY = "keeper-lock";
+/** Longer than the route's maxDuration (300 s), so a live run's lock is never taken over. */
+export const LOCK_TTL_SECONDS = 360;
+
+export type LockStore = {
+  /** Inserts the lock row; "taken" when a row with this key exists. Throws on any other error. */
+  insert(key: string, holder: string, atMs: number): Promise<"ok" | "taken">;
+  /** Writes the row only if its time is before `staleBeforeMs` (one atomic UPDATE); true when it did. Throws on error. */
+  takeOverStale(key: string, holder: string, atMs: number, staleBeforeMs: number): Promise<boolean>;
+  /** Deletes the row only if `holder` holds it. */
+  release(key: string, holder: string): Promise<void>;
+};
+
+export type LockResult = "acquired" | "held" | "unavailable";
+
+export async function acquireLock(store: LockStore, holder: string, nowMs: number, ttlSeconds = LOCK_TTL_SECONDS): Promise<LockResult> {
+  try {
+    if ((await store.insert(LOCK_KEY, holder, nowMs)) === "ok") return "acquired";
+    return (await store.takeOverStale(LOCK_KEY, holder, nowMs, nowMs - ttlSeconds * 1000)) ? "acquired" : "held";
+  } catch {
+    // The database is configured but the lock cannot be read or written: skip rather than risk a second sender.
+    return "unavailable";
+  }
+}
+
+/** Runs `fn` only while holding the lock, and always releases it after. */
+export async function withLock<T>(store: LockStore, holder: string, nowMs: number, fn: () => Promise<T>, ttlSeconds = LOCK_TTL_SECONDS): Promise<{ ran: true; value: T } | { ran: false; reason: "held" | "unavailable" }> {
+  const got = await acquireLock(store, holder, nowMs, ttlSeconds);
+  if (got !== "acquired") return { ran: false, reason: got };
+  try {
+    return { ran: true, value: await fn() };
+  } finally {
+    await store.release(LOCK_KEY, holder).catch(() => undefined);
+  }
+}
+
+/** A lock kept in memory: the tests' store, and the route's when no database is connected (one instance only). */
+export function memoryLockStore(): LockStore & { rows: Map<string, { holder: string; at: number }> } {
+  const rows = new Map<string, { holder: string; at: number }>();
+  return {
+    rows,
+    async insert(key, holder, atMs) {
+      if (rows.has(key)) return "taken";
+      rows.set(key, { holder, at: atMs });
+      return "ok";
+    },
+    async takeOverStale(key, holder, atMs, staleBeforeMs) {
+      const r = rows.get(key);
+      if (!r || r.at >= staleBeforeMs) return false;
+      rows.set(key, { holder, at: atMs });
+      return true;
+    },
+    async release(key, holder) {
+      if (rows.get(key)?.holder === holder) rows.delete(key);
+    },
+  };
+}
+
+// ---- pages
+
+/** Where one scan stands in this invocation: items read so far (windows moved past), of how many. */
+export type ScanState = { cursor: number; scanned: number; total: number; done: boolean };
+
+/** True when the scan must read a window on page `page`: always on the first page, then until it went round once. */
+export const needsScan = (s: ScanState | undefined, page: number) => !!s && !s.done && (page === 0 || s.scanned < s.total);
+
+/**
+ * After a page: a capped window is read again (cursor and count kept); otherwise the cursor moves to `next`
+ * and the scan is done once it has read `total` items (one full cycle: backed-off targets never drain, so
+ * going round again would only read them again).
+ */
+export function advanceScan(s: ScanState, read: number, next: number, total: number, capped: boolean): ScanState {
+  if (capped && read > 0) return { ...s, total, done: false, scanned: Math.min(s.scanned, Math.max(0, total - 1)) };
+  const scanned = s.scanned + read;
+  return { cursor: next, scanned, total, done: read === 0 || scanned >= total };
+}
+
+export type PageOutcome = { sent: RunResult[]; drop: Target[]; /** Another page has work: a capped window or unread items. */ more: boolean };
+export type RunStop = "done" | "time-budget" | "tx-cap" | "page-cap" | "chain-stalled" | "chain-unreadable";
+
+/**
+ * The run loop: before each page, the time budget, the send cap and the chain check; then the page with what
+ * is left of the send budget (at most MAX_TX_PER_RUN). Stops when a page reports no more work.
+ */
+export async function runPages(p: {
+  maxPages?: number;
+  maxTx: number;
+  health: () => Promise<ChainHealth>;
+  page: (index: number, txBudget: number) => Promise<PageOutcome>;
+  shouldStop: () => boolean;
+}): Promise<{ pages: number; sent: RunResult[]; drop: Target[]; stopped: RunStop; health?: ChainHealth }> {
+  const maxPages = p.maxPages ?? MAX_PAGES_PER_INVOCATION;
+  const sent: RunResult[] = [];
+  const drop: Target[] = [];
+  let tx = 0;
+  for (let i = 0; ; i++) {
+    if (i >= maxPages) return { pages: i, sent, drop, stopped: "page-cap" };
+    if (p.shouldStop()) return { pages: i, sent, drop, stopped: "time-budget" };
+    if (tx >= p.maxTx) return { pages: i, sent, drop, stopped: "tx-cap" };
+    const health = await p.health();
+    if (!health.ok) return { pages: i, sent, drop, stopped: health.reason, health };
+    const out = await p.page(i, Math.min(MAX_TX_PER_RUN, p.maxTx - tx));
+    sent.push(...out.sent);
+    drop.push(...out.drop);
+    tx += out.sent.filter((x) => x.hash).length;
+    if (!out.more) return { pages: i + 1, sent, drop, stopped: "done", health };
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -519,36 +769,28 @@ export type OrderScanDeps = {
   /** SellRouter.canFill(id) for each id at that block; undefined for a read that failed. */
   canFill(ids: bigint[], blockNumber: bigint): Promise<(FillState | undefined)[]>;
   /**
-   * Optional (audit S-02/S-03): the free balance each fillable order sells from, at that block (vault:
-   * EmployeeVault.idleOf of the owner's vault; wallet: balanceOf), keyed by fundingKey. A key left out
-   * or undefined is unknown, and those orders are left to the simulation. canFill checks each order on
-   * its own; this read lets the scan drop the orders that only fit one at a time, before any send.
+   * Optional (audit S-02/S-03): the free balance each given order sells from, at that block (vault:
+   * EmployeeVault.idleOf of the owner's vault; wallet: balanceOf), keyed by fundingKey. Called with the
+   * live orders that share an owner, stock and place with a fillable one. A key left out or undefined is
+   * unknown, and those orders are left to the simulation. canFill checks each order on its own; this read
+   * lets the scan drop the orders that hold nothing under the shared allocation, before any send.
    */
   free?(orders: readonly OpenOrder[], blockNumber: bigint): Promise<Map<string, bigint | undefined>>;
   skip(why: string): void;
 };
 
-/** One owner's free balance of one stock in one place: "owner:stock:source", all lower case. */
-export const fundingKey = (o: Pick<OpenOrder, "owner" | "stock" | "source">) => `${String(o.owner).toLowerCase()}:${String(o.stock).toLowerCase()}:${Number(o.source)}`;
+/** One owner's free balance of one stock in one place: "owner:stock:source", all lower case (lib/sell.ts reserveKey). */
+export const fundingKey = reserveKey;
 
 /**
- * Of the orders canFill says are fillable, the ones the owner's free balance cannot fund together,
- * oldest first per owner, stock and place (each passed canFill alone, so each fits alone). Filling them
- * would only end in a reverted simulation once the earlier fill landed, using a step and an owner slot.
+ * Of the live orders, the ones that hold nothing under the shared allocation (lib/sell.ts allocateFree: the
+ * free balance goes to the oldest orders first, per owner, stock and place). The Sell page marks exactly
+ * these "Can't fill" and keeps their tokens out of Available, so the keeper never fills an order whose
+ * tokens the app shows as held for another one. Filling them would also only end in a reverted simulation
+ * once the other fill landed, using a step and an owner slot. An unknown balance gives no verdict.
  */
 export function overcommitted(orders: readonly OpenOrder[], free: Map<string, bigint | undefined>): Set<string> {
-  const out = new Set<string>();
-  const used = new Map<string, bigint>();
-  const sorted = [...orders].sort((a, b) => (Number(a.createdAt) !== Number(b.createdAt) ? Number(a.createdAt) - Number(b.createdAt) : a.id < b.id ? -1 : 1));
-  for (const o of sorted) {
-    const k = fundingKey(o);
-    const have = free.get(k);
-    if (have === undefined) continue;
-    const next = (used.get(k) ?? 0n) + o.amount;
-    if (next > have) out.add(o.id.toString());
-    else used.set(k, next);
-  }
-  return out;
+  return unfundedOrders(orders, (o) => free.get(fundingKey(o)), 0);
 }
 
 export type OrderScan = {
@@ -560,6 +802,8 @@ export type OrderScan = {
   checked: number;
   /** Where the next run's scan starts. */
   nextOffset: number;
+  /** Open orders in SellRouter's list at the pinned block (openOrderCountAll). */
+  total: number;
   /** The pinned block. */
   blockNumber: bigint;
 };
@@ -576,6 +820,9 @@ export async function scanSellOrders(deps: OrderScanDeps, offset: number): Promi
   const start = Number.isInteger(offset) && offset >= 0 && offset < n ? offset : 0;
   const end = Math.min(n, start + MAX_ORDERS_SCANNED_PER_RUN);
   const fillable: OpenOrder[] = [];
+  // Every open, unexpired order read this run (fillable or waiting): the allocation runs over all of them,
+  // as on the Sell page, so an order waiting for its price still holds its tokens against a newer one.
+  const live: OpenOrder[] = [];
   const expired: bigint[] = [];
   let checked = 0;
   for (let at = start; at < end; at += ORDER_PAGE) {
@@ -588,17 +835,20 @@ export async function scanSellOrders(deps: OrderScanDeps, offset: number): Promi
     );
     orders.forEach((o, i) => {
       const d = orderDecision(o, checks[i], block.timestamp);
+      if (d !== "closed" && d !== "expire") live.push(o);
       if (d === "fill") fillable.push(o);
       else if (d === "expire") expired.push(o.id);
       else deps.skip(`order-${d}`);
     });
   }
-  // Orders that each fit alone but not together (same owner, stock and place): keep the oldest that fit.
-  // A failed balance read keeps every order (the simulation before each send still decides).
+  // Orders that hold nothing under the shared allocation (same owner, stock and place, oldest first; the
+  // Sell page shows them "Can't fill"). A failed balance read keeps every order (the simulation decides).
   let drop = new Set<string>();
   if (deps.free && fillable.length > 0) {
+    const keys = new Set(fillable.map(fundingKey));
+    const group = live.filter((o) => keys.has(fundingKey(o)));
     try {
-      drop = overcommitted(fillable, await deps.free(fillable, block.number));
+      drop = overcommitted(group, await deps.free(group, block.number));
     } catch {
       drop = new Set();
     }
@@ -608,7 +858,7 @@ export async function scanSellOrders(deps: OrderScanDeps, offset: number): Promi
     if (drop.has(o.id.toString())) deps.skip("order-no-balance-together");
     else fills.push({ kind: "order-fill", id: String(o.id), owner: String(o.owner).toLowerCase(), dueAt: Number(o.createdAt) });
   }
-  return { fills, expired, checked, nextOffset: end >= n ? 0 : end, blockNumber: block.number };
+  return { fills, expired, checked, nextOffset: end >= n ? 0 : end, total: n, blockNumber: block.number };
 }
 
 /**
@@ -719,7 +969,7 @@ export async function expireSellOrders(deps: ExpireDeps, ids: readonly bigint[])
  * What the bot remembers between runs (keeper_state table): scan cursors and the failure book.
  * `orderOffset` (where the SellRouter open-order scan resumes) is optional so older stored values still parse.
  */
-export type KeeperMemory = { scheduleCursor: number; planOffset: number; book: FailureBook; orderOffset?: number };
+export type KeeperMemory = { scheduleCursor: number; planOffset: number; book: FailureBook; orderOffset?: number; /** Sends counted against KEEPER_MAX_TX_PER_DAY (UTC day). */ daily?: { day: string; tx: number } };
 
 export const emptyMemory = (): KeeperMemory => ({ scheduleCursor: 1, planOffset: 0, book: {} });
 
@@ -729,7 +979,9 @@ export function parseMemory(raw: unknown): KeeperMemory {
   const int = (v: unknown, d: number) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : d);
   const book = m.book && typeof m.book === "object" && !Array.isArray(m.book) ? (m.book as FailureBook) : {};
   const orderOffset = int(m.orderOffset, -1);
-  return { scheduleCursor: int(m.scheduleCursor, 1) || 1, planOffset: int(m.planOffset, 0), book, ...(orderOffset >= 0 ? { orderOffset } : {}) };
+  const d = m.daily as { day?: unknown; tx?: unknown } | undefined;
+  const daily = d && typeof d.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.day) && int(d.tx, -1) >= 0 ? { day: d.day, tx: d.tx as number } : undefined;
+  return { scheduleCursor: int(m.scheduleCursor, 1) || 1, planOffset: int(m.planOffset, 0), book, ...(orderOffset >= 0 ? { orderOffset } : {}), ...(daily ? { daily } : {}) };
 }
 
 /** The cron call must carry the shared secret Vercel sends (Authorization: Bearer <CRON_SECRET>). */

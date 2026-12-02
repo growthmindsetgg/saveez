@@ -5,12 +5,12 @@ import { xpGuide, xpMarkdown } from "../../game.ts";
 import { CASH } from "../../network.ts";
 import { CASH_SYMBOL, MARKET_TOOLS, NETWORK_INFO, NET_LABEL, SERVICE_VERSION, TESTNET_NOTE, contractsDeployed, launchStatus } from "./env.ts";
 import { ATTESTATION_RULE, ATTESTATION_TEXT, JURISDICTION_RULE } from "./jurisdiction.ts";
-import { MAX_BATCH } from "./limit.ts";
+import { AGENT_RULES, MAX_BATCH } from "./limit.ts";
 import { MCP_PROTOCOL_VERSION, toolList } from "./mcp.ts";
 import { ACCEPTED_TICKERS, BUY_EXAMPLES, EVERY_VALUES, MAX_CASH, MAX_PLAN_BUYS, WALLET_PLACEHOLDER, baseTicker, kindLabel } from "./normalize.ts";
 import { SKILL_NAMES, skillPath } from "./skills.ts";
 import { hexQuantity } from "./steps.ts";
-import { TOOL_META, TOOL_NAMES, inputJsonSchema } from "./tools.ts";
+import { TOOL_META, TOOL_NAMES, inputJsonSchema, type ErrorCode } from "./tools.ts";
 
 /**
  * Discovery documents for agents and crawlers. Pure builders: each takes the site origin (and,
@@ -106,7 +106,7 @@ export function apiCatalog(site: string) {
 
 // ---- MCP server card ------------------------------------------------------------------------------
 
-export const SERVICE_DESCRIPTION = `${BRAND.name} agent API: market data for the Robinhood stock and ETF tokens on ${NETWORK_INFO.name}, and UNSIGNED transactions (paid in ${CASH_SYMBOL}) for one-time buys, recurring stock SIPs and ${CASH_SYMBOL} deposits. It never signs, holds keys or broadcasts.${TESTNET_NOTE ? ` ${TESTNET_NOTE}` : ""}`;
+export const SERVICE_DESCRIPTION = `${BRAND.name} agent API: market data for the Robinhood stock and ETF tokens on ${NETWORK_INFO.name}, and UNSIGNED transactions (paid in ${CASH_SYMBOL}) for one-time buys, recurring stock SIPs, ${CASH_SYMBOL} deposits, selling (now or with a limit order) and ${CASH_SYMBOL} loans on existing Morpho markets. It never signs, holds keys or broadcasts.${TESTNET_NOTE ? ` ${TESTNET_NOTE}` : ""}`;
 
 /** The service description with the launch status appended. */
 export const serviceDescription = (deployed?: boolean) => `${SERVICE_DESCRIPTION} ${launchStatus(isDeployed(deployed))}`;
@@ -217,11 +217,95 @@ export function aiCatalog(site: string) {
   };
 }
 
+// ---- auth.md --------------------------------------------------------------------------------------
+
+/**
+ * GET /auth.md (WorkOS auth.md, self-contained form): how an agent authenticates. Honestly: it does
+ * not. There is no registration, no API key and no OAuth, so no OAuth metadata is published either
+ * (publishing a fake one would send agents into a flow that does not exist).
+ */
+export function authMd(site: string): string {
+  return `# ${BRAND.name} auth.md
+
+> No authentication. The ${BRAND.name} agent API (REST, MCP and A2A) needs no account, API key, OAuth token or registration. Call it directly over HTTPS.
+
+## Audience
+
+AI agents, assistants and developer tools acting for a person who holds their own wallet on ${NETWORK_INFO.name}.
+
+## Registration
+
+None. There is no registration or provisioning endpoint and no credential to claim.
+
+## Supported methods
+
+- \`none\`: anonymous HTTPS requests to ${site}/mcp (MCP, streamable HTTP), ${site}/a2a (A2A JSON-RPC) and ${site}/api/agent/<tool> (REST, described in ${site}/openapi.json).
+
+## Credentials
+
+- Send none. ${BRAND.name} never asks for a private key, seed phrase, password or API key, and an agent must never send one.
+- A \`wallet\` address is a public input that says whose holdings to read or who will sign. It is not a credential and proves nothing.
+- The only authority is the person's own wallet: every \`prepare_*\` tool returns an UNSIGNED transaction that the person reviews and signs themselves. ${BRAND.name} never signs, holds keys or broadcasts.
+
+## Limits instead of keys
+
+Requests are rate limited per client address: \`prepare_*\` ${AGENT_RULES.prepare.limit} calls a minute (shared by REST, MCP and A2A), read tools ${AGENT_RULES.read.limit} a minute with GET (a POST to a read tool can count against the site's general limit of 30 writes a minute), MCP and A2A ${AGENT_RULES.rpc.limit} messages a minute. Tool answers from GET read tools, \`prepare_*\`, \`/mcp\` and \`/a2a\` carry a \`RateLimit-Policy\` header (IETF RateLimit fields) naming that limit. A limited request answers HTTP 429 (or JSON-RPC error -32029) with \`Retry-After\` and \`retryAfterSeconds\`.
+
+## Who may buy
+
+${JURISDICTION_RULE} Send \`attested: true\` with a buy, plan, deposit, borrow, lock or rebalance only after the person confirmed: "${ATTESTATION_TEXT}" Exits (selling, repaying, cancelling orders) need no attestation and are never blocked.
+
+## OAuth
+
+${BRAND.name} publishes no \`/.well-known/oauth-protected-resource\` or \`/.well-known/oauth-authorization-server\`: there is nothing to authorize. If that ever changes, those documents and this file will say so.
+
+## More
+
+- Quickstart: ${site}/llms.txt
+- Setup for people: ${site}/agents
+- API catalog: ${site}/.well-known/api-catalog
+`;
+}
+
+// ---- Personal Agent Protocol (Poppy) --------------------------------------------------------------
+
+/**
+ * GET /.well-known/poppy.json: a website-only declaration (Personal Agent Protocol draft 0.1). It
+ * declares the website and nothing else: no agent sessions, APIs behind sign-in or auth issuer,
+ * because none exist. The domain is the site's own host (the protocol requires it to match).
+ */
+export function poppyManifest(site: string) {
+  return {
+    protocol_version: "0.1",
+    organization: { name: BRAND.name, domain: new URL(site).hostname.replace(/^www\./, "") },
+    web: {},
+  };
+}
+
 // ---- OpenAPI 3.1 ----------------------------------------------------------------------------------
 
 const errorResponse = (description: string) => ({ description, content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } });
 
-export const ERROR_CODES = ["invalid_input", "unknown_tool", "unknown_ticker", "not_deployed", "restricted_jurisdiction", "geo_not_configured", "chain_unavailable", "market_unavailable", "refused", "rate_limited"] as const;
+/**
+ * Every error code a tool or route can answer with, and what an agent should do about it. A Record
+ * keyed by ErrorCode (lib/server/agent/tools.ts), so a new code cannot be added there without a line
+ * here: OpenAPI, llms.txt and auth.md list exactly the codes the API really sends.
+ */
+export const ERROR_CODE_HELP: Record<ErrorCode, { http: number; what: string }> = {
+  invalid_input: { http: 400, what: "Fix the input: `issues` says what is wrong, `accepted` lists valid values, `example` is a corrected call." },
+  unknown_tool: { http: 404, what: "No tool by that name. GET /api/agent lists every tool." },
+  unknown_ticker: { http: 422, what: "Not a ticker SaveEZ knows. `accepted.tickers` (or list_assets) has the valid ones." },
+  not_deployed: { http: 422, what: "The SaveEZ contracts are not deployed on this network yet. `availableNow` lists the tools that work." },
+  restricted_jurisdiction: { http: 451, what: "Robinhood stock tokens may not be offered where the request comes from. Do not retry through a VPN. Read tools and exits still work." },
+  geo_not_configured: { http: 503, what: "The site's country check is not set up, so nothing can be prepared. Read tools still work; the operator must fix it." },
+  chain_unavailable: { http: 503, what: "The chain could not be read. Try again shortly." },
+  market_unavailable: { http: 503, what: "Market data could not be read. Try again shortly." },
+  not_available: { http: 503, what: "This feature needs a service that is not available right now (for example points without the account database). Try again later." },
+  refused: { http: 422, what: `Valid input, but refused for a reason in \`error\` (for example not enough ${CASH_SYMBOL} in the wallet). Tell the person; do not work around it. (HTTP 500 with this code means the tool itself failed: try again.)` },
+  rate_limited: { http: 429, what: "Too many requests. Wait `retryAfterSeconds` (also the Retry-After header), then try again." },
+};
+
+export const ERROR_CODES = Object.keys(ERROR_CODE_HELP) as ErrorCode[];
 
 export function openApi(site: string, deployed?: boolean) {
   const live = isDeployed(deployed);
@@ -314,7 +398,7 @@ export function openApi(site: string, deployed?: boolean) {
             ok: { const: false },
             network: { $ref: "#/components/schemas/Network" },
             error: { type: "string", description: "What went wrong and how to fix it" },
-            code: { type: "string", enum: [...ERROR_CODES] },
+            code: { type: "string", enum: [...ERROR_CODES], description: `Machine-readable reason. ${ERROR_CODES.map((c) => `${c} (REST HTTP ${ERROR_CODE_HELP[c].http}): ${ERROR_CODE_HELP[c].what}`).join(" ")}` },
             issues: { type: "array", items: { type: "string" }, description: "One line per problem: field, what is wrong, what is accepted" },
             accepted: { type: "object", description: "Valid values for this tool's fields (tickers, every, buys, usdg range)" },
             example: { type: "object", properties: { tool: { type: "string" }, arguments: { type: "object" } }, description: "A corrected call that keeps every valid value" },
@@ -329,12 +413,12 @@ export function openApi(site: string, deployed?: boolean) {
         Approval: {
           type: "object",
           properties: {
-            token: { const: CASH_SYMBOL },
+            token: { type: "string", description: `The token approved: ${CASH_SYMBOL} for buys, deposits and repayments, or the stock token (for example AAPL) for a sale from the wallet` },
             tokenAddress: address,
-            spender: { ...address, description: "Always a SaveEZ contract (SipRouter) or the wallet's own vault" },
+            spender: { ...address, description: "Always a SaveEZ contract (SipRouter, SellRouter) or the wallet's own vault" },
             spenderName: { type: "string" },
-            amount: { type: "string", description: `New allowance in ${CASH_SYMBOL} after this step (decoded from the call itself)` },
-            amountUnits: { type: "string", description: "Same, in base units (6 decimals)" },
+            amount: { type: "string", description: "New allowance in `token` after this step (decoded from the call itself)" },
+            amountUnits: { type: "string", description: `Same, in the token's base units (${CASH.decimals} decimals for ${CASH_SYMBOL}, 18 for stock tokens)` },
             exact: { type: "boolean" },
           },
         },
@@ -344,7 +428,7 @@ export function openApi(site: string, deployed?: boolean) {
             step: { type: "integer", description: "Order to sign in, starting at 1" },
             chainId: { type: "integer", const: NETWORK_INFO.chainId },
             from: address,
-            to: { ...address, description: `Always a SaveEZ contract: the ${CASH_SYMBOL} token, SipRouter, VaultFactory or the wallet's own vault.` },
+            to: { ...address, description: `Always a SaveEZ contract or a token it needs an exact approval for: the ${CASH_SYMBOL} token, SipRouter, VaultFactory, SellRouter, the wallet's own vault, or the stock token being sold from the wallet.` },
             toName: { type: "string" },
             method: { type: "string" },
             data: hex,
@@ -464,6 +548,16 @@ Network: ${NET}. Gas is paid in ETH. Cash token: ${CASH_SYMBOL} (${CASH.name}, $
 ${launchStatus(live)}
 Setup page for people (Claude, Cursor, ChatGPT, curl): ${site}/agents
 
+## Quickstart
+
+No API key, no sign-in, no registration (${site}/auth.md). Three calls:
+
+1. \`GET ${site}/api/agent/list_assets\`: what ${BRAND.name} can buy and the limits.
+2. \`GET ${site}/api/agent/get_quote?ticker=AAPL&usdg=25\`: the best price now, with the Chainlink reference.
+3. \`POST ${site}/api/agent/prepare_buy\` with \`{"wallet":"0x...","ticker":"AAPL","usdg":"25"}\` (add \`"attested": true\` only after the person confirmed the attestation in "Who may buy"; never set it for them): unsigned steps the person reviews and signs in their own wallet.${live ? "" : " Opens at launch; until then it answers not_deployed."}
+
+MCP clients get the same tools: \`claude mcp add --transport http saveez ${site}/mcp\`.
+
 ## Who may buy
 
 ${JURISDICTION_RULE}
@@ -478,7 +572,9 @@ The server checks the country of each transaction request too (an unknown countr
 
 \`prepare_sell\` sells now and \`prepare_limit_sell\` places an all-or-nothing limit sell order (filled by the SaveEZ keeper when the price reaches the limit, unless the person switches it off). Tokens come from the wallet's own vault (default) or the wallet; the ${CASH_SYMBOL} goes back to the vault or the wallet, never anywhere else, with no SaveEZ fee. The first sale from a vault adds a step that switches selling on for it, a standing permission for the deployed SaveEZ SellRouter only, which the person can switch off on the Sell page. Selling pauses while the market is closed (weekends, holidays) or the issuer pauses the price; withdrawing always works. \`get_orders\` lists open orders and why they have not filled; \`prepare_cancel_order\` cancels them. Selling is an exit: selling, limit orders and cancelling are never blocked by the country check or the attestation, and need no \`attested\` flag.
 
-Loans: each stock is its own isolated Morpho loan. \`prepare_borrow\` { wallet, ticker?, usdg, risk?, lockFreeStock? } borrows ${CASH_SYMBOL} to the wallet itself; without \`ticker\` it splits one amount across every locked stock so each loan has the same safety, in one transaction. \`risk\` (low, mid, high) caps every loan at that share of its liquidation limit; stocks whose price is paused by the issuer are left out, and while prices are from the last market close new borrowing is capped at Mid. \`lockFreeStock: true\` locks just enough free stock in the same transaction, only when the person asked for it. \`prepare_lock\` { wallet, locks: [{ ticker, amount | percent }] } locks free vault stock, \`prepare_rebalance\` { wallet, usdg? } moves part of the weakest loan to the others (it contains a borrow), and \`prepare_repay\` { wallet, ticker?, usdg | all } repays the riskiest loan first, counting each loan's fee. Borrow, lock and rebalance follow the buy rules (\`attested: true\`); repaying is an exit and is never blocked.
+## Loans
+
+Each stock is its own isolated Morpho loan. \`prepare_borrow\` { wallet, ticker?, usdg, risk?, lockFreeStock? } borrows ${CASH_SYMBOL} to the wallet itself; without \`ticker\` it splits one amount across every locked stock so each loan has the same safety, in one transaction. \`risk\` (low, mid, high) caps every loan at that share of its liquidation limit; stocks whose price is paused by the issuer are left out, and while prices are from the last market close new borrowing is capped at Mid. \`lockFreeStock: true\` locks just enough free stock in the same transaction, only when the person asked for it. \`prepare_lock\` { wallet, locks: [{ ticker, amount | percent }] } locks free vault stock, \`prepare_rebalance\` { wallet, usdg? } moves part of the weakest loan to the others (it contains a borrow), and \`prepare_repay\` { wallet, ticker?, usdg | all } repays the riskiest loan first, counting each loan's fee. Borrow, lock and rebalance follow the buy rules (\`attested: true\`); repaying is an exit and is never blocked.
 
 ## Integrate (pick one)
 
@@ -608,6 +704,12 @@ A request from a blocked country answers HTTP 451 (over MCP an \`isError\` resul
 - \`wallet\`: the exact 0x address of the signer (EIP-55 checksum if mixed case). ENS names are not resolved.
 - Unknown fields are refused by name. \`to\`, \`data\`, \`value\`, \`recipient\`, \`spender\`, \`chainId\` and \`slippage\` can never be set: SaveEZ fixes them for safety.
 
+## Error codes
+
+Every error is JSON with \`ok: false\`, a plain \`error\` and a \`code\` (REST answers with the HTTP status shown; MCP returns an \`isError\` result with the same JSON):
+
+${ERROR_CODES.map((c) => `- \`${c}\` (HTTP ${ERROR_CODE_HELP[c].http}): ${ERROR_CODE_HELP[c].what}`).join("\n")}
+
 ## Limits
 
 - ${MAX_CASH} ${CASH_SYMBOL} per prepare request. Rate limits per client address: prepare_* 20 calls a minute (one count shared by REST, MCP and A2A), read tools 120 a minute, MCP and A2A 60 messages a minute. Every message in an MCP batch counts, and a batch holds at most ${MAX_BATCH} messages. A 429 (or JSON-RPC error -32029) carries \`retryAfterSeconds\`.
@@ -629,7 +731,8 @@ ${xpSection(site, live)}
 ## More
 
 - [Full guide with every input schema](${site}/llms-full.txt)
-- [MCP server card](${site}/.well-known/mcp/server-card.json), [API catalog](${site}/.well-known/api-catalog), [Agent skills](${site}/.well-known/agent-skills/index.json)
+- [MCP server card](${site}/.well-known/mcp/server-card.json), [A2A agent card](${site}/.well-known/agent-card.json), [API catalog](${site}/.well-known/api-catalog), [Agent skills](${site}/.well-known/agent-skills/index.json), [ARD catalog](${site}/.well-known/ai-catalog.json)
+- [Authentication (none needed)](${site}/auth.md)
 - [Markdown search](${site}/.well-known/search?q=nvda), [Markets (markdown)](${site}/md/markets), [Home](${site}/) (send Accept: text/markdown)
 - [Guide for people](${site}/docs), [Invest](${site}/invest), [Get started](${site}/start), [How XP works](${site}/xp)
 `;

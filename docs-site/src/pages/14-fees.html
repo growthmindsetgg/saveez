@@ -6,7 +6,7 @@
   <div class="plain">
     {{PLAIN}}
     <p>Buying once is free. A recurring buy costs 0.15% of what it buys: 15 cents on $100. A loan costs 0.1% a year on top of the lender's interest: about $1 on $1,000 borrowed for a year. Earning interest costs 0.1% a year, paid only out of the interest you earn.</p>
-    <p>Gifts, withdrawals and collecting your pay are free (you only pay the network's own small gas fee).</p>
+    <p>Selling (now or with a limit order), gifts, withdrawals and collecting your pay are free (you only pay the network's own small gas fee).</p>
   </div>
 
   <h2>The three fees</h2>
@@ -25,7 +25,7 @@
     <li><strong>Fixed at deployment.</strong> Fee rates are set when a contract is deployed, and no function exists to change them.</li>
     <li><strong>Capped in code at 0.2%</strong> (20 basis points). A deployment with a higher fee would fail.</li>
     <li><strong>Never from salary paid out</strong> (the recurring fee applies only to the share you invest), never from money in a vault, never from collateral.</li>
-    <li><strong>No fee on gifts.</strong> The GiftBox contract has no fee setting at all.</li>
+    <li><strong>No fee on selling or gifts.</strong> The SellRouter and GiftBox contracts have no fee setting at all.</li>
     <li><strong>The fee wallet has no powers.</strong> It only receives.</li>
   </ul>
 

@@ -1,9 +1,9 @@
 import { encodeFunctionData, getAddress, isAddress, type Abi } from "viem";
 import { buildPlan, type BuildContext } from "../../chat/buildCalls.ts";
 import type { Intent } from "../../chat/intent.ts";
-import { ADDR, ASSETS, BORROWABLE, BORROW_FEE_BPS, EARN_FEE_BPS, SIP_FEE_BPS, feeLabel, type Address } from "../../contracts.ts";
+import { ADDR, ASSETS, BORROWABLE, BORROW_FEE_BPS, EARN_FEE_BPS, SELL_ROUTER, SIP_FEE_BPS, feeLabel, type Address } from "../../contracts.ts";
 import { JURISDICTION_ENFORCED } from "../../network.ts";
-import { fmtUsdc, parseUsdc } from "../../format.ts";
+import { fmtAsset, fmtUsdc, parseUsdc } from "../../format.ts";
 import type { ChainReader, WalletState } from "./chain.ts";
 import { CASH_SYMBOL, NETWORK_INFO, SIGN_WARNING, SITE, TESTNET_NOTE, contractsDeployed } from "./env.ts";
 import { ATTESTATION_RULE, AGENT_IP_NOTE, jurisdictionBlock } from "./jurisdiction.ts";
@@ -72,10 +72,29 @@ export type PrepareOk = {
   jurisdiction: ReturnType<typeof jurisdictionBlock> & { /** Set for an exit (repay): no attestation needed. */ exit?: string };
   followUp?: { description: string; method: "POST"; url: string; body: Record<string, string> };
 };
-export type PrepareErr = { ok: false; network: typeof NETWORK_INFO; error: string; code: string; hint?: string };
+/** Per stock, when open sell orders hold what a lock needs: tokens in total, in open orders and available (token units). */
+export type HeldAmounts = { ticker: string; total: string; inOpenOrders: string; available: string };
+export type PrepareErr = {
+  ok: false;
+  network: typeof NETWORK_INFO;
+  error: string;
+  code: string;
+  hint?: string;
+  /** Set when open sell orders hold the tokens (the Sell page's exchange model, lib/sell.ts). */
+  available?: HeldAmounts[];
+  /** The open orders whose cancel (prepare_cancel_order) frees enough, as decimal strings. */
+  ordersToCancel?: string[];
+};
 export type PrepareResult = PrepareOk | PrepareErr;
 
-const fail = (error: string, code = "refused", hint?: string): PrepareErr => ({ ok: false, network: NETWORK_INFO, error, code, ...(hint ? { hint } : {}) });
+const fail = (error: string, code = "refused", hint?: string, extra: Pick<PrepareErr, "available" | "ordersToCancel"> = {}): PrepareErr => ({
+  ok: false,
+  network: NETWORK_INFO,
+  error,
+  code,
+  ...(hint ? { hint } : {}),
+  ...extra,
+});
 
 /** A wallet address in checksum form, or null. A mixed-case address must carry a valid EIP-55 checksum. */
 export function normalizeWallet(s: string): Address | null {
@@ -148,6 +167,7 @@ function agentReason(reason: string): { error: string; hint?: string } {
     .replace(/A chat card can move at most/g, "One agent request can move at most")
     .replace(/, or the (Borrow|Invest) page/g, "")
     .replace(/Say "and lock what is needed" to lock/g, "Send lockFreeStock: true (only if the person asked for it) to lock")
+    .replace(/ To free it, say "cancel my [^"]*orders"\./g, " Cancelling the orders in ordersToCancel frees it.")
     .replace(/per card/g, "per agent request")
     .replace(/, or the Invest page/g, "");
   let hint: string | undefined;
@@ -217,6 +237,17 @@ export async function prepare(intent: AgentIntent, walletInput: string, chain: C
   const ctx = contextFor(wallet, state, quotes, nowSec);
   // Loan tools: a stock whose price is paused by the issuer is left out of new borrowing (repay never reads it).
   if (intent.action === "borrow" || intent.action === "lock" || intent.action === "rebalance") ctx.oraclePaused = await chain.oraclePaused(BORROWABLE.map((a) => a.token));
+  // A lock, or a borrow that locks free stock, never takes what open sell orders hold (the Sell page's exchange
+  // model, lib/sell.ts holdingOf; the chat's own builder applies it). These add exposure, so an unread order
+  // list is never taken as "nothing held": the answer is chain_unavailable.
+  if (SELL_ROUTER && (intent.action === "lock" || (intent.action === "borrow" && intent.params.lock_free_stock === true))) {
+    try {
+      const s = await chain.sellState(wallet, state.vault, []);
+      ctx.sell = { vaultSellOn: s.vaultSellOn, walletAllowances: {}, openOrders: s.orders };
+    } catch {
+      return fail(`Could not read this wallet's open sell orders on ${NETWORK_INFO.name} right now, so what they hold is unknown. Try again in a moment.`, "chain_unavailable");
+    }
+  }
 
   // Red audit R2-B07: a failed balance read is unknown, never 0. Repay only needs the loans' own reads.
   if (state.incomplete) {
@@ -226,6 +257,20 @@ export async function prepare(intent: AgentIntent, walletInput: string, chain: C
   const plan = buildPlan(intent, ctx);
   if (!plan.ok) {
     const r = agentReason(plan.reason);
+    if (plan.held?.length) {
+      // Open sell orders hold the tokens: the shared sentence, the amounts per stock and the orders to cancel (as prepare_sell).
+      const ids = [...new Set(plan.held.flatMap((h) => h.ids.map(String)))];
+      const fmt = (v: bigint, d: number) => fmtAsset(v, d).replace(/,/g, "");
+      return fail(
+        r.error,
+        "refused",
+        `Lock at most what is available, or ask the person whether to cancel first: prepare_cancel_order { "wallet": "${wallet}", "orderIds": ${JSON.stringify(ids)} } frees it. Cancelling is an exit and is never blocked.`,
+        {
+          available: plan.held.map((h) => ({ ticker: baseTicker(ASSETS.find((a) => a.symbol === h.symbol)!), total: fmt(h.total, h.decimals), inOpenOrders: fmt(h.reserved, h.decimals), available: fmt(h.available, h.decimals) })),
+          ordersToCancel: ids,
+        },
+      );
+    }
     return fail(r.error, "refused", r.hint);
   }
   if (plan.handoff) return fail(cashLabel(plan.handoff), "refused");

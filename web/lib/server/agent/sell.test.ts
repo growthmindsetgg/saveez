@@ -238,6 +238,54 @@ test("get_orders: each open order with its limit, minimum, fill check in plain w
   assert.equal(r.orders[1].fillCheck.code, "Expired");
 });
 
+test("prepare_sell / prepare_limit_sell never go above Available: the Sell page's sentence, the orders to cancel, percent of Available", async () => {
+  // 5 NVDA free in the vault; vault orders hold 2 + 1.5, so 1.5 is available. A wallet order does not count here.
+  const sell = fakeSell({ vaultSellOn: true, orders: [order(7n, { amount: 2n * E18, createdAt: NOW - 7200 }), order(8n, { amount: (3n * E18) / 2n }), order(9n, { source: 1, proceedsTo: 1 })] });
+  const said = "Only 1.5 NVDA is available. 3.5 NVDA is held by your open orders.";
+  for (const tool of ["prepare_sell", "prepare_limit_sell"]) {
+    const args = { wallet: WALLET, ticker: "NVDA", amount: "2", ...(tool === "prepare_limit_sell" ? { limitPrice: "400" } : {}) };
+    const r = (await run(tool, args, deps(holder(), sell))) as unknown as Prepared & {
+      hint: string;
+      ordersToCancel: string[];
+      available: { total: string; inOpenOrders: string; available: string };
+    };
+    assert.equal(r.ok, false, tool);
+    assert.equal(r.error, said, tool);
+    // Freeing 0.5 more: the smallest single order that is enough (order 8, 1.5).
+    assert.deepEqual(r.ordersToCancel, ["8"]);
+    assert.deepEqual(r.available, { total: "5", inOpenOrders: "3.5", available: "1.5" });
+    assert.match(r.hint, /prepare_cancel_order/);
+  }
+  // "all" is all that is available, and the interpretation says what the orders hold.
+  const all = await run("prepare_sell", { wallet: WALLET, ticker: "NVDA", percent: "all" }, deps(holder(), sell));
+  assert.equal(all.ok, true, all.error);
+  assert.equal(all.amountUnits, ((3n * E18) / 2n).toString());
+  assert.ok(all.interpreted!.some((x) => /1\.5 NVDA available in the vault \(3\.5 more is held by open orders\)/.test(x)), all.interpreted!.join(" | "));
+  // Everything held: "all" is refused with every order that holds tokens to cancel, never an empty list.
+  const full = fakeSell({ vaultSellOn: true, orders: [order(7n, { amount: 3n * E18, createdAt: NOW - 7200 }), order(8n, { amount: 2n * E18 })] });
+  const none = (await run("prepare_sell", { wallet: WALLET, ticker: "NVDA", percent: "all" }, deps(holder(), full))) as unknown as Prepared & { ordersToCancel: string[] };
+  assert.equal(none.ok, false);
+  assert.equal(none.error, "Only 0 NVDA is available. 5 NVDA is held by your open orders.");
+  assert.deepEqual(none.ordersToCancel, ["7", "8"]);
+  // Exactly Available is fine; expired orders hold nothing.
+  assert.equal((await run("prepare_sell", { wallet: WALLET, ticker: "NVDA", amount: "1.5" }, deps(holder(), sell))).ok, true);
+  const late = fakeSell({ vaultSellOn: true, orders: [order(7n, { amount: 5n * E18, expiresAt: NOW - 1 })] });
+  assert.equal((await run("prepare_sell", { wallet: WALLET, ticker: "NVDA", amount: "5" }, deps(holder(), late))).ok, true);
+});
+
+test("get_orders marks Reserved for this order and Can't fill with the shared allocation (oldest first)", async () => {
+  // 5 free in the vault: order 7 (4, older) holds its tokens; order 8 (2, newer) cannot fill.
+  const sell = fakeSell({ orders: [order(7n, { amount: 4n * E18, createdAt: NOW - 7200 }), order(8n, { amount: 2n * E18 })], checks: {} });
+  const r = (await runTool("get_orders", { wallet: WALLET }, deps(holder(), sell))) as unknown as {
+    orders: { id: string; reservedForThisOrder: boolean | null; canFill: boolean | null; fillCheck: { code: string; text: string } }[];
+  };
+  const byId = new Map(r.orders.map((o) => [o.id, o]));
+  assert.equal(byId.get("7")!.reservedForThisOrder, true);
+  assert.equal(byId.get("8")!.reservedForThisOrder, false);
+  assert.equal(byId.get("8")!.fillCheck.code, "InsufficientBalance");
+  assert.match(byId.get("8")!.fillCheck.text, /older orders already hold/);
+});
+
 test("MCP tools/call runs the selling tools the same way", async () => {
   const res = (await handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "prepare_sell", arguments: { wallet: WALLET, ticker: "NVDA", amount: "1" } } }, deps()))!;
   const out = res.result as { isError: boolean; structuredContent: { steps: unknown[] } };

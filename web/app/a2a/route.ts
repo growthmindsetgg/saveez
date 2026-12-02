@@ -1,6 +1,6 @@
 import { handleA2a } from "@/lib/server/agent/a2a";
 import { NETWORK_INFO, siteFor } from "@/lib/server/agent/env";
-import { agentJson, readBody, tooManyRpc } from "@/lib/server/agent/http";
+import { RATE_POLICY, agentJson, readBody, tooManyRpc } from "@/lib/server/agent/http";
 import { RPC, rpcError } from "@/lib/server/agent/mcp";
 import { agentDeps, requestLimiter } from "@/lib/server/agent/runtime";
 import { geoCheck } from "@/lib/server/geo";
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   try {
     const res = await handleA2a(msg, agentDeps(), { site: siteFor(request.url), limit, geo: geoCheck(request.headers) });
     const retry = res.error?.code === RPC.RATE_LIMITED ? (res.error.data as { retryAfterSeconds?: number } | undefined)?.retryAfterSeconds : undefined;
-    return agentJson(res, retry !== undefined ? 429 : 200, retry !== undefined ? { headers: { "Retry-After": String(retry) } } : {});
+    return agentJson(res, retry !== undefined ? 429 : 200, { headers: { ...RATE_POLICY.rpc, ...(retry !== undefined ? { "Retry-After": String(retry) } : {}) } });
   } catch {
     const id = msg && typeof msg === "object" && "id" in msg && (typeof msg.id === "string" || typeof msg.id === "number") ? msg.id : null;
     return agentJson(rpcError(typeof id === "string" ? id.slice(0, 200) : id, RPC.INTERNAL, "Internal error while handling this message. Try again."), 500);
