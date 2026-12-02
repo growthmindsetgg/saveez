@@ -10,8 +10,9 @@ interface ISwapAdapter {
         returns (uint256 stockOut);
 }
 
-/// @notice Sell direction (issues #35 and #77): asset in, USDC out. Testnet: MockSellDesk. Mainnet: a real DEX
-/// route, still to be built.
+/// @notice Sell direction (issues #35 and #77): asset in, USDC out. Local tests and testnet: MockSellDesk (or a
+/// test mock). Robinhood Chain: UniswapV3SwapAdapter (the same canonical TOKEN/USDG pools as buys), used by
+/// SellRouter.
 interface ISellAdapter {
     /// @notice Pulls `stockIn` of `stock` from the caller, sends at least `minUsdcOut` USDC to `to`.
     function swapExactStockForUsdc(address stock, uint256 stockIn, uint256 minUsdcOut, address to)

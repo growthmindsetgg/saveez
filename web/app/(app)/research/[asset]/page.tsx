@@ -31,7 +31,7 @@ function Asset({ asset }: { asset: string }) {
 
 export default function AssetResearchPage({ params }: { params: Promise<{ asset: string }> }) {
   return (
-    <Suspense fallback={<div aria-busy="true" className="skeleton h-40 w-full rounded-[18px]" />}>
+    <Suspense fallback={<div aria-busy="true" className="skeleton h-40 w-full rounded-lg" />}>
       {params.then(({ asset }) => (
         <Asset asset={asset} />
       ))}

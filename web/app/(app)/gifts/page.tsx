@@ -21,8 +21,9 @@ import { useTx } from "@/lib/useTx";
 
 type Tab = "received" | "sent" | "send";
 
-const TONE: Record<GiftState, "neutral" | "brand" | "grow" | "warn" | "danger"> = {
-  pending: "brand",
+// Status badges stay quiet: the Open button is what asks the person to act, not a chartreuse badge.
+const TONE: Record<GiftState, "neutral" | "grow" | "warn" | "danger"> = {
+  pending: "neutral",
   expired: "warn",
   opened: "grow",
   revoked: "neutral",
@@ -61,12 +62,12 @@ function GiftRow({
           <GiftBoxArt small />
         </div>
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-bold tabular-nums">${fmtUsdc(g.usdc)}</span>
+          <div className="flex flex-wrap items-center gap-2 text-small">
+            <span className="figure text-subhead">${fmtUsdc(g.usdc)}</span>
             <span className="truncate text-ink-soft">{who}</span>
             <Badge tone={TONE[state]}>{STATE_LABEL[state]}</Badge>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted">
             <span>{boxTypeOf(g)}</span>
             {hideMix && !peek && assets.length > 0 && (
               <button type="button" className="hit font-semibold text-ink underline" onClick={() => setPeek(true)}>
@@ -83,7 +84,7 @@ function GiftRow({
             {state === "pending" && <span>expires {expiresIn(g.expiresAt, now)}</span>}
             <span className="font-mono">#{g.id.toString()}</span>
           </div>
-          {message && <p className="mt-1 truncate text-xs italic text-ink-soft">&ldquo;{message}&rdquo;</p>}
+          {message && <p className="mt-1 truncate text-caption italic text-ink-soft">&ldquo;{message}&rdquo;</p>}
         </div>
       </div>
       {actions && <div className="flex gap-2">{actions}</div>}
@@ -131,7 +132,7 @@ function Gifts({ prefill }: { prefill: Prefill }) {
 
   return (
     <>
-      <div className="fx-enter">
+      <div>
         <PageHeader title="Gifts" lead={`Send someone a box of stocks worth an amount of ${CASH.symbol}. They open it into their own vault.`} />
         <GeoNotice />
       </div>
@@ -165,7 +166,9 @@ function Gifts({ prefill }: { prefill: Prefill }) {
           {gifts.loading ? (
             <Skeleton className="h-16" />
           ) : gifts.received.length === 0 ? (
-            <Empty>No gifts yet. Share your {BRAND.name} ID so friends can send you one.</Empty>
+            <Empty title="No gifts yet">
+              Gifts sent to this wallet show up here. Share your {BRAND.name} ID from the account menu so friends can send you one.
+            </Empty>
           ) : (
             <ul className="divide-y divide-line-soft">
               {gifts.received.map((g) => {
@@ -184,7 +187,8 @@ function Gifts({ prefill }: { prefill: Prefill }) {
                           <Button size="sm" variant="secondary" disabled={tx.state.busy} onClick={() => tx.run([buildDeclineCall(GIFT_BOX!, g.id)], `Declined. The ${CASH.symbol} went back to the sender.`)}>
                             Decline
                           </Button>
-                          <Button size="sm" onClick={() => setOpening(g)}>
+                          {/* One chartreuse button per view: the first gift to open; the rest are ink. */}
+                          <Button size="sm" variant={g.id === pendingIn[0]?.id ? "primary" : "ink"} onClick={() => setOpening(g)}>
                             Open
                           </Button>
                         </>
@@ -204,7 +208,16 @@ function Gifts({ prefill }: { prefill: Prefill }) {
           {gifts.loading ? (
             <Skeleton className="h-16" />
           ) : gifts.sent.length === 0 ? (
-            <Empty>You have not sent a gift yet.</Empty>
+            <Empty
+              title="No gifts sent yet"
+              action={
+                <Button variant="secondary" onClick={() => setTab("send")}>
+                  Send a gift
+                </Button>
+              }
+            >
+              Gifts you send show up here until they are opened. You can take one back any time before that.
+            </Empty>
           ) : (
             <ul className="divide-y divide-line-soft">
               {gifts.sent.map((g) => {

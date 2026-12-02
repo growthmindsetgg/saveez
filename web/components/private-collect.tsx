@@ -24,7 +24,7 @@ import { useTx, type Call } from "@/lib/useTx";
 import { BRAND } from "@/lib/brand";
 import { recordLabel } from "@/lib/payRecord";
 import { splitAmount, type Split } from "@/lib/split";
-import { CASH, NETWORK_NAME } from "@/lib/network";
+import { CASH, NETWORK_NAME, IS_TESTNET } from "@/lib/network";
 import { PrivatePaySoon } from "@/components/private-payday";
 
 type Rest = "keep" | "withdraw";
@@ -40,19 +40,15 @@ type Repeat = "once" | "always";
  */
 export function PrivateCollect(props: { p: Portfolio; address: string | undefined; canAct: boolean }) {
   // Fairblock private pay is off on Robinhood Chain (lib/confidential.ts): nothing is read from it.
-  if (!PRIVATE_PAY_AVAILABLE)
-    return (
-      <Card title="Private pay" tip="Your employer will be able to pay you without the amount showing on chain.">
-        <PrivatePaySoon />
-      </Card>
-    );
+  if (!PRIVATE_PAY_AVAILABLE) return <PrivatePaySoon />;
   return <PrivateCollectInner {...props} />;
 }
 
 function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: string | undefined; canAct: boolean }) {
   const pp = usePrivatePay(address);
   const tx = useTx();
-  const [split, setSplit] = useState<Split>({ pct: 10, symbols: [ASSETS[0].symbol] });
+  // Investing a share is optional and starts at None (audit PY-1).
+  const [split, setSplit] = useState<Split>({ pct: 0, symbols: [] });
   const [rest, setRest] = useState<Rest>("keep");
   const [step, setStep] = useState<Step>("idle");
   const [note, setNote] = useState<string>();
@@ -70,7 +66,7 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
     setRepeat("always");
     setRest(sp.rest);
     const symbols = sp.symbols.filter((x) => ASSETS.some((a) => a.symbol === x));
-    setSplit({ pct: sp.pct, symbols: symbols.length ? symbols : [ASSETS[0].symbol], weights: sp.weights });
+    setSplit({ pct: symbols.length ? sp.pct : 0, symbols, weights: sp.weights });
   }, [address]);
 
   const status = pp.status;
@@ -134,9 +130,9 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
     <Card
       title="Private pay"
       tip="Your employer can pay you without the amount showing on chain. Only you can read it: it is decrypted in your browser. Collect it here and invest a share in the same step. Whatever you do not withdraw stays private."
-      badge={<Badge tone="grow">Real on {NETWORK_NAME}</Badge>}
+      badge={<Badge tone="grow">{IS_TESTNET ? "Test" : "Real"} on {NETWORK_NAME}</Badge>}
     >
-      <p className="text-xs text-muted">Confidential transfers by Fairblock. {CASH.symbol}.</p>
+      <p className="text-caption text-muted">Confidential transfers by Fairblock. {CASH.symbol}.</p>
 
       {waiting.data && step === "idle" && (
         <div className="mt-4">
@@ -149,7 +145,7 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
         </div>
       ) : status === "off" ? (
         <div className="mt-5">
-          <p className="text-[13px] text-muted">
+          <p className="text-small text-muted">
             <LabelTip
               label="Turn it on once, before your first private payday."
               tip="One signature makes your private keys (kept in your browser), then one transaction opens your account. Fairblock confirms it in about a minute."
@@ -182,14 +178,14 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
             </Button>
           ) : available === 0n ? (
             <div className="flex flex-wrap items-center gap-3">
-              <p className="text-[13px] text-muted">Nothing to collect yet.</p>
+              <p className="text-small text-muted">Nothing to collect yet.</p>
               <Button variant="ghost" size="sm" disabled={busy} onClick={pp.reveal}>
                 Check again
               </Button>
             </div>
           ) : (
             <>
-              <SplitPicker value={split} onChange={setSplit} assets={ASSETS} label="How much of this pay goes to work?" />
+              <SplitPicker value={split} onChange={setSplit} assets={ASSETS} label="Invest part of this pay? (optional)" />
               <div className="grid gap-5 sm:grid-cols-2">
                 <Segmented
                   label="The rest"
@@ -211,7 +207,7 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
                 />
               </div>
 
-              <div className="rounded-[14px] border-2 border-outline bg-popover px-4 py-1.5">
+              <div className="rounded-md bg-sunken px-4 py-1.5">
                 {preview.symbols.map((sym, i) => {
                   const x = posOf(sym);
                   return (
@@ -224,7 +220,7 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
                 <Row label={rest === "keep" ? "Stays private" : "To your wallet"}>${fmtUsdc(restAmount)}</Row>
                 <Row label={`${BRAND.name} fee`}>None (one-time buy)</Row>
               </div>
-              <div className="space-y-1 px-1 text-xs text-muted">
+              <div className="space-y-1 px-1 text-caption text-muted">
                 {repeat === "always" && (
                   <p>
                     <LabelTip
@@ -247,7 +243,7 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
       )}
 
       {step !== "idle" && (
-        <ol className="mt-4 space-y-1.5 text-[13px]">
+        <ol className="mt-4 space-y-1.5 text-small">
           <li className={step === "collecting" ? "text-ink" : "text-muted"}>
             {step === "collecting" ? <Spinner /> : <span aria-hidden>✓</span>} 1. Collect from your private balance{step === "collecting" && note ? `: ${note}` : ""}
           </li>
@@ -260,12 +256,12 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
       )}
       <TxStatus state={tx.state} />
       {pp.busy && step === "idle" && (
-        <p className="mt-3 flex items-center gap-2 text-[13px] text-muted">
+        <p className="mt-3 flex items-center gap-2 text-small text-muted">
           <Spinner /> {pp.busy}… check your wallet.
         </p>
       )}
-      {pp.error && !pp.busy && <p className="mt-3 text-[13px] text-danger">{pp.error}</p>}
-      {step === "done" && !tx.state.busy && <p className="mt-3 text-[13px] text-grow">Done. Your vault and wallet update in a few seconds.</p>}
+      {pp.error && !pp.busy && <p className="mt-3 text-small text-danger">{pp.error}</p>}
+      {step === "done" && !tx.state.busy && <p className="mt-3 text-small text-grow">Done. Your vault and wallet update in a few seconds.</p>}
     </Card>
   );
 }
@@ -283,10 +279,10 @@ function PrivatePaySetupInner({ address, canAct }: { address: string | undefined
   const pp = usePrivatePay(address);
   if (!address || !pp.status) return null;
   if (pp.status !== "off")
-    return <p className="mt-3 text-xs text-grow">{pp.status === "confirming" ? "Private pay: Fairblock is confirming your account." : "Private pay is on: your employer can pay you privately."}</p>;
+    return <p className="mt-3 text-caption text-grow">{pp.status === "confirming" ? "Private pay: Fairblock is confirming your account." : "Private pay is on: your employer can pay you privately."}</p>;
   return (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-2 border-outline bg-popover px-4 py-3">
-      <p className="max-w-md text-xs text-muted">
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-sunken px-4 py-3">
+      <p className="max-w-md text-caption text-muted">
         <LabelTip
           label="Turn on private pay now."
           tip="Your employer can then pay you without the amount showing on chain. One signature and one transaction."
@@ -295,7 +291,7 @@ function PrivatePaySetupInner({ address, canAct }: { address: string | undefined
       <Button size="sm" variant="secondary" disabled={!!pp.busy || !canAct} onClick={pp.turnOn}>
         {pp.busy ? "Check your wallet…" : "Turn on private pay"}
       </Button>
-      {pp.error && <p className="w-full text-xs text-danger">{pp.error}</p>}
+      {pp.error && <p className="w-full text-caption text-danger">{pp.error}</p>}
     </div>
   );
 }
@@ -323,7 +319,7 @@ export function PrivateRecords({ address, role }: { address: string | undefined;
         </Button>
       }
     >
-      <p className="text-xs text-muted">
+      <p className="text-caption text-muted">
         Kept in this browser only.{" "}
         <a className="font-semibold text-brand-ink underline-offset-4 hover:underline" href="https://docs.fairblock.network/ct/how-it-works/compliance" target="_blank" rel="noreferrer">
           Fairblock compliance
@@ -331,11 +327,11 @@ export function PrivateRecords({ address, role }: { address: string | undefined;
       </p>
       <div className="mt-3 divide-y divide-line-soft">
         {records.slice(0, 12).map((r, i) => (
-          <div key={`${r.at}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
+          <div key={`${r.at}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-small">
             <span>
               {recordLabel(r)}
               {r.name ? ` · ${r.name}` : ""}
-              <span className="ml-2 text-xs text-muted">{new Date(r.at).toLocaleString()}</span>
+              <span className="ml-2 text-caption text-muted">{new Date(r.at).toLocaleString()}</span>
             </span>
             <span className="tabular-nums">{r.amount} {CASH.symbol}</span>
           </div>

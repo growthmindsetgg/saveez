@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { SIP_FEE_BPS, feeLabel } from "../../contracts.ts";
+import { xpGuide } from "../../game.ts";
 import { CASH_SYMBOL, NETWORK_INFO, contractsDeployed, launchStatus } from "./env.ts";
 import { ATTESTATION_RULE, JURISDICTION_RULE } from "./jurisdiction.ts";
 import { ACCEPTED_TICKERS, AGENT_TOPICS, MAX_CASH } from "./normalize.ts";
@@ -17,13 +18,29 @@ type Skill = { name: string; description: string; body: (site: string, deployed:
 
 const network = () => `${NETWORK_INFO.name} (chain id ${NETWORK_INFO.chainId})`;
 
+/** The XP rules for the market-data skill, from lib/game.ts (xpGuide), so the skill and the app agree. */
+function xpSkillSection(SITE: string): string {
+  const g = xpGuide();
+  return [
+    "## XP and levels",
+    "",
+    `${g.principle} XP, levels and badges come only from what is on chain for a wallet; nothing can be bought.`,
+    "",
+    `- XP: ${g.rules.map((r) => `${r.xp} for ${r.per}`).join(", ")}.`,
+    `- Levels: ${g.levels.rule} Titles: ${g.titles.map((t) => `${t.title} (${t.fromLevel}${t.andAbove ? "+" : ""})`).join(", ")}.`,
+    `- Streak: ${g.streak.rules[0]} It pauses while a due buy is more than ${g.streak.graceDays} days late.`,
+    `- Badges: ${g.badges.map((b) => b.name).join(", ")} (${g.badges[0]?.xp ?? 0} XP each).`,
+    `- People can read the rules at ${SITE}/xp.`,
+  ].join("\n");
+}
+
 const SKILL_LIST: Skill[] = [
   {
     name: "saveez-invest",
-    description: `Prepare unsigned SaveEZ transactions (one-time buy, recurring stock SIP, ${CASH_SYMBOL} deposit to earn) for a wallet owner to review and sign. Use when a person wants to invest in Robinhood stock or ETF tokens on Robinhood Chain.`,
+    description: `Prepare unsigned SaveEZ transactions (one-time buy, recurring stock SIP, ${CASH_SYMBOL} deposit to earn, sell now, limit sell order, cancel orders) for a wallet owner to review and sign. Use when a person wants to invest in, or sell, Robinhood stock or ETF tokens on Robinhood Chain.`,
     body: (SITE, deployed) => `---
 name: saveez-invest
-description: Prepare unsigned SaveEZ transactions (one-time buy, recurring stock SIP, ${CASH_SYMBOL} deposit to earn) for a wallet owner to review and sign.
+description: Prepare unsigned SaveEZ transactions (one-time buy, recurring stock SIP, ${CASH_SYMBOL} deposit to earn, sell now, limit sell order, cancel orders) for a wallet owner to review and sign.
 ---
 
 # SaveEZ: prepare an investment
@@ -50,16 +67,20 @@ ${ATTESTATION_RULE}
 
 1. Find the asset: \`list_assets\` (every ticker SaveEZ can buy and the limits) or \`search_markets\` { query }. Tickers are plain Robinhood symbols (${ACCEPTED_TICKERS.slice(0, 6).join(", ")}, ...) in any case; "$AAPL" or the company name also work. Crypto is not offered.
 2. Optional: \`get_quote\` { ticker, usdg } for a price, \`get_portfolio\` { wallet } for ${CASH_SYMBOL} and existing plans.
-3. Confirm the person may buy (see "Who may buy"). If not, stop. If they confirm, add \`attested: true\` to the prepare_* call (without it the answer carries \`jurisdiction.attestationRequired\` and must not be signed).
+3. Confirm the person may buy (see "Who may buy"). If not, stop. If they confirm, add \`attested: true\` to the prepare_buy, prepare_sip_plan or prepare_deposit call (selling is an exit and needs none) (without it the answer carries \`jurisdiction.attestationRequired\` and must not be signed).
 4. Prepare:
    - \`prepare_buy\` { wallet, ticker, usdg } for a one-time buy (no SaveEZ fee).
    - \`prepare_sip_plan\` { wallet, ticker, usdg, every, buys } for a recurring buy. \`every\` is weekly, every_2_weeks or every_4_weeks; \`buys\` is how many buys it runs, 1 to 520 (ask the person; it is never defaulted), then the plan ends by itself. The approval is exactly what the wallet's plans still need. The SaveEZ keeper runs due buys; the person can switch it off on the Invest page. Fee: ${feeLabel(SIP_FEE_BPS)} per recurring buy.
    - \`prepare_deposit\` { wallet, usdg } to put ${CASH_SYMBOL} to work earning interest in the vault.
+   - \`prepare_sell\` { wallet, ticker, amount | percent, source?, proceedsTo?, slippageBps? } to sell now (no SaveEZ fee). \`source\` is "vault" (default) or "wallet"; the ${CASH_SYMBOL} goes to the vault or the wallet (default: where the tokens were), never anywhere else. The first sale from a vault adds a step that switches selling on for it (a standing permission for the deployed SaveEZ SellRouter only; the person can switch it off on the Sell page). Selling pauses while the market is closed.
+   - \`prepare_limit_sell\` { wallet, ticker, amount | percent, limitPrice, expiresInDays? } for a limit sell order: all or nothing, filled only when the price reaches \`limitPrice\` ${CASH_SYMBOL} per token. The tokens stay where they are until it fills, so the person must keep them there.
+   - \`prepare_cancel_order\` { wallet, orderIds | all: true } to cancel open orders (ids from \`get_orders\` { wallet }). Cancelling is an exit: it needs no attestation and is never blocked.
+   - Selling is an exit too: \`prepare_sell\`, \`prepare_limit_sell\` and \`prepare_cancel_order\` need no attestation and are never blocked by the country check.
    - Amounts go in \`usdg\`: 25, "25" or "$25". At most ${MAX_CASH} ${CASH_SYMBOL} per request (the whole plan for a SIP). The old field name \`usdc\` still works.
    - On an error, read \`issues\` and retry with \`example\`, which keeps every value that was valid. Code \`not_deployed\` means SaveEZ has not launched yet; \`restricted_jurisdiction\` means the person may not buy: do not retry another way.
 5. Show the person \`summary\`, \`fees\`, \`risks\` and every step: its \`toName\`, \`description\` and, for approvals, \`approves\` (spender and exact amount).
 6. The person signs \`steps\` in order in their own wallet before \`expiresAt\`, or sends \`walletSendCalls\` (EIP-5792) in one request. No wallet in your agent? Give them \`review.url\` and \`review.howTo\`.
-7. For a SIP, after the plan confirms, send the \`followUp\` request so the buys run on time. Then \`get_portfolio\` to confirm.
+7. For a SIP, after the plan confirms, send the \`followUp\` request so the buys run on time. Then \`get_portfolio\` to confirm, and \`get_progress\` { wallet } if the person asks about their XP: a running plan earns XP and the Autopilot badge, each buy that runs adds more. XP only comes from what happens on chain; never promise XP for anything else.
 
 ## Rules
 
@@ -71,17 +92,17 @@ ${ATTESTATION_RULE}
   },
   {
     name: "saveez-market-data",
-    description: "Read-only market data for the Robinhood stock and ETF tokens on Robinhood Chain: search markets, best price across venues by trade size with the Chainlink reference, and a wallet's public SaveEZ holdings.",
+    description: "Read-only market data for the Robinhood stock and ETF tokens on Robinhood Chain: search markets, best price across venues by trade size with the Chainlink reference, a wallet's public SaveEZ holdings, and its XP, level, streak and badges.",
     body: (SITE, deployed) => `---
 name: saveez-market-data
-description: Read-only market data for the Robinhood stock and ETF tokens on Robinhood Chain, plus a wallet's public SaveEZ holdings.
+description: Read-only market data for the Robinhood stock and ETF tokens on Robinhood Chain, plus a wallet's public SaveEZ holdings and its XP, level, streak and badges.
 ---
 
 # SaveEZ: market data
 
 Read-only tools. Nothing here changes anything or needs a sign-in. Network: ${network()}. Amounts are in ${CASH_SYMBOL}.
 
-${deployed ? "Every tool below works." : "The market tools below work now; get_portfolio opens when the SaveEZ contracts are deployed (until then it answers not_deployed)."}
+${deployed ? "Every tool below works." : "The market tools below work now; get_portfolio and get_progress open when the SaveEZ contracts are deployed (until then they answer not_deployed)."}
 
 ## Tools
 
@@ -90,12 +111,16 @@ ${deployed ? "Every tool below works." : "The market tools below work now; get_p
 - \`get_quote\` { ticker, usdg? }: short answer: the best price across venues with the Chainlink reference, plus the SaveEZ buy estimate once live (\`answer\` is one sentence to show).
 - \`get_stock_aggregate\` { ticker, sizesUsd? }: full detail for one token: every venue's price for each trade size, liquidity, price impact and the best route, with a compact \`summary\` first.
 - \`get_portfolio\` { wallet }: ${CASH_SYMBOL}, assets in the vault, loans and recurring plans of one wallet.
-- \`explain\` { topic }: ${AGENT_TOPICS.join(", ")}.
+- \`get_orders\` { wallet }: the wallet's open limit sell orders, each with its id, limit price, the least ${CASH_SYMBOL} it gets, expiry and why it has not filled yet (\`fillCheck\`).
+- \`get_progress\` { wallet }: the wallet's level and title, XP, XP to the next level, streak and badges earned or locked, with an XP breakdown and \`notRead\` (what the agent API cannot see).
+- \`explain\` { topic }: ${AGENT_TOPICS.join(", ")}. \`xp\` returns the XP rules as text and as data.
+
+${xpSkillSection(SITE)}
 
 ## How to call
 
 - MCP: POST ${SITE}/mcp, method \`tools/call\`.
-- REST: GET ${SITE}/api/agent/list_assets, GET ${SITE}/api/agent/get_quote?ticker=AAPL&usdg=25, GET ${SITE}/api/agent/get_stock_aggregate?ticker=NVDA, GET ${SITE}/api/agent/get_portfolio?wallet=0x...
+- REST: GET ${SITE}/api/agent/list_assets, GET ${SITE}/api/agent/get_quote?ticker=AAPL&usdg=25, GET ${SITE}/api/agent/get_stock_aggregate?ticker=NVDA, GET ${SITE}/api/agent/get_portfolio?wallet=0x..., GET ${SITE}/api/agent/get_progress?wallet=0x..., GET ${SITE}/api/agent/explain?topic=xp
 - Markdown search: GET ${SITE}/.well-known/search?q=nvda
 
 Every response says which network it is for. Stock prices hold still while the US market is closed. Prices are recent, not a guarantee, and nothing here is investment advice.

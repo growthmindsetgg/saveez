@@ -1,6 +1,6 @@
 import type { Asset } from "../contracts.ts";
 import { assetValue, fmtAsset, fmtHealth, fmtPrice, fmtUsdc, intervalLabel, WAD } from "../format.ts";
-import { CASH, NETWORK_NAME } from "../network.ts";
+import { CASH, NETWORK_NAME, IS_TESTNET } from "../network.ts";
 import { RESEARCH_DISCLAIMER, VIEW_LABEL, type WeeklyReport } from "../research/types.ts";
 import { UNIVERSE, universeAsset } from "../research/universe.ts";
 import type { ResearchNote, WeeklyAnswer } from "./agent.ts";
@@ -56,7 +56,7 @@ const dropOf = (health: bigint) => (health === 0n ? 0 : Math.max(0, 100 - Number
 
 export function portfolioText(s: Snapshot): string {
   const lines = [
-    `Network: ${NETWORK_NAME}, real ${CASH.symbol} and Robinhood stock tokens.`,
+    IS_TESTNET ? `Network: ${NETWORK_NAME}, test ${CASH.symbol} and test stock tokens with no real value.` : `Network: ${NETWORK_NAME}, real ${CASH.symbol} and Robinhood stock tokens.`,
     `Wallet ${CASH.symbol}: ${usd(s.walletUsdc)}.`,
     s.hasVault ? `Vault: yes. Idle ${CASH.symbol} in vault: ${usd(s.vaultUsdc)}. Vault safety cap: ${Number(s.borrowCapBps) / 100}% of the liquidation limit.` : "Vault: not created yet (the first buy creates it).",
     earningText(s),

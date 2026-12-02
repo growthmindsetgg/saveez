@@ -1,5 +1,5 @@
 import { ASSETS } from "../contracts.ts";
-import { CASH, NETWORK_NAME } from "../network.ts";
+import { CASH, NETWORK_NAME, IS_TESTNET } from "../network.ts";
 import { usdcText, type Plan } from "./buildCalls.ts";
 import { CARD_CAP_UNITS, type ActionName } from "./intent.ts";
 import { READ_TOOL_NAMES, type ReadToolName } from "./tools.ts";
@@ -30,7 +30,7 @@ export const CHIP_CATALOGUE = {
   how_recurring: q("How do recurring buys work?"),
   how_selling: q("How do I sell?"),
   how_gifts: q("How do gift boxes work?"),
-  how_network: q("What is real here?", `What runs on ${NETWORK_NAME}, and is it real money?`),
+  how_network: q(IS_TESTNET ? "Is this real money?" : "What is real here?", `What runs on ${NETWORK_NAME}, and is it real money?`),
   earning: q("How much am I earning?", `How much interest am I earning on my ${CASH.symbol}?`),
   how_earn: q("How does earning interest work?"),
   how_send: q("How does sending work?"),
@@ -83,6 +83,7 @@ export function starterChips(pathname: string | null | undefined): Chip[] {
   if (on("invest")) return pick(["buy_apple", "weekly_buy", "fees"]);
   if (on("research") || on("themes")) return pick(["weekly", "spy_view", "portfolio"]);
   if (on("gifts")) return pick(["how_gifts", "portfolio", "fees"]);
+  if (on("sell")) return pick(["how_selling", "portfolio", "how_borrowing"]);
   return pick(["portfolio", "fees", "weekly", "buy_apple"]);
 }
 
@@ -126,6 +127,8 @@ const BY_ACTION: Record<ActionName, ChipId[]> = {
   recurring_buy: ["plans", "how_recurring", "fees"],
   cancel_plan: ["plans", "portfolio"],
   sell: ["portfolio", "how_selling", "how_borrowing"],
+  limit_sell: ["portfolio", "how_selling"],
+  cancel_order: ["portfolio", "how_selling"],
   withdraw: ["portfolio", "how_network"],
   borrow: ["loan", "how_borrowing", "fees"],
   repay: ["loan", "portfolio"],
@@ -171,8 +174,8 @@ export function followUpChips(turn: TurnFacts, lastUserText = ""): Chip[] {
  * On a sell card, when its "you could borrow against it instead" amount is above zero: "Or borrow X USDG
  * instead", where X is the largest amount a Mid risk borrow card accepts right now (worked out by the
  * same builder, so the card the chip leads to is not refused for the amount). Worded as an option.
- * Null when there is nothing to offer. While selling has no route on Robinhood Chain every sell card is
- * a refusal without `borrowInstead`, so this returns null in practice; it stays for when a route exists.
+ * Null when there is nothing to offer (a wallet sale, an invest-only asset, or nothing a Mid risk borrow
+ * card would accept).
  */
 export function borrowInsteadChip(plan: Pick<Plan, "action" | "borrowInstead"> | null | undefined): Chip | null {
   const b = plan?.action === "sell" ? plan.borrowInstead : undefined;

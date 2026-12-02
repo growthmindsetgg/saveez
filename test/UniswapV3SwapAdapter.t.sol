@@ -17,7 +17,9 @@ contract EvilPool {
         AskTooMuch,
         AskTwice,
         Reenter,
-        TakeLess
+        TakeLess,
+        ReenterSell,
+        WrongSide
     }
 
     address public immutable token0;
@@ -45,8 +47,13 @@ contract EvilPool {
         address tOut = zeroForOne ? token1 : token0;
         IERC20(tOut).transfer(recipient, 1e18);
         (amount0, amount1) = zeroForOne ? (inAmt, -int256(1e18)) : (-int256(1e18), inAmt);
+        // Claims the payment on the side it pays out, and reports the side it should be paid on as negative.
+        if (mode == Mode.WrongSide) (amount0, amount1) = (amount1, amount0);
         if (mode == Mode.Reenter) {
             UniswapV3SwapAdapter(msg.sender).swapExactUsdcForStock(reenterStock, 1, 0, recipient);
+        }
+        if (mode == Mode.ReenterSell) {
+            UniswapV3SwapAdapter(msg.sender).swapExactStockForUsdc(reenterStock, 1, 0, recipient);
         }
         ICallback(msg.sender).uniswapV3SwapCallback(amount0, amount1, data);
         if (mode == Mode.AskTwice) ICallback(msg.sender).uniswapV3SwapCallback(amount0, amount1, data);
@@ -209,6 +216,94 @@ contract UniswapV3SwapAdapterTest is Test {
         a.swapExactUsdcForStock(address(stockAbove), 10 * U, 0, alice);
 
         assertEq(usdg.balanceOf(alice), 10_000 * U, "nothing lost");
+    }
+
+    // ------------------------------------------------------------------ sell direction
+
+    function test_sell_bothTokenOrders() public {
+        MockCLPool[2] memory pools = [poolAbove, poolBelow];
+        MockStockToken[2] memory stocks = [stockAbove, stockBelow];
+        for (uint256 i; i < 2; ++i) {
+            stocks[i].mint(alice, 2e18);
+            vm.prank(alice);
+            stocks[i].approve(address(adapter), 2e18);
+            bool stockIs0 = pools[i].token0() == address(stocks[i]);
+            uint256 expected = pools[i].quote(stockIs0, 2e18);
+            uint256 before = usdg.balanceOf(alice);
+            vm.prank(alice);
+            uint256 got = adapter.swapExactStockForUsdc(address(stocks[i]), 2e18, expected, alice);
+            assertEq(got, expected);
+            assertEq(usdg.balanceOf(alice) - before, expected);
+            assertEq(stocks[i].balanceOf(alice), 0, "exactly the amount pulled");
+            assertEq(usdg.balanceOf(address(adapter)), 0, "adapter keeps nothing");
+            assertEq(stocks[i].balanceOf(address(adapter)), 0);
+        }
+    }
+
+    function test_sell_belowMinimum_reverts() public {
+        stockAbove.mint(alice, 1e18);
+        vm.prank(alice);
+        stockAbove.approve(address(adapter), 1e18);
+        uint256 expected = poolAbove.quote(poolAbove.token0() == address(stockAbove), 1e18);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(UniswapV3SwapAdapter.SlippageExceeded.selector, expected, expected + 1));
+        adapter.swapExactStockForUsdc(address(stockAbove), 1e18, expected + 1, alice);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(UniswapV3SwapAdapter.NoPool.selector, address(usdg)));
+        adapter.swapExactStockForUsdc(address(usdg), 1, 0, alice);
+    }
+
+    function test_evilPool_sell_cannotOvercharge_doubleCharge_reenter_wrongSide_orPartiallyFill() public {
+        EvilPool evil = new EvilPool(address(usdg), address(stockAbove));
+        usdg.mint(address(evil), 100e18); // pays out 1e18 USDG units per swap
+        stockAbove.mint(address(evil), 100e18);
+        EvilFactory ef = new EvilFactory(address(evil));
+        address[] memory stocks = new address[](1);
+        uint24[] memory fees = new uint24[](1);
+        stocks[0] = address(stockAbove);
+        fees[0] = 3000;
+        UniswapV3SwapAdapter a = new UniswapV3SwapAdapter(IERC20(address(usdg)), address(ef), stocks, fees);
+        stockAbove.mint(alice, 10e18);
+        vm.startPrank(alice);
+        stockAbove.approve(address(a), type(uint256).max);
+        usdg.approve(address(a), type(uint256).max);
+        vm.stopPrank();
+
+        EvilPool.Mode[6] memory modes = [
+            EvilPool.Mode.AskTooMuch,
+            EvilPool.Mode.AskTwice,
+            EvilPool.Mode.ReenterSell,
+            EvilPool.Mode.Reenter,
+            EvilPool.Mode.TakeLess,
+            EvilPool.Mode.WrongSide
+        ];
+        bytes4[6] memory errs = [
+            UniswapV3SwapAdapter.BadCallback.selector,
+            UniswapV3SwapAdapter.BadCallback.selector,
+            UniswapV3SwapAdapter.Reentrancy.selector,
+            UniswapV3SwapAdapter.Reentrancy.selector, // a buy cannot start inside a sale
+            UniswapV3SwapAdapter.PartialFill.selector,
+            UniswapV3SwapAdapter.BadCallback.selector
+        ];
+        for (uint256 i; i < modes.length; ++i) {
+            evil.setMode(modes[i], address(stockAbove));
+            vm.prank(alice);
+            vm.expectRevert(errs[i]);
+            a.swapExactStockForUsdc(address(stockAbove), 1e18, 0, alice);
+        }
+        // A buy whose pool claims payment on the wrong side is refused too.
+        evil.setMode(EvilPool.Mode.WrongSide, address(0));
+        vm.prank(alice);
+        vm.expectRevert(UniswapV3SwapAdapter.BadCallback.selector);
+        a.swapExactUsdcForStock(address(stockAbove), 10 * U, 0, alice);
+        // A sale cannot start inside a buy.
+        evil.setMode(EvilPool.Mode.ReenterSell, address(stockAbove));
+        vm.prank(alice);
+        vm.expectRevert(UniswapV3SwapAdapter.Reentrancy.selector);
+        a.swapExactUsdcForStock(address(stockAbove), 10 * U, 0, alice);
+
+        assertEq(stockAbove.balanceOf(alice), 10e18, "nothing lost");
+        assertEq(usdg.balanceOf(alice), 10_000 * U);
     }
 }
 

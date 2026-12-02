@@ -156,7 +156,23 @@ test("payday legs for the SIP assets match the plan", () => {
   assert.equal(legs.cashBps, 9117);
 });
 
-test("Steady core and real assets: funds in the stock part, oil only in the risk bucket, gold preview only", () => {
+test("the commodities theme is called Commodities, keeps its id, and gold is a preview that is never a vault asset", () => {
+  const commodities = THEMES.find((t) => t.id === "real-assets");
+  assert.ok(commodities, "the id stays real-assets");
+  assert.equal(commodities.name, "Commodities");
+  assert.equal(THEMES.some((t) => /real assets/i.test(t.name)), false, "the old name is gone");
+  assert.ok(commodities.tickers.includes("GLD"), "gold is still listed, as a preview");
+  assert.equal(SIP.includes("GLD"), false, "gold is not a vault asset");
+  // Gold can never be added to a plan built from the vault assets, whatever the risk level.
+  for (const risk of RISKS) {
+    const plan = buildPlan({ themes: ["real-assets"], risk, available: SIP });
+    assert.equal(bpsOf(plan, "GLD"), 0, risk);
+    assert.deepEqual(plan.previewOnly, ["GLD"], risk);
+    assert.equal(toSipLegs(plan, 2000).tickers.includes("GLD"), false, risk);
+  }
+});
+
+test("Steady core and commodities: funds in the stock part, oil only in the risk bucket, gold preview only", () => {
   const themes = ["steady-core", "real-assets"];
   const plan = buildPlan({ themes, risk: "balanced", available: SIP });
   assert.deepEqual(checkPlan(plan, "balanced", themes), []);

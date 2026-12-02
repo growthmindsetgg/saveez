@@ -140,7 +140,7 @@ test("an arithmetic underflow (Panic 0x11) says the balances changed, with no sm
   assert.notEqual(explainTxError(panic(0x12n)), "Your balances changed since this card was made. Close it and ask again.");
 });
 
-test("hints speak Robinhood Chain: a borrow names the lending market and USDG, a sell refusal is never pre-checked", () => {
+test("hints speak Robinhood Chain: a borrow names the lending market and USDG, a refused sell is never pre-checked", () => {
   const borrow = buildPlan({ action: "borrow", params: { asset: "NVDA", usdc: "20", risk: "mid" } }, ctx({ positions: positions({ NVDA: { idle: shares(2) } }) }));
   assert.ok(borrow.ok);
   if (!borrow.ok) return;

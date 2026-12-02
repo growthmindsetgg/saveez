@@ -15,6 +15,8 @@ const INTENTS: Intent[] = [
   { action: "recurring_buy", params: { asset: "NVDA", usdc: "12.34", every: "weekly", buys: 12 } },
   { action: "cancel_plan", params: { asset: "NVDA" } },
   { action: "sell", params: { asset: "SPY", amount: "37.5", unit: "percent" } },
+  { action: "limit_sell", params: { asset: "AAPL", amount: "2.5", unit: "tokens", price: "412.5", expires_days: 30 } },
+  { action: "cancel_order", params: { asset: "all" } },
   { action: "withdraw", params: { asset: "SPY", amount: "0.123", unit: "tokens" } },
   { action: "borrow", params: { asset: "AAPL", usdc: "77.7", risk: "low" } },
   { action: "repay", params: { asset: "every_loan", usdc: "0", all: true } },
@@ -35,18 +37,19 @@ test("lead-in: one plain sentence per action, from code, with no amounts, IDs or
     assert.doesNotMatch(s, /0x|EZ-/);
     assert.doesNotMatch(s, /USDC|test|mock/i);
     assert.ok(!s.includes(String.fromCharCode(0x2014)), "no em dash");
-    // Every card but a sell (always refused) ends with the confirm line.
-    if (intent.action === "sell") assert.match(s, /not available yet\. You can withdraw it to your wallet and sell it from there\.$/);
-    else assert.match(s, /Nothing happens until you confirm in your wallet\.$/);
+    // Every card ends with the confirm line.
+    assert.match(s, /Nothing happens until you confirm in your wallet\.$/);
     if (intent.action === "send") assert.match(s, /cannot be undone/);
   }
   assert.match(leadIn(INTENTS[0]), /^Here is a card to buy Apple\./);
-  assert.match(leadIn(INTENTS[3]), /^Selling S&P 500 ETF \(SPDR\) from SaveEZ is not available yet\./);
-  assert.match(leadIn(INTENTS[5]), /at Low risk/);
-  assert.match(leadIn(INTENTS[6]), /repay your loans/);
-  assert.match(leadIn(INTENTS[9]), new RegExp(`^Here is a card to take ${C} out of your vault`));
-  assert.match(leadIn(INTENTS[10]), new RegExp(`idle ${C} to work`));
-  assert.match(leadIn(INTENTS[12]), new RegExp(`^Here is a card to send ${C} to someone else`));
+  assert.match(leadIn(INTENTS[3]), /^Here is a card to sell S&P 500 ETF \(SPDR\) now\./);
+  assert.match(leadIn(INTENTS[4]), /^Here is a card for a limit sell order on Apple: it sells only once the price reaches yours\./);
+  assert.match(leadIn(INTENTS[5]), /^Here is a card to cancel your open sell orders\./);
+  assert.match(leadIn(INTENTS[7]), /at Low risk/);
+  assert.match(leadIn(INTENTS[8]), /repay your loans/);
+  assert.match(leadIn(INTENTS[11]), new RegExp(`^Here is a card to take ${C} out of your vault`));
+  assert.match(leadIn(INTENTS[12]), new RegExp(`idle ${C} to work`));
+  assert.match(leadIn(INTENTS[14]), new RegExp(`^Here is a card to send ${C} to someone else`));
 });
 
 const p = (over: Partial<ReturnType<typeof ctx>> = {}) => {
@@ -68,7 +71,7 @@ test("refresh: the same intent rebuilt later gets a fresh expiry and the same ca
   assert.deepEqual(again.calls.map((c) => [c.address, c.functionName]), first.calls.map((c) => [c.address, c.functionName]));
 });
 
-test("refresh keeps buildPlan's limits: the 500 USDG cap still refuses, a sell stays refused, the wallet stays the receiver", () => {
+test("refresh keeps buildPlan's limits: the 500 USDG cap still refuses, a sell without fresh reads is refused, the wallet stays the receiver", () => {
   // Over the cap: a 52-buy plan of 10 USDG (520 in total) is refused on the first build and on refresh.
   const plan: Intent = { action: "recurring_buy", params: { asset: "NVDA", usdc: "10", every: "weekly", buys: 52 } };
   for (const now of [1_800_000_000, 1_800_000_500]) {
@@ -76,13 +79,13 @@ test("refresh keeps buildPlan's limits: the 500 USDG cap still refuses, a sell s
     assert.equal(r.ok, false);
     if (!r.ok) assert.match(r.reason, new RegExp(`at most 500 ${C}`));
   }
-  // A sell is refused on every build: no route on Robinhood Chain, whatever the reads say.
+  // A sell is refused on every build that has no fresh selling reads (the card never reuses old numbers).
   const rich = p({ positions: positions({ AAPL: { idle: shares(2) } }) });
   const sell: Intent = { action: "sell", params: { asset: "AAPL", amount: "50", unit: "percent" } };
   for (const now of [1_800_000_000, 1_800_000_500]) {
     const r = makeCard(sell, rich, ME, reads(), now);
     assert.equal(r.ok, false);
-    if (!r.ok) assert.match(r.reason, /Withdraw your Apple to your wallet, then sell it from there/);
+    if (!r.ok) assert.match(r.reason, /Could not read your selling settings/);
   }
   // Fresh reads refuse on refresh what passed before (numbers really are re-read): no oracle price now.
   const buy: Intent = { action: "buy", params: { asset: "AAPL", usdc: "20" } };

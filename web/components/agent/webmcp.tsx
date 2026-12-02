@@ -60,6 +60,13 @@ const TOOLS: WebMcpTool[] = [
     annotations: { readOnlyHint: true },
     execute: () => getJson("/api/agent/explain", { topic: "recurring_buys" }),
   },
+  {
+    name: "explain_xp",
+    description: "Explain SaveEZ XP, levels, titles, streaks and badges: what earns XP, the level table and how each badge unlocks (the rules as text and as data). XP only comes from on-chain actions. Read only.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    execute: () => getJson("/api/agent/explain", { topic: "xp" }),
+  },
 ];
 
 export function WebMcp() {

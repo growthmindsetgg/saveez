@@ -5,7 +5,7 @@ This runbook takes SaveEZ from this Windows PC to a live site on your own domain
 Ground rules:
 
 - Only you run anything that costs real money. An assistant never deploys to mainnet, never funds a wallet and never holds a key.
-- Robinhood Chain mainnet is the only network. There is no test network for SaveEZ (Robinhood's testnet has no Chainlink feeds, Uniswap v3 pools or official USDG), so every transaction in this runbook that touches the chain is real money. Practice on a local fork first (README.md, "Quick start").
+- This runbook is for Robinhood Chain mainnet, where every transaction is real money. Practice first on the SaveEZ testnet build ("Testnet mode" below) or on a local fork (README.md, "Quick start"). A mainnet build must set `NEXT_PUBLIC_NETWORK=robinhood`: with it unset the site builds for the testnet.
 - Never paste a private key, seed phrase, database key or API key into a chat, an issue, a commit or a screenshot. They go into a password manager, an encrypted keystore, or the Vercel "Secret" field, and nowhere else.
 - Wherever you see `yourdomain.com`, use your real domain. Most blocks start with `$domain = "yourdomain.com"` so you type it once per PowerShell window.
 - `.sh` scripts run in **Git Bash**, not WSL. This runbook calls it by its full path, `& "C:\Program Files\Git\bin\bash.exe"`, because plain `bash` on Windows can open WSL instead.
@@ -22,6 +22,39 @@ Read this first. These things are permanent the moment they happen:
 | Any mainnet transaction (deploy, funding a wallet, a test buy) | Blockchain transactions cannot be reversed. |
 | Pushing a secret to GitHub | Deleting it later does not un-leak it. Treat it as stolen and replace it. |
 | Turning on DNSSEC with a wrong DS record | Not permanent, but the domain stops resolving for many visitors until fixed, and the fix can take a day or more to spread. |
+
+## Testnet mode (the default build)
+
+The team runs SaveEZ on Robinhood Chain **testnet** first and moves to mainnet later. The website has two modes, chosen by `NEXT_PUBLIC_NETWORK` at build time (web/lib/network-config.ts):
+
+| `NEXT_PUBLIC_NETWORK` | Network | Money |
+|---|---|---|
+| unset (default) or `robinhood-testnet` | Robinhood Chain Testnet, chain id 46630, RPC `https://rpc.testnet.chain.robinhood.com`, explorer `https://explorer.testnet.chain.robinhood.com` | SaveEZ test tokens (tAAPL, tNVDA, tSPY, tQQQ, tTSLA, tGOOGL, tMSFT, tAMZN, tMETA, tSPCX) and test USDG (tUSDG). No real value. |
+| `robinhood` | Robinhood Chain mainnet, chain id 4663 | Real Robinhood stock tokens and USDG. Real money. |
+
+Any other value stops the build. To move the default to mainnet later, change `DEFAULT_NETWORK` in web/lib/network-config.ts.
+
+What the testnet build does:
+
+- Every page shows a calm "Test network · test money, no real value" strip and a "Test network" chip in the header. Cash shows as tUSDG.
+- Home and Invest show a "Get test funds" panel: free test ETH for gas from Robinhood's faucet (`https://faucet.testnet.chain.robinhood.com`), and a button that calls the test USDG contract's public `faucet()` (1,000 tUSDG per wallet, once a day; the panel shows when the wallet can ask again).
+- Markets still shows live **mainnet** prices for comparison, says so, and "buy at best price" is always off on testnet.
+- Agents (REST, MCP, A2A, llms.txt) report chain 46630, tUSDG and the test tokens, and say the money has no real value.
+- **Jurisdiction:** the test tokens are SaveEZ's own tokens with no value, not Robinhood's Reg S securities, so on testnet the self-attestation, the IP country check and the send-time gate stay in the code but block nothing (web/lib/network.ts `JURISDICTION_ENFORCED`, derived from the network only, with no separate switch). Exits work as always. On a mainnet build every safeguard is on exactly as before. A legal review is still needed before the mainnet launch.
+
+Putting the testnet deployment into the website:
+
+1. The contracts engineer runs `script/DeployRobinhoodTestnet.s.sol` (testnet only; steps in docs/TESTNET.md). It writes `deployments/robinhood-testnet.json` with every key of the mainnet record plus `"testnet": true`, `"chainId": 46630`, the faucet keys (`faucet`, `faucetAmount`, `faucetCooldown`, `faucetFunction`, `ethFaucetUrl`) and the test tokens (`tNVDA`, `tSPY`, ... with `RealTicker`, `Name` and `StartPrice` per token).
+2. Copy it over the placeholder by hand (gen-abis.py only copies the mainnet record):
+
+```powershell
+cd C:\SaveEz
+Copy-Item deployments\robinhood-testnet.json web\lib\deployments\robinhood-testnet.json
+```
+
+3. A record with another chain id, or without `"testnet": true`, is ignored and the site shows "Launching soon" (fail closed).
+
+Vercel: previews (branches) leave `NEXT_PUBLIC_NETWORK` unset, so they now build for the testnet. Set `NEXT_PUBLIC_NETWORK=robinhood` on Production only when you go to mainnet. A local anvil fork of mainnet keeps chain id 4663, so it also needs `NEXT_PUBLIC_NETWORK=robinhood` in `web\.env.local`.
 
 ## 1. Before you start
 
@@ -52,7 +85,7 @@ Read this first. These things are permanent the moment they happen:
 |---|---|---|---|
 | Fee recipient (`FEE_RECIPIENT`) | Hardware wallet or a Safe multisig | Fees in USDG | None. It cannot touch any vault. But it is fixed forever (see top). |
 | Deployer | Fresh wallet, key in an encrypted Foundry keystore (MAINNET.md step 1) | About 0.01 ETH for gas | None after the deployment. Empty it afterwards. |
-| Keeper (trigger bot) | Fresh hot wallet, made **before** deploying (MAINNET.md step 1); its key lives only in Vercel | A small amount of ETH for gas | None over funds. It can only run buys, paydays and gift refunds that are already due. Its address is fixed in SipRouter forever. |
+| Keeper (trigger bot) | Fresh hot wallet, made **before** deploying (MAINNET.md step 1); its key lives only in Vercel | A small amount of ETH for gas | None over funds. It can only run buys, paydays and gift refunds that are already due, and fill limit sell orders whose price is reached (never below the person's limit, cash only to the person). Its address is fixed in SipRouter and SellRouter forever. |
 
 Plus your own personal wallet for the smoke test in section 8, with about 20 USDG and a little ETH on Robinhood Chain.
 
@@ -319,11 +352,11 @@ On Vercel the visitor's country comes from Vercel's own `x-vercel-ip-country` he
 
 Private pay has no switch: it is off in code on Robinhood Chain (Fairblock has no contract there).
 
-**Preview (every non-`main` branch).** There is no test network: a preview reads Robinhood Chain mainnet like production, and anyone who opens it and signs a transaction spends real money. Keep previews behind Vercel's Standard Protection (4.5) and give them no keeper and no production database:
+**Preview (every non-`main` branch).** With `NEXT_PUBLIC_NETWORK` unset a preview builds for Robinhood Chain testnet (test money, see "Testnet mode"). If you ever set `NEXT_PUBLIC_NETWORK=robinhood` on Preview, it reads mainnet like production and anyone who signs a transaction there spends real money. Keep previews behind Vercel's Standard Protection (4.5) and give them no keeper and no production database:
 
 | Name | Preview value |
 |---|---|
-| `NEXT_PUBLIC_NETWORK` | Unset (set it for Production only) |
+| `NEXT_PUBLIC_NETWORK` | Unset, which means testnet (set `robinhood` for Production only) |
 | `NEXT_PUBLIC_RPC_URL` | A separate restricted key, or unset for the public RPC |
 | `NEXT_PUBLIC_SITE_URL` | Unset (discovery links then use the preview's own address) |
 | `ROBINHOOD_RPC_URL` | Your server RPC (market data reads mainnet on previews too) |
@@ -488,7 +521,7 @@ node scripts/cleanup-test-rows.mjs 0xFIRST_TEST_WALLET 0xSECOND_TEST_WALLET
 Remove-Item Env:POSTGRES_URL_NON_POOLING
 ```
 
-## 7. Keeper bot (recurring buys, paydays, gift refunds)
+## 7. Keeper bot (recurring buys, paydays, gift refunds, limit sell orders)
 
 ### 7.1 How it runs, honestly
 
@@ -500,6 +533,7 @@ Remove-Item Env:POSTGRES_URL_NON_POOLING
 - **No sequencer check:** Robinhood Chain has no Chainlink sequencer uptime feed, so nothing on chain stops a run right after a chain outage. Check Robinhood's status page (http://status.robinhoodchain.offchain.io/) before a manual run, and disable the cron (9.3) during an outage. Making the bot skip runs by itself is open item G in the checklist.
 - **Running more often** needs a change to the `schedule` in `web/vercel.json` (for example `"0 * * * *"` for hourly, allowed on Pro), which is a code change for the engineers. An outside scheduler (GitHub Actions on a schedule, Upstash QStash, or a cron service) can also call `https://yourdomain.com/api/keeper` with the header `Authorization: Bearer <CRON_SECRET>`, keeping the secret in that service's secret store.
 - **Registration:** the bot only knows about a recurring plan after `POST /api/keeper/register` (the app calls it after a plan is saved; agents are told to call it). That needs the database.
+- **Limit sell orders (SellRouter):** the same run, the same key (`KEEPER_PRIVATE_KEY`, which must also be `SellRouter.keeper()`; the deploy script makes it the same address as SipRouter's) and the same 25-transaction limit. No registration and no database: the bot reads SellRouter's open-order list directly, up to 1,000 orders per run in pages of 100, all at one pinned block (the count, the pages and every `canFill` check read the same block). For each order `canFill(id)` says is fillable by the keeper right now (not expired, keeper not switched off by the person, fresh price, limit reached, tokens and approval in place), it simulates `fillOrder(id)` and sends it only if the simulation passes. Orders under 1 USDG are skipped (the person can fill them on the Sell page), fills take at most 10 of the 25 slots and 3 per person, and a fill the pool refuses or a pause found at send time is a skip, not a failure (checked again next run). Orders past their expiry are closed with `expireOrders` (anyone may; it moves nothing), up to 2 transactions of 100 ids per run. Because the cron runs once a weekday, an order whose price is reached in between fills at the next run, if the price is still there; the person can always fill their own order on the Sell page at any time.
 
 ### 7.2 Put the keeper key in Vercel and fund the wallet
 
@@ -541,6 +575,10 @@ Expected: `bot` (the keeper address), `sent` (a list, often empty) and `skipped`
 | `The trigger bot is not set up.` (503) | `KEEPER_PRIVATE_KEY` missing or not `0x` plus 64 hex characters. |
 | `SaveEZ is not deployed on this network yet.` | `web/lib/deployments/robinhood.json` was not updated with the deployed addresses, or the deployment predates the change. |
 | `skipped` contains `buys-no-database` | The database variables are missing. Recurring buys will not run. |
+| `skipped` contains `orders-not-deployed` | SellRouter has no address in `web/lib/deployments/robinhood.json`. Limit sell orders are not filled. |
+| `skipped` contains `order-bot-key-is-not-the-sell-keeper` | `KEEPER_PRIVATE_KEY` is not `SellRouter.keeper()`. Fills are skipped; expired orders are still closed. |
+
+The answer also has `orders`: how many open orders were checked, how many were fillable, filled or failed, how many expired orders were closed, and the order skip reasons (for example `order-limit-not-reached`, `order-price-unavailable` at weekends, `order-not-allowed` when a person switched the keeper off).
 
 ### 7.4 Monitoring the bot
 

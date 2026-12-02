@@ -4,11 +4,10 @@ import { useEffect, useRef, useState, type AnimationEvent } from "react";
 import { erc20Abi } from "viem";
 import { usePublicClient } from "wagmi";
 import { AssetSelect } from "@/components/asset-select";
-import { AssetIcon, Button, Card, Chip, Field, FieldLabel, Notice, Row, Segmented, TxStatus, cx, INPUT_TEXT } from "@/components/ui";
-import { fireConfettiFrom } from "@/components/fx/confetti";
+import { AssetIcon, Button, Card, Chip, Field, FieldLabel, Notice, ReviewPanel, Segmented, TxStatus, cx, INPUT_TEXT } from "@/components/ui";
 import { SuccessCheck } from "@/components/fx/game-ui";
 import { BRAND } from "@/lib/brand";
-import { CASH } from "@/lib/network";
+import { CASH, NETWORK_NAME } from "@/lib/network";
 import { ASSETS, ADDR, GIFT_BOX, type Address } from "@/lib/contracts";
 import { fmtUsdc, parseUsdc, shortAddr } from "@/lib/format";
 import { buildCreateCalls, createdGiftId } from "@/lib/gifts/calls";
@@ -37,8 +36,8 @@ type Recipient = { wallet: Address; uid: string | null; username: string | null 
 /** The cash token's name in the copy (USDG). */
 const USDC_WORD = CASH.symbol;
 
-/** Text inputs on this form: 2px black edge, hard shadow while focused (the global focus ring stays). */
-const INPUT_CLASS = "rounded-[12px] border-2 border-outline bg-popover text-ink transition-shadow duration-150 placeholder:text-faint focus:shadow-hard-1";
+/** Text inputs on this form match Field: Flat, 1px functional edge, ink edge on focus (the global focus ring stays). */
+const INPUT_CLASS = "rounded-md border border-line-strong bg-surface text-ink transition-colors duration-150 placeholder:text-faint hover:border-ink-soft focus:border-ink";
 
 /** Wobbles an element once (not enough in the wallet). Called from the person's own edit only. */
 function shake(el: HTMLElement | null) {
@@ -50,6 +49,11 @@ function shake(el: HTMLElement | null) {
 const endShake = (e: AnimationEvent<HTMLDivElement>) => {
   if (e.target === e.currentTarget) e.currentTarget.classList.remove("fx-shake");
 };
+
+/** "@name" when the recipient has a SaveEZ name, else the short wallet address. */
+function recipientLabel(r: Recipient): string {
+  return r.username ? `@${r.username}` : shortAddr(r.wallet);
+}
 
 /** Pick the recipient by SaveEZ ID (or name) through /api/people, or paste a wallet address. */
 function RecipientPicker({ me, value, onChange }: { me?: string; value: Recipient | null; onChange: (r: Recipient | null) => void }) {
@@ -89,10 +93,10 @@ function RecipientPicker({ me, value, onChange }: { me?: string; value: Recipien
     return (
       <div>
         <FieldLabel htmlFor="gift-recipient-done" label="To" />
-        <div id="gift-recipient-done" className="mt-1.5 flex items-center justify-between gap-3 rounded-[12px] border-2 border-outline bg-brand-soft px-3.5 py-2.5">
+        <div id="gift-recipient-done" className="mt-1.5 flex items-center justify-between gap-3 rounded-md border border-line bg-sunken px-3.5 py-2.5">
           <div className="min-w-0">
-            <div className="truncate text-sm font-bold">{name ?? "Wallet without a SaveEZ name"}</div>
-            <div className="truncate text-xs text-muted">
+            <div className="truncate text-small font-semibold text-ink">{name ?? "Wallet without a SaveEZ name"}</div>
+            <div className="truncate text-caption text-muted">
               {uid ? <span className="font-mono">{uid} · </span> : null}
               <span className="font-mono">{value.wallet}</span>
             </div>
@@ -117,14 +121,14 @@ function RecipientPicker({ me, value, onChange }: { me?: string; value: Recipien
           placeholder={canSearch ? "EZ-7K3F9Q2M, @name or 0x..." : "0x... wallet address"}
           autoComplete="off"
           spellCheck={false}
-          className={cx("min-h-11 w-full min-w-0 px-3.5", INPUT_CLASS, INPUT_TEXT)}
+          className={cx("min-h-12 w-full min-w-0 px-3.5", INPUT_CLASS, INPUT_TEXT)}
         />
-        <Button variant="secondary" onClick={find} disabled={busy || !q.trim()}>
-          {busy ? "Finding..." : "Find"}
+        <Button variant="secondary" className="min-h-12" onClick={find} disabled={busy || !q.trim()}>
+          {busy ? "Finding…" : "Find"}
         </Button>
       </div>
       {!session.loading && session.configured && !session.signedIn && (
-        <p className="mt-1.5 text-xs text-muted">
+        <p className="mt-1.5 text-caption text-muted">
           To look someone up by {BRAND.name} ID,{" "}
           <button type="button" className="font-semibold text-ink underline" onClick={() => session.signIn()} disabled={session.busy}>
             sign in with your wallet
@@ -133,11 +137,15 @@ function RecipientPicker({ me, value, onChange }: { me?: string; value: Recipien
         </p>
       )}
       {!session.loading && !session.configured && (
-        <p className="mt-1.5 text-xs text-muted">The account database is not connected here, so paste the recipient&apos;s wallet address.</p>
+        <p className="mt-1.5 text-caption text-muted">The account database is not connected here, so paste the recipient&apos;s wallet address.</p>
       )}
-      {hint && <p className="mt-1.5 text-xs text-muted">{hint}</p>}
+      {hint && (
+        <p className="mt-1.5 text-caption text-muted" aria-live="polite">
+          {hint}
+        </p>
+      )}
       {people.length > 0 && (
-        <ul className="mt-2 divide-y divide-line-soft overflow-hidden rounded-[12px] border-2 border-outline bg-popover">
+        <ul className="mt-2 divide-y divide-line-soft overflow-hidden rounded-md border border-line bg-surface">
           {people.map((p) => (
             <li key={p.wallet}>
               <button
@@ -146,18 +154,18 @@ function RecipientPicker({ me, value, onChange }: { me?: string; value: Recipien
                 onClick={() => onChange({ wallet: p.wallet as Address, uid: p.uid, username: p.username })}
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">{p.username ? `@${p.username}` : "No name yet"}</span>
-                  <span className="block truncate font-mono text-xs text-muted">
+                  <span className="block truncate text-small font-medium">{p.username ? `@${p.username}` : "No name yet"}</span>
+                  <span className="block truncate font-mono text-caption text-muted">
                     {p.uid ?? ""} · {shortAddr(p.wallet)}
                   </span>
                 </span>
-                <span className="text-xs font-semibold text-brand-ink">Choose</span>
+                <span className="text-caption font-semibold text-brand-ink">Choose</span>
               </button>
             </li>
           ))}
           {parsed.kind === "wallet" && !people.some((p) => p.wallet.toLowerCase() === parsed.q) && (
             <li>
-              <button type="button" className="min-h-11 w-full px-3.5 py-2 text-left text-[13px] hover:bg-hover" onClick={() => onChange({ wallet: parsed.q as Address, uid: null, username: null })}>
+              <button type="button" className="min-h-11 w-full px-3.5 py-2 text-left text-small hover:bg-hover" onClick={() => onChange({ wallet: parsed.q as Address, uid: null, username: null })}>
                 Send to {shortAddr(parsed.q)} anyway
               </button>
             </li>
@@ -183,10 +191,9 @@ function MixPicker({ ratios, onChange }: { ratios: Record<string, string>; onCha
           const on = a.symbol in ratios;
           const full = !on && chosen.length >= MAX_LEGS;
           return (
-            <button
+            <Chip
               key={a.symbol}
-              type="button"
-              aria-pressed={on}
+              active={on}
               disabled={full}
               onClick={() => {
                 const next = { ...ratios };
@@ -194,18 +201,14 @@ function MixPicker({ ratios, onChange }: { ratios: Record<string, string>; onCha
                 else next[a.symbol] = "";
                 onChange(next);
               }}
-              className={cx(
-                "press flex min-h-11 items-center gap-2 rounded-[10px] border-2 border-outline py-1 pl-1 pr-3 text-[13px] font-bold disabled:opacity-40 disabled:shadow-none sm:min-h-9",
-                on ? "bg-brand text-on-brand shadow-hard-1" : "bg-popover text-ink hover:bg-brand-soft",
-              )}
             >
-              <AssetIcon asset={a} size={24} />
+              <AssetIcon asset={a} size={20} />
               {a.name}
-            </button>
+            </Chip>
           );
         })}
       </div>
-      <p className="text-xs text-muted">
+      <p className="text-caption text-muted">
         {chosen.length} of up to {MAX_LEGS}. Leave the shares empty to split evenly.
       </p>
       {chosen.length > 0 && (
@@ -247,7 +250,7 @@ function MixPreview({ legs, amount }: { legs: MixLeg[]; amount: bigint }) {
       {legs.map((l) => {
         const a = ASSETS.find((x) => x.token.toLowerCase() === l.token.toLowerCase());
         return (
-          <li key={l.token} className="flex items-center justify-between gap-3 text-[13px]">
+          <li key={l.token} className="flex items-center justify-between gap-3 text-small">
             <span className="flex items-center gap-2">
               <AssetIcon asset={a} size={20} />
               {a?.name}
@@ -292,9 +295,9 @@ export function SendGift({
   const [days, setDays] = useState<ExpiryDays>(30);
   const [research, setResearch] = useState<{ ready: boolean; weekOf?: string; reason?: string } | null>(null);
   const [sent, setSent] = useState<{ id: bigint | null; note?: string } | null>(null);
-  // True once the gift transaction is confirmed on chain (not on submit): drives the check and confetti.
+  // True once the gift transaction is confirmed on chain (not on submit): drives the check mark.
+  // No confetti here: sending is a routine money action; a first gift's badge gets its own toast.
   const [confirmed, setConfirmed] = useState(false);
-  const sendButton = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -362,9 +365,8 @@ export function SendGift({
     }
     const hash = await tx.run(calls, "Gift sent. It waits in the gift box until they open it.");
     if (typeof hash !== "string") return;
-    // The receipt is confirmed at this point: celebrate before the (slower) message save.
+    // The receipt is confirmed at this point: show the check before the (slower) message save.
     setConfirmed(true);
-    fireConfettiFrom(sendButton.current, 44);
     let id: bigint | null = null;
     try {
       id = createdGiftId(GIFT_BOX, (await publicClient.getTransactionReceipt({ hash })).logs);
@@ -417,7 +419,7 @@ export function SendGift({
 
         <div>
           {/* Chips in a 2 by 2 grid on phones, so the four labels never get cut off. */}
-          <span className="text-[13px] font-bold text-ink" id="gift-box-type">
+          <span className="text-small font-medium text-ink-soft" id="gift-box-type">
             Box
           </span>
           <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-labelledby="gift-box-type">
@@ -431,9 +433,9 @@ export function SendGift({
             {type === "one" && <AssetSelect label="Stock" assets={ASSETS} value={single} onChange={setSingle} />}
             {type === "mix" && <MixPicker ratios={ratios} onChange={setRatios} />}
             {type === "surprise" && (
-              <div className="space-y-2.5 rounded-[14px] border-2 border-outline bg-popover p-3.5">
-                <p className="text-[13px] text-ink-soft">A random mix of 2 to 4 assets with random shares, picked now in your browser.</p>
-                {hideSurprise ? <p className="text-[13px] text-muted">Hidden: a surprise for you too.</p> : <MixPreview legs={surprise} amount={amount} />}
+              <div className="space-y-3 rounded-lg bg-sunken p-4">
+                <p className="text-small text-ink-soft">A random mix of 2 to 4 assets with random shares, picked now in your browser.</p>
+                {hideSurprise ? <p className="text-small text-muted">Hidden: a surprise for you too.</p> : <MixPreview legs={surprise} amount={amount} />}
                 <div className="flex flex-wrap items-center gap-2">
                   <Chip onClick={() => setSurprise(surpriseMix(ASSETS.map((a) => a.token)))}>Shuffle</Chip>
                   <Chip active={hideSurprise} onClick={() => setHideSurprise((h) => !h)}>
@@ -443,24 +445,32 @@ export function SendGift({
               </div>
             )}
             {type === "research" && (
-              <div className="rounded-[14px] border-2 border-outline bg-popover p-3.5 text-[13px] text-ink-soft">
+              <div className="rounded-lg bg-sunken p-4 text-small text-ink-soft">
                 {research?.ready ? (
                   <>
                     The mix is picked from the newest approved {BRAND.name} weekly research at the moment they open it, from the researched assets. They see the
                     mix when they open it.
-                    <p className="mt-2 text-xs text-muted">
+                    <p className="mt-2 text-caption text-muted">
                       Research ready{research.weekOf ? ` (week of ${research.weekOf})` : ""}. General research, not advice.
                     </p>
                   </>
                 ) : research ? (
                   (research.reason ?? "There is no approved research yet.")
                 ) : (
-                  "Reading the latest approved research..."
+                  "Reading the latest approved research…"
                 )}
               </div>
             )}
-            {type === "mix" && mixError && Object.keys(ratios).length > 0 && <p className="mt-2 text-xs text-danger">{mixError}</p>}
-            {type === "mix" && mine.legs && <div className="mt-3 rounded-[14px] border-2 border-outline bg-popover p-3.5"><MixPreview legs={mine.legs} amount={amount} /></div>}
+            {type === "mix" && mixError && Object.keys(ratios).length > 0 && (
+              <p className="mt-2 text-caption text-danger" role="alert">
+                {mixError}
+              </p>
+            )}
+            {type === "mix" && mine.legs && (
+              <div className="mt-3 rounded-lg bg-sunken p-4">
+                <MixPreview legs={mine.legs} amount={amount} />
+              </div>
+            )}
           </div>
         </div>
 
@@ -473,10 +483,10 @@ export function SendGift({
             value={message}
             disabled={!session.configured}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder={session.configured ? "Happy birthday!" : "Needs the account database (not connected here)"}
-            className={cx("mt-1.5 w-full resize-none px-3.5 py-2.5 disabled:opacity-60", INPUT_CLASS, INPUT_TEXT)}
+            placeholder={session.configured ? "Happy birthday" : "Needs the account database (not connected here)"}
+            className={cx("mt-1.5 w-full resize-none px-3.5 py-3 disabled:opacity-60", INPUT_CLASS, INPUT_TEXT)}
           />
-          <div className="mt-1 flex justify-between text-xs text-muted">
+          <div className="mt-1.5 flex justify-between text-caption text-muted">
             <span>{session.configured ? "Only you and the recipient can read it." : ""}</span>
             <span className="tabular-nums">
               {message.length}/{MESSAGE_MAX}
@@ -491,33 +501,47 @@ export function SendGift({
           options={EXPIRY_DAYS.map((d) => ({ value: String(d), label: `${d} days` }))}
         />
 
-        <div className="rounded-[14px] border-2 border-outline bg-sunken px-4 py-2">
-          <Row label="They receive">{amount > 0n ? `$${fmtUsdc(amount)} of ${type === "research" ? "research-picked assets" : "assets"}, bought when opened` : "-"}</Row>
-          <Row label="Fee">None</Row>
-          <Row label="Until opened">You can take it back any time</Row>
-        </div>
+        {/* The commit pattern (DECISIONS 3): what you send, to whom, the fee, then ONE primary button. */}
+        <ReviewPanel
+          title="Review"
+          items={[
+            { label: "You send", value: amount > 0n ? `$${fmtUsdc(amount)} ${USDC_WORD}` : "Enter an amount", emphasis: true },
+            { label: "To", value: recipient ? recipientLabel(recipient) : "Choose who it is for" },
+            {
+              label: "They receive",
+              value:
+                amount > 0n
+                  ? `$${fmtUsdc(amount)} of ${type === "research" ? "research-picked assets" : "assets"}`
+                  : type === "research"
+                    ? "Research-picked assets"
+                    : "Assets in this box",
+              hint: "Bought into their own vault when they open it",
+            },
+            { label: "Fee", value: "Free", hint: `No ${BRAND.name} fee. Network gas is paid in ETH.` },
+            { label: "If not opened", value: `Back to you after ${days} days`, hint: "You can take it back any time before then" },
+            { label: "Network", value: NETWORK_NAME },
+          ]}
+        />
 
         {messageNeedsSignIn ? (
-          <Button className="w-full" onClick={() => session.signIn()} disabled={session.busy}>
-            {session.busy ? "Signing in..." : "Sign in to attach the message"}
+          <Button className="w-full" size="lg" onClick={() => session.signIn()} disabled={session.busy}>
+            {session.busy ? "Signing in…" : "Sign in to attach the message"}
           </Button>
         ) : (
-          <div ref={sendButton}>
-            <Button className="w-full" size="lg" onClick={send} disabled={!!problem || tx.state.busy}>
-              {tx.state.busy ? "Sending..." : amount > 0n ? `Send $${fmtUsdc(amount)} gift` : "Send gift"}
-            </Button>
-          </div>
+          <Button className="w-full" size="lg" onClick={send} disabled={!!problem || tx.state.busy}>
+            {tx.state.busy ? "Sending…" : amount > 0n ? `Send $${fmtUsdc(amount)} gift` : "Send gift"}
+          </Button>
         )}
-        {problem && recipient && <p className="text-center text-xs text-muted">{problem}</p>}
+        {problem && recipient && <p className="text-center text-caption text-muted">{problem}</p>}
         <TxStatus state={tx.state} />
         {sent?.note && <Notice tone="warn">{sent.note}</Notice>}
         {confirmed && !tx.state.busy && (
-          <div className="flex items-center gap-3 rounded-[14px] border-2 border-outline bg-brand-soft px-4 py-3" role="status">
+          <div className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3" role="status">
             <SuccessCheck size={40} />
-            <div className="text-[13px]">
-              <div className="font-bold text-ink">Gift sent</div>
+            <div className="text-small">
+              <div className="font-semibold text-ink">Gift sent</div>
               <div className="text-muted">
-                {sent?.id != null ? `Gift number ${sent.id.toString()} is wrapped. ` : ""}They will see it on their Home page.
+                {sent?.id != null ? `Gift number ${sent.id.toString()} is wrapped. ` : ""}They will see it under Gifts and on their Portfolio.
               </div>
             </div>
           </div>

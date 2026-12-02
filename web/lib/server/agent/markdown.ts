@@ -1,6 +1,7 @@
 import { BRAND } from "../../brand.ts";
 import { ASSETS, SIP_FEE_BPS, feeLabel } from "../../contracts.ts";
-import { CASH_SYMBOL, NETWORK_INFO, NET_LABEL, launchStatus } from "./env.ts";
+import { xpMarkdown } from "../../game.ts";
+import { CASH_SYMBOL, NETWORK_INFO, NET_LABEL, contractsDeployed, launchStatus } from "./env.ts";
 import { cleanText } from "../aggregator/issuers.ts";
 import { JURISDICTION_RULE } from "./jurisdiction.ts";
 import { jsonSafe, type MarketsProvider } from "./markets.ts";
@@ -13,7 +14,7 @@ import { explainText } from "./tools.ts";
  * at /.well-known/search. Only public, wallet-independent content: never a person's data.
  */
 
-export const MD_PAGES = ["", "start", "markets", "docs", "invest", "agents"] as const;
+export const MD_PAGES = ["", "start", "markets", "docs", "invest", "agents", "xp"] as const;
 export type MdPage = (typeof MD_PAGES)[number];
 
 function frontMatter(site: string, title: string, path: string) {
@@ -65,9 +66,10 @@ Network: ${NET_LABEL}. Every amount is in ${CASH_SYMBOL}.
 
 ## For the business
 
+- Register your business: name, short description, industry, team size and payday rhythm
 - Fund a ${CASH_SYMBOL} treasury
+- Add people by their SaveEZ ID or wallet address, with a salary per payday
 - Pay your team once or on a schedule
-- Add people by their SaveEZ ID
 
 ## For the team
 
@@ -90,6 +92,7 @@ ${assetLines()}
 - [Invest](${site}/invest)
 - [Guide](${site}/docs)
 - [Markets](${site}/md/markets)
+- [How XP works](${site}/xp)
 
 ${agentSection(site)}`;
 }
@@ -99,7 +102,7 @@ export function startMarkdown(site: string): string {
 
 1. Connect a wallet on ${NETWORK_INFO.name}.
 2. Confirm you are not a US person and not in a restricted country.
-3. Choose an account: **Individual** (invest on a schedule from your own wallet) or **Business** (fund a ${CASH_SYMBOL} treasury and pay your team).
+3. Choose an account: **Individual** (invest on a schedule from your own wallet) or **Business** (fund a ${CASH_SYMBOL} treasury and pay your team). A business owner then registers the business (name, description, industry, team size, payday rhythm); a team member shares their SaveEZ ID and accepts the invitation. See explain { "topic": "business" }.
 4. Pick an asset and an amount, once or every week, two weeks or four weeks.
 5. Confirm in your wallet. Buys land in your own vault.
 
@@ -125,7 +128,22 @@ Agents: call \`prepare_buy\` or \`prepare_sip_plan\` (MCP at ${site}/mcp, REST a
 ${agentSection(site)}`;
 }
 
-const topicTitle = (k: string) => k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const topicTitle = (k: string) => (k === "xp" ? "XP and levels" : k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
+
+/** /xp as markdown: the same rules as the page, generated from lib/game.ts. */
+export function xpPageMarkdown(site: string): string {
+  return `${frontMatter(site, `How XP works on ${BRAND.name}`, "/xp")}# How XP works
+
+${xpMarkdown(2)}
+
+## For AI agents: XP
+
+- \`explain\` { "topic": "xp" } returns these rules as text and as data (\`xp\`).
+- \`get_progress\` { "wallet": "0x..." } returns one wallet's level, title, XP, next level, streak and badges earned or locked, from public on-chain data (read only). ${contractsDeployed().ok ? "" : "It opens at launch, like get_portfolio."}
+- REST: GET ${site}/api/agent/explain?topic=xp and GET ${site}/api/agent/get_progress?wallet=0x...
+
+${agentSection(site)}`;
+}
 
 export function docsMarkdown(site: string): string {
   const topics = AGENT_TOPICS.map((k) => `## ${topicTitle(k)}\n\n${explainText(k)}`).join("\n\n");
@@ -197,6 +215,8 @@ export async function pageMarkdown(page: string, site: string, markets: MarketsP
       return docsMarkdown(site);
     case "markets":
       return marketsMarkdown(site, markets);
+    case "xp":
+      return xpPageMarkdown(site);
     case "agents":
       // The /agents page and llms.txt say the same thing; agents get the quickstart.
       return (await import("./discovery.ts")).llmsTxt(site);

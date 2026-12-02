@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { erc20Abi, type ReadContractParameters } from "viem";
 import { usePublicClient } from "wagmi";
-import { factoryAbi, routerAbi, vaultAbi } from "../abis";
-import { ADDR, ASSETS, EARN_FEE_BPS, GIFT_BOX, ZERO, type Address } from "../contracts";
+import { factoryAbi, priceGuardAbi, routerAbi, sellRouterAbi, vaultAbi } from "../abis";
+import { ADDR, ASSETS, EARN_FEE_BPS, GIFT_BOX, SELL_ROUTER, ZERO, type Address } from "../contracts";
 import { parseUsdc } from "../format";
 import { surpriseMix } from "../gifts/mix";
 import { searchPeople } from "../useAccount";
 import type { Portfolio } from "../usePortfolio";
-import { assetBySymbol, earnFeeNow, type BuildContext, type BuildResult, type Plan, type RecipientInfo } from "./buildCalls";
+import { DEFAULT_SELL_SLIPPAGE_BPS, ORDER_PAGE, accountOf, zipOrders, type OrderData, type SellAccount } from "../sell";
+import { assetBySymbol, earnFeeNow, sellAmount, type BuildContext, type BuildResult, type Plan, type RecipientInfo, type SellContext } from "./buildCalls";
 import type { Intent } from "./intent";
 import { makeCard, type CardReads } from "./plan";
 import { decidePrecheck, needsPrecheck, PRECHECK_TIMEOUT_MS, type PrecheckState, type SimOutcome } from "./precheck";
@@ -46,6 +47,51 @@ async function simulate(client: Client, me: Address, plan: Plan): Promise<SimOut
   }
 }
 
+/**
+ * The selling reads for one card. Undefined when the open orders cannot be read (the card then says
+ * it could not read the settings). The router is always SELL_ROUTER from the deployment record.
+ */
+async function sellReads(client: Client, read: Read, intent: Extract<Intent, { action: "sell" | "limit_sell" | "cancel_order" }>, me: Address, p: Portfolio): Promise<SellContext | undefined> {
+  const router = SELL_ROUTER!;
+  const page = await read<readonly [readonly bigint[], readonly OrderData[]]>({ address: router, abi: sellRouterAbi, functionName: "openOrdersOf", args: [me, 0n, BigInt(ORDER_PAGE)] });
+  if (!page) return undefined;
+  const openOrders = zipOrders(page[0], page[1]);
+  const [vaultSellOn, keeperAllowed] = await Promise.all([
+    p.vault ? read<boolean>({ address: p.vault, abi: vaultAbi, functionName: "isSellRouter", args: [router] }) : Promise.resolve(false),
+    read<boolean>({ address: router, abi: sellRouterAbi, functionName: "keeperAllowed", args: [me] }),
+  ]);
+  const asset = intent.action !== "cancel_order" || intent.params.asset !== "all" ? assetBySymbol(intent.params.asset) : undefined;
+  const tokens = new Set<string>(openOrders.filter((o) => accountOf(o.source) === "wallet").map((o) => o.stock.toLowerCase()));
+  if (asset) tokens.add(asset.token.toLowerCase());
+  const walletAllowances: Record<string, bigint> = {};
+  await Promise.all(
+    [...tokens].map(async (t) => {
+      const v = await read<bigint>({ address: t as Address, abi: erc20Abi, functionName: "allowance", args: [me, router] });
+      if (v !== undefined) walletAllowances[t] = v;
+    }),
+  );
+  const ctx: SellContext = { vaultSellOn: vaultSellOn === true, walletAllowances, openOrders, keeperAllowed };
+  if (intent.action === "sell" && asset) {
+    const pos = p.positions.find((x) => x.asset.symbol === asset.symbol);
+    const from: SellAccount = intent.params.from ?? "vault";
+    const amount = pos ? sellAmount(intent.params, pos, from) : undefined;
+    if (typeof amount === "bigint") {
+      const [minUsdcOut, valueUsdc] = await Promise.all([
+        read<bigint>({ address: ADDR.priceGuard, abi: priceGuardAbi, functionName: "minUsdcOut", args: [asset.token, amount, DEFAULT_SELL_SLIPPAGE_BPS] }),
+        read<bigint>({ address: ADDR.priceGuard, abi: priceGuardAbi, functionName: "quoteUsdc", args: [asset.token, amount] }),
+      ]);
+      // minUsdcOut reverts while PriceGuard refuses the price; tell that apart from a network failure.
+      let readFailed = false;
+      if (minUsdcOut === undefined) {
+        const status = await client.readContract({ address: ADDR.priceGuard, abi: priceGuardAbi, functionName: "priceStatus", args: [asset.token] }).catch(() => undefined);
+        readFailed = status === undefined || (status as readonly unknown[])[0] === true;
+      }
+      ctx.quote = { amount, minUsdcOut, valueUsdc, readFailed };
+    }
+  }
+  return ctx;
+}
+
 /** A SaveEZ ID or username to one person, through /api/people (exactly one exact match, not me). */
 async function byId(asked: string, me: Address, read: Read): Promise<RecipientInfo> {
   let people;
@@ -79,8 +125,9 @@ async function byTypedAddress(userText: string | undefined, own: (string | undef
  * Reads what one intent needs from the chain (oracle quote, allowances, earning position) and, for a
  * gift or send, resolves the recipient; then builds the card once with lib/chat/plan.ts (buildPlan)
  * for the CONNECTED wallet, and pre-checks it: every call is simulated in order on Robinhood Chain
- * (lib/chat/precheck.ts says what the card shows). A sell reads nothing: it is always refused (no
- * sell route on Robinhood Chain yet).
+ * (lib/chat/precheck.ts says what the card shows). A sell, limit sell or cancel card reads the vault's
+ * sell switch, the open orders, the keeper setting and the wallet approvals to SellRouter; a sale also
+ * reads PriceGuard's minimum for exactly the amount it sells (a refusal there means the market is closed).
  *
  * `userText` is the person's own typed text of the message that produced this intent, unredacted and
  * held only in the browser. A typed_address send takes its address from there and nowhere else.
@@ -150,6 +197,9 @@ export function usePlan(intent: Intent | null, nonce: number, p: Portfolio, me: 
             .catch(() => false);
         }
         reads.gift = { allowance: allowance ?? 0n, researchReady, ...(intent.params.box === "surprise" ? { surprise: surpriseMix(ASSETS.map((a) => a.token)) } : {}) };
+      }
+      if ((intent.action === "sell" || intent.action === "limit_sell" || intent.action === "cancel_order") && SELL_ROUTER) {
+        reads.sell = await sellReads(client, read, intent, me, p);
       }
       if (intent.action === "send") {
         reads.recipient = intent.params.to.kind === "id" ? await byId(intent.params.to.id, me, read) : await byTypedAddress(userText, [me, p.vault, p.predictedVault]);

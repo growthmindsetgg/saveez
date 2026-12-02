@@ -75,6 +75,24 @@ test("geoGuard answers 451 with a reason, or null", async () => {
   assert.equal(((await cfg.json()) as { code: string }).code, "geo_not_configured");
 });
 
+test("testnet (enforced: false) never blocks, not even a listed country or a site without the proxy headers; missing means enforced", async () => {
+  const off = { enforced: false } as const;
+  for (const c of ["US", "CA", "RU"]) {
+    const g = geoCheck(h({ "x-vercel-ip-country": c }), { ...VERCEL, ...off });
+    assert.equal(g.blocked, false, c);
+    assert.equal(g.reason, undefined, c);
+  }
+  assert.equal(geoCheck(h({ "x-vercel-ip-country": "US" }), { ...VERCEL, ...off }).status, "us", "the country is still read");
+  // Production off Vercel without GEO_COUNTRY_HEADER would answer 503 on mainnet; not on testnet.
+  assert.equal(geoCheck(h({}), { NODE_ENV: "production", ...off }).blocked, false);
+  assert.equal(geoGuard(new Request("https://saveez.app/api/x", { headers: { "x-vercel-ip-country": "US" } }), { ...VERCEL, ...off }), null);
+  // An explicit env without the flag keeps the mainnet rules (fail closed).
+  assert.equal(geoCheck(h({ "x-vercel-ip-country": "US" }), VERCEL).blocked, true);
+  assert.equal(geoCheck(h({ "x-vercel-ip-country": "US" }), { ...VERCEL, enforced: true }).blocked, true);
+  // This suite runs as mainnet: the default (process) env enforces.
+  assert.equal(geoCheck(h({}), { NODE_ENV: "production" }).blocked, true);
+});
+
 test("attestation is stored per wallet, case-insensitive, and a new wording asks again", () => {
   const m = new Map<string, string>();
   const s = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };

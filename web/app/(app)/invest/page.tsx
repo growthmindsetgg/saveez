@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { PriceChart } from "@/components/price-chart";
 import { AssetSelect } from "@/components/asset-select";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { useViewer } from "@/components/providers";
 import { AmountInput } from "@/components/app/amount-input";
 import { EligibilityNotice, useBuyEligibility } from "@/components/app/eligibility";
-import { fireConfetti, fireConfettiFrom } from "@/components/fx/confetti";
+import { fireConfettiFrom } from "@/components/fx/confetti";
 import {
   AssetIcon,
   Badge,
@@ -18,13 +19,14 @@ import {
   Field,
   FillAmount,
   InfoTip,
-  LabelTip,
   Notice,
   PageHeader,
-  Row,
+  ReviewPanel,
   Segmented,
   Stat,
   TxStatus,
+  cx,
+  type ReviewItem,
 } from "@/components/ui";
 import { PlanRunners } from "@/components/app/plan-runners";
 import { factoryAbi, vaultAbi } from "@/lib/abis";
@@ -36,6 +38,7 @@ import {
   MIN_PLAN_USDC,
   PLAN_APPROVAL_NOTE,
   PLAN_END_NOTE,
+  PLAN_SLIPPAGE_BPS,
   approveExactCall,
   cancelPlanCalls,
   executePlanCall,
@@ -49,8 +52,9 @@ import {
   stillToSpend,
   validBuyCount,
 } from "@/lib/actions";
-import { ADDR, ASSETS, CASH, EARN_FEE_BPS, MAX_UINT, SIP_FEE_BPS, feeLabel } from "@/lib/contracts";
-import { NETWORK_NAME } from "@/lib/network";
+import { ADDR, ASSETS, CASH, EARN_FEE_BPS, MAX_UINT, SELL_ROUTER, SIP_FEE_BPS, feeLabel } from "@/lib/contracts";
+import { IS_TESTNET, NETWORK_NAME } from "@/lib/network";
+import { TestnetFaucet } from "@/components/app/testnet-faucet";
 import { assetForUsdc, fmtAsset, fmtPct, fmtPrice, fmtUsdc, intervalLabel, parseUsdc, until, usdcInput } from "@/lib/format";
 import { usePortfolio, type Position } from "@/lib/usePortfolio";
 import { planCardStatus, slotName } from "@/lib/plan-status";
@@ -70,6 +74,11 @@ const INTERVALS = [
 /** "How many buys?" chips: the presets plus a custom count (1 to 520). */
 const BUY_CHOICES = [...BUY_PRESETS.map((n) => ({ value: String(n), label: `${n} buys` })), { value: "custom", label: "Custom" }];
 
+/** Where the reference price comes from, in words (a settable test feed on testnet, never "Chainlink" there). */
+const PRICE_SOURCE = IS_TESTNET ? "test feed" : "Chainlink";
+/** Gas line for the Network row. */
+const GAS_NOTE = IS_TESTNET ? "Gas paid in test ETH" : "Gas paid in ETH";
+
 /** Register a plan with the SaveEZ keeper so its buys run on time. Optional: works without the database. */
 const registerWithKeeper = (wallet: string, token: string) =>
   fetch("/api/keeper/register", {
@@ -78,7 +87,7 @@ const registerWithKeeper = (wallet: string, token: string) =>
     body: JSON.stringify({ wallet, asset: token }),
   }).catch(() => {});
 
-/** The first plan a wallet ever starts gets the bigger celebration, once (remembered in this browser). */
+/** The first plan a wallet ever starts gets the one celebration, once (remembered in this browser). */
 const firstPlanKey = (wallet: string) => `saveez-first-plan-${wallet.toLowerCase()}`;
 function firstPlanCelebrated(wallet: string) {
   try {
@@ -91,7 +100,7 @@ function markFirstPlan(wallet: string) {
   try {
     localStorage.setItem(firstPlanKey(wallet), "1");
   } catch {
-    /* storage blocked: at worst the bigger burst plays again for a later first plan */
+    /* storage blocked: at worst the burst plays again for a later first plan */
   }
 }
 
@@ -101,6 +110,12 @@ const clockSeconds = () => Math.floor(Date.now() / 1000);
 /** "Mon, Dec 1" in New York time, the clock scheduled buys run on. */
 const nyDate = (unix: number) =>
   new Date(unix * 1000).toLocaleDateString("en-US", { timeZone: MARKET_TZ, weekday: "short", month: "short", day: "numeric" });
+
+/**
+ * A fee in dollars: up to 4 decimals so a small nonzero fee never reads $0.00 (fmtUsdc truncates), with
+ * trailing zeros past the cents trimmed ("0.015", "1.20").
+ */
+const feeUsd = (v: bigint) => fmtUsdc(v, 4).replace(/^(.*\.\d{2}\d*?)0+$/, "$1");
 
 function AssetPicker({ positions, value, onChange }: { positions: Position[]; value: string; onChange: (s: string) => void }) {
   return (
@@ -114,30 +129,47 @@ function AssetPicker({ positions, value, onChange }: { positions: Position[]; va
   );
 }
 
-/** The review panel: plain, static figures (no count-ups, no entrance) and the two final buttons. */
-function Review({ title, children, actions }: { title: string; children: ReactNode; actions: ReactNode }) {
-  return (
-    <section aria-label={title} className="rounded-[16px] border-2 border-outline bg-brand-soft p-4 sm:p-5">
-      <h3 className="font-display text-[20px] leading-none text-ink">{title}</h3>
-      <div className="mt-3 rounded-[12px] border-2 border-outline bg-popover px-3.5 py-1">{children}</div>
-      <div className="mt-4 grid grid-cols-[auto_1fr] gap-2.5">{actions}</div>
-    </section>
-  );
+/** Small muted paragraph for a plan's waiting or skipped reason. */
+function PlanNote({ tone = "quiet", children }: { tone?: "quiet" | "warn"; children: ReactNode }) {
+  return <p className={cx("rounded-md px-3 py-2 text-caption", tone === "warn" ? "bg-warn-soft text-warn" : "bg-sunken text-ink-soft")}>{children}</p>;
 }
 
 export default function InvestPage() {
+  return (
+    <Suspense fallback={<div aria-hidden className="skeleton h-[420px] rounded-lg" />}>
+      <InvestFromUrl />
+    </Suspense>
+  );
+}
+
+/** Reads ?asset=NVDA and ?mode=once so Portfolio, Markets and asset pages open the right buy. */
+function InvestFromUrl() {
+  const q = useSearchParams();
+  const want = (q.get("asset") ?? "").toLowerCase();
+  const asset = want ? (ASSETS.find((a) => a.symbol.toLowerCase() === want) ?? ASSETS.find((a) => a.realTicker.toLowerCase() === want)) : undefined;
+  const mode: Mode = q.get("mode") === "once" ? "once" : "schedule";
+  return <InvestInner key={`${asset?.symbol}-${mode}`} initialSymbol={asset?.symbol} initialMode={mode} />;
+}
+
+function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; initialMode: Mode }) {
   const viewer = useViewer();
   const p = usePortfolio(viewer.address);
-  const tx = useTx();
+  // One transaction hook per card that sends (audit IN-2), so each status shows next to its own button.
+  const buyTx = useTx();
+  const plansTx = useTx();
+  const approvalTx = useTx();
+  const runnersTx = useTx();
+  const earnTx = useTx();
+  // Every approval below is worked out from one snapshot of the allowance, so only one send at a time.
+  const anyBusy = buyTx.state.busy || plansTx.state.busy || approvalTx.state.busy || runnersTx.state.busy || earnTx.state.busy;
   const me = viewer.address;
   // Buys, plans and new deposits need the jurisdiction attestation from /start and an allowed country.
   // Only for the connected wallet: a read-only "?view=" visitor is never asked to attest for someone else.
   // The notice and the disabled buttons below are for display; the check itself runs at send time in
   // useTx (lib/tx-eligibility.ts) for every page, with a link to /start when the attestation is missing.
   const elig = useBuyEligibility(viewer.canAct ? me : undefined);
-  const [symbol, setSymbol] = useState(ASSETS[0].symbol);
-  const [mode, setMode] = useState<Mode>("schedule");
-  const [reviewing, setReviewing] = useState(false);
+  const [symbol, setSymbol] = useState(initialSymbol ?? ASSETS[0].symbol);
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [amt, setAmt] = useState("");
   const [perBuy, setPerBuy] = useState("");
   const [interval, setIntervalDays] = useState("7");
@@ -145,6 +177,9 @@ export default function InvestPage() {
   const [buyChoice, setBuyChoice] = useState("12");
   const [customBuys, setCustomBuys] = useState("");
   const [earnAmt, setEarnAmt] = useState("");
+  const [showChart, setShowChart] = useState(false);
+  /** Which plan row the last Run now or Cancel came from, so its status shows under that row. */
+  const [planRow, setPlanRow] = useState<string>();
   const [now, setNow] = useState(0);
   const confirmRef = useRef<HTMLButtonElement>(null);
 
@@ -164,25 +199,48 @@ export default function InvestPage() {
   // A one-time buy is free; only recurring buys pay the SIP fee (SipRouter.sol).
   const min = (v: bigint) => (pos.price ? minOutAfterSlippage(assetForUsdc(v, pos.price, asset.decimals), MAX_BUY_SLIPPAGE_BPS) : 0n);
 
-  // Manual buys work at any hour. The estimate comes from the Chainlink price; the buy itself refuses to
-  // fill more than MAX_BUY_SLIPPAGE_BPS worse than that (the minimum output is checked in the contract).
+  // Why no money action can be sent right now, before looking at the form. Same order as the checks below.
+  const baseReason = !viewer.canAct
+    ? me
+      ? "Connect your own wallet to buy"
+      : "Connect a wallet"
+    : !elig.canBuy
+      ? elig.geoBlocked
+        ? "Buying is off in your country"
+        : "Confirm where you live first"
+      : anyBusy
+        ? "Waiting for your wallet…"
+        : undefined;
+
+  // ---- one-time buy
+  // Manual buys work at any hour. The estimate comes from the oracle price; the buy itself refuses to
+  // fill below `minOnce` (the minimum output is checked in the contract). The review row and the call
+  // use this one value, so what the person reads is what is sent.
   const estOut = amount > 0n && pos.price ? assetForUsdc(amount, pos.price, asset.decimals) : undefined;
+  const minOnce = min(amount);
   const overWallet = amount > p.walletUsdc;
-  const canBuy = viewer.canAct && elig.canBuy && amount > 0n && !overWallet && !tx.state.busy;
+  const onceReason =
+    baseReason ??
+    (amount === 0n
+      ? "Enter an amount"
+      : overWallet
+        ? `Not enough ${CASH.symbol} in your wallet`
+        : !pos.price
+          ? "Waiting for the price…"
+          : undefined);
+  const canBuy = onceReason === undefined;
 
   async function buyOnce() {
+    if (!canBuy) return;
     // Recurring plans spend the same router allowance: the approval covers exactly what the plans still
     // need plus this buy (lib/actions.ts, the same rule as the chat card), so a buy never eats plan budget.
     const approval = oneTimeBuyApproval(amount, budgets, p.routerAllowance, `Allow ${BRAND.name} to take the ${CASH.symbol} for this buy`);
-    const calls: Call[] = [...approval, investCall(asset, amount, min(amount))];
-    // tx.run resolves truthy only after every receipt came back successful: celebrate then, never on submit.
-    if (await tx.run(calls, `Bought. The ${asset.name} is in your vault.`)) {
-      fireConfettiFrom(confirmRef.current);
-      setAmt("");
-      setReviewing(false);
-    }
+    const calls: Call[] = [...approval, investCall(asset, amount, minOnce)];
+    // A one-time buy is routine: the check mark in the status, no confetti (docs/DESIGN.md section 6).
+    if (await buyTx.run(calls, `Bought. The ${asset.name} is in your vault.`)) setAmt("");
   }
 
+  // ---- recurring plan
   // How long a plan runs: a set number of buys (SipRouter v2, 1 to 520), after which it ends by itself.
   const buyCount = buyChoice === "custom" ? (/^\d{1,3}$/.test(customBuys.trim()) ? Number(customBuys.trim()) : 0) : Number(buyChoice);
   const buyCountOk = validBuyCount(buyCount);
@@ -197,22 +255,39 @@ export default function InvestPage() {
   const lastPreview = firstPreview > 0 && buyCountOk ? lastBuyDue(firstPreview, intervalSeconds, buyCount) : 0;
   // The keeper only runs buys of at least 1 per buy (audit W-02), so smaller plans would never run on their own.
   const belowBotMinimum = recurringAmount > 0n && recurringAmount < MIN_PLAN_USDC;
-  const canPlan = viewer.canAct && elig.canBuy && recurringAmount > 0n && !belowBotMinimum && recurringAmount < 10n ** 15n && buyCountOk && !tx.state.busy;
+  // The SIP fee exactly as SipRouter takes it from each recurring buy: amount x fee / 10,000, rounded down.
+  const feePerBuy = (recurringAmount * SIP_FEE_BPS) / 10_000n;
+  const feeTotal = feePerBuy * BigInt(buyCountOk ? buyCount : 0);
+  const estPerBuy = recurringAmount > 0n && pos.price ? assetForUsdc(recurringAmount - feePerBuy, pos.price, asset.decimals) : undefined;
+  const planReason =
+    baseReason ??
+    (recurringAmount === 0n
+      ? "Enter an amount"
+      : belowBotMinimum
+        ? `Enter at least 1 ${CASH.symbol} per buy`
+        : recurringAmount >= 10n ** 15n
+          ? "Enter a smaller amount"
+          : !buyCountOk
+            ? `Choose 1 to ${MAX_PLAN_BUYS} buys`
+            : undefined);
+  const canPlan = planReason === undefined;
+  /** A finished buy or plan result belongs to the form it came from: clear it when the asset or mode changes. */
+  const clearBuyStatus = () => {
+    if (!buyTx.state.busy) buyTx.reset();
+  };
 
   async function savePlan() {
-    if (!buyCountOk) return;
+    if (!canPlan) return;
     // Decided before sending: the plan list refreshes once the transaction lands.
     const isFirstPlan = !!me && plans.length === 0 && !firstPlanCelebrated(me);
     // The first buy is the next chosen weekday at 11:00 New York time; later buys keep that slot.
     const firstBuyAt = nextSlot(Number(slotDay), DEFAULT_SLOT.time, clockSeconds());
     const setup = planSetupCalls([{ asset, usdcPerBuy: recurringAmount, intervalSeconds, buys: buyCount, firstBuyAt }], budgets, p.routerAllowance);
-    if (await tx.run(setup.calls, `Recurring plan saved: ${buyCount} ${buyCount === 1 ? "buy" : "buys"}, ${slotLabel(Number(slotDay), DEFAULT_SLOT.time)} New York time.`)) {
-      // Confirmed on chain. The very first plan gets a bigger, two-part burst.
-      fireConfettiFrom(confirmRef.current, isFirstPlan ? 60 : 36);
-      if (isFirstPlan) window.setTimeout(() => fireConfetti({ pieces: 60 }), 180);
+    if (await buyTx.run(setup.calls, `Recurring plan saved: ${buyCount} ${buyCount === 1 ? "buy" : "buys"}, ${slotLabel(Number(slotDay), DEFAULT_SLOT.time)} New York time.`)) {
+      // Confirmed on chain. The very first plan is a milestone: one burst, once (audit IN-7).
+      if (isFirstPlan) fireConfettiFrom(confirmRef.current, 60);
       if (me) markFirstPlan(me);
       setPerBuy("");
-      setReviewing(false);
       // Let the keeper know, so future buys run on time (it skips wallets that switched it off).
       if (me && p.keeperAllowed) void registerWithKeeper(me, asset.token);
     }
@@ -231,24 +306,35 @@ export default function InvestPage() {
       setBuyChoice("custom");
       setCustomBuys(left);
     }
-    setReviewing(false);
     window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
 
   /** What all plans still need (each amount x buys left): the approval the plans should have. */
   const plansNeed = stillToSpend(budgets);
   const lowerApproval = () =>
-    tx.run(
+    approvalTx.run(
       [approveExactCall(plansNeed, plansNeed === 0n ? "Remove the unlimited approval" : "Lower the approval to what your plans still need")],
       plansNeed === 0n ? "Approval removed." : "Approval lowered to what your plans still need.",
     );
   /** Sets the approval back to exactly what the plans need (for example after a one-time buy used part of it). */
   const fixApproval = () =>
-    tx.run([approveExactCall(plansNeed, "Approve what your plans still need")], "Approval set to what your plans still need.");
+    approvalTx.run([approveExactCall(plansNeed, "Approve what your plans still need")], "Approval set to what your plans still need.");
 
-  const runPlan = (x: Position) => me && tx.run([executePlanCall(me, x.asset)], "Recurring buy done.");
+  const runPlan = (x: Position) => {
+    if (!me) return;
+    setPlanRow(x.asset.symbol);
+    void plansTx.run([executePlanCall(me, x.asset)], "Recurring buy done.");
+  };
 
-  const cancelPlan = (x: Position) => tx.run(cancelPlanCalls(x.asset, budgets, p.routerAllowance), "Recurring plan cancelled.");
+  const cancelPlan = (x: Position) => {
+    setPlanRow(x.asset.symbol);
+    void plansTx.run(cancelPlanCalls(x.asset, budgets, p.routerAllowance), "Recurring plan cancelled.");
+  };
+  // A cancelled plan leaves the list, so its status then shows at the bottom of the card instead.
+  const planRowShown = plans.some((x) => x.asset.symbol === planRow);
+  // Which approval box (unlimited, or short of what the plans need) is on screen, if any.
+  const approvalShort = !unlimitedApproval && plans.length > 0 && p.routerAllowance < plansNeed;
+  const approvalBoxShown = unlimitedApproval || approvalShort;
 
   /** After the keeper is switched back on, tell it about every running plan again. */
   const registerAllPlans = () => {
@@ -264,21 +350,117 @@ export default function InvestPage() {
     if (!vault || !me) return;
     const calls: Call[] = [];
     if (!p.vault) calls.push({ label: "Create your vault", address: ADDR.factory, abi: factoryAbi, functionName: "createVault", args: [me] });
-    calls.push(...(await tx.withApproval(ADDR.cash, vault, fromWallet, `Allow your vault to take the ${CASH.symbol}`)));
+    calls.push(...(await earnTx.withApproval(ADDR.cash, vault, fromWallet, `Allow your vault to take the ${CASH.symbol}`)));
     calls.push({ label: "Start earning interest", address: vault, abi: vaultAbi, functionName: "earn", args: [earn] });
-    if (await tx.run(calls, `Your ${CASH.symbol} is now earning interest.`)) setEarnAmt("");
+    if (await earnTx.run(calls, `Your ${CASH.symbol} is now earning interest.`)) setEarnAmt("");
   }
 
   const stopEarning = () =>
     p.vault &&
     me &&
-    tx.run(
+    earnTx.run(
       [{ label: `Take all earning ${CASH.symbol} back`, address: p.vault, abi: vaultAbi, functionName: "stopEarning", args: [MAX_UINT, me] }],
       `${CASH.symbol} and its interest are back in your wallet.`,
     );
 
   const intervalText = INTERVALS.find((i) => i.value === interval)?.ariaLabel ?? "";
   const dayText = SLOT_DAYS.find((d) => String(d.value) === slotDay)?.label ?? "";
+  const network: ReviewItem = { label: "Network", value: NETWORK_NAME, hint: GAS_NOTE };
+
+  // ---- the always-visible review rows (commit pattern, docs/DESIGN.md section 7; audit IN-1)
+  const onceItems: ReviewItem[] = [
+    { label: "You pay", value: amount > 0n ? `$${fmtUsdc(amount)}` : "-", hint: `${CASH.symbol} from your wallet`, emphasis: true },
+    {
+      label: "You get about",
+      value: estOut !== undefined ? `${fmtAsset(estOut, asset.decimals)} ${asset.symbol}` : "-",
+      hint: pos.price ? `At $${fmtPrice(pos.price)} each` : undefined,
+      tip: `Estimated from the ${PRICE_SOURCE} price right now. The pool may fill a little higher or lower.`,
+    },
+    {
+      label: "You get at least",
+      value: amount > 0n && pos.price ? `${fmtAsset(minOnce, asset.decimals)} ${asset.symbol}` : "-",
+      tip: `The least this buy accepts: the ${PRICE_SOURCE} price minus ${fmtPct(MAX_BUY_SLIPPAGE_BPS)}. Checked on chain. If the pool would give less, the buy fails and nothing is taken.`,
+    },
+    { label: "Fee", value: "$0.00 (0%)", hint: `One-time buys have no ${BRAND.name} fee` },
+    {
+      label: "Max price drop",
+      value: fmtPct(MAX_BUY_SLIPPAGE_BPS),
+      tip: `The buy fails instead of filling more than ${fmtPct(MAX_BUY_SLIPPAGE_BPS)} below the ${PRICE_SOURCE} price.`,
+    },
+    { label: "Goes to", value: "Your vault" },
+    network,
+  ];
+
+  const planItems: ReviewItem[] = [
+    {
+      label: "You pay",
+      value: recurringAmount > 0n ? `$${fmtUsdc(recurringAmount)} per buy` : "-",
+      hint: recurringAmount > 0n && buyCountOk ? `$${fmtUsdc(planBudget)} in total over ${buyCount} ${buyCount === 1 ? "buy" : "buys"}` : undefined,
+      emphasis: true,
+    },
+    {
+      label: "You get about",
+      value: estPerBuy !== undefined ? `${fmtAsset(estPerBuy, asset.decimals)} ${asset.symbol} per buy` : "-",
+      hint: "At today's price. Each buy uses the price when it runs.",
+    },
+    {
+      label: "Each buy gets at least",
+      value: `The ${PRICE_SOURCE} price minus ${fmtPct(PLAN_SLIPPAGE_BPS)}`,
+      hint: "After the pool fee, checked at every buy",
+      tip: `Worked out on chain at every buy from a fresh ${PRICE_SOURCE} price, minus the pool fee and ${fmtPct(PLAN_SLIPPAGE_BPS)}. If the pool would give less, that buy waits or is skipped and nothing is taken from your wallet.`,
+    },
+    {
+      label: "Fee",
+      value: recurringAmount > 0n ? `$${feeUsd(feePerBuy)} per buy` : "-",
+      hint:
+        recurringAmount > 0n && buyCountOk
+          ? `Taken out of each buy, not added. $${feeUsd(feeTotal)} in total (${fmtPct(SIP_FEE_BPS)})`
+          : `${fmtPct(SIP_FEE_BPS)} of each recurring buy, taken out of it`,
+    },
+    {
+      label: "Schedule",
+      value: `${intervalText}, ${dayText}s`,
+      hint: "11:00 am New York time",
+      tip: "Scheduled buys run while the US market is open, when prices move least.",
+    },
+    // Shown from the page clock (ticks every 10s); the transaction recomputes it at send time.
+    { label: "First buy", value: firstPreview > 0 ? nyDate(firstPreview) : "-" },
+    {
+      label: "Ends after",
+      value: buyCountOk ? `${buyCount} ${buyCount === 1 ? "buy" : "buys"}` : "-",
+      hint: lastPreview > 0 ? `Last buy ${nyDate(lastPreview)}, then it stops` : undefined,
+      tip: PLAN_END_NOTE,
+    },
+    {
+      label: "Wallet approval",
+      tip: PLAN_APPROVAL_NOTE,
+      value:
+        planApproval === p.routerAllowance
+          ? `No change: exactly $${fmtUsdc(planApproval)}`
+          : unlimitedApproval
+            ? `Lowered from unlimited to exactly $${fmtUsdc(planApproval)}`
+            : `Exactly $${fmtUsdc(planApproval)}`,
+      hint:
+        planApproval !== p.routerAllowance && !unlimitedApproval && otherPlansNeed > 0n
+          ? `$${fmtUsdc(planBudget)} for this plan + $${fmtUsdc(otherPlansNeed)} for your other plans`
+          : undefined,
+    },
+    {
+      label: "Runs buys",
+      tip: KEEPER_NOTE,
+      value: p.keeper ? (p.keeperAllowed ? `${BRAND.name} keeper, or you` : "You or your executors (keeper off)") : "You or your executors",
+    },
+    ...(pos.recurring
+      ? [
+          {
+            label: "Replaces",
+            value: `$${fmtUsdc(pos.recurring.usdcPerBuy)} ${intervalLabel(pos.recurring.interval).toLowerCase()}`,
+            hint: `${pos.recurring.buysLeft} ${pos.recurring.buysLeft === 1 ? "buy" : "buys"} left`,
+          },
+        ]
+      : []),
+    network,
+  ];
 
   return (
     <>
@@ -286,7 +468,7 @@ export default function InvestPage() {
         title="Invest"
         lead="Buy into your own vault, once or on a schedule."
         aside={
-          <a href={guideHref("individuals")} className="text-xs font-bold text-ink underline decoration-2 underline-offset-4 transition-colors hover:text-brand-ink">
+          <a href={guideHref("individuals")} className="hit text-small font-semibold text-ink underline underline-offset-4 transition-colors hover:text-brand-ink">
             How investing works
           </a>
         }
@@ -294,261 +476,196 @@ export default function InvestPage() {
 
       {!me && <Notice>Connect a wallet to invest.</Notice>}
       <EligibilityNotice address={viewer.canAct ? me : undefined} attested={elig.attested} geoBlocked={elig.geoBlocked} />
+      {/* Testnet only (renders nothing on mainnet): free test ETH and tUSDG. */}
+      {!viewer.readOnly && <TestnetFaucet />}
 
-      <Card title="Choose what to buy">
-        <AssetPicker
-          positions={p.positions}
-          value={symbol}
-          onChange={(s) => {
-            setSymbol(s);
-            setReviewing(false);
-          }}
-        />
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
-          <span className="tabular-nums">
-            In your vault: {fmtAsset(pos.idle + pos.collateral, asset.decimals)} {asset.symbol}. Wallet: {fmtUsdc(p.walletUsdc)} {CASH.symbol}.
-          </span>
-          {!asset.borrowable && (
-            <span className="inline-flex items-center gap-1">
-              <Badge>Invest only</Badge>
-              <InfoTip label="Invest only">No lending market yet, so you can&apos;t borrow against it.</InfoTip>
+      <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-12">
+        <Card title="Place your buy" className="lg:col-span-7">
+          <AssetPicker
+            positions={p.positions}
+            value={symbol}
+            onChange={(s) => {
+              setSymbol(s);
+              clearBuyStatus();
+            }}
+          />
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-caption text-muted">
+            <span className="tabular-nums">
+              In your vault: {fmtAsset(pos.idle + pos.collateral, asset.decimals)} {asset.symbol}. Wallet: ${fmtUsdc(p.walletUsdc)} {CASH.symbol}.
             </span>
-          )}
-        </div>
-        <PriceChart key={asset.symbol} asset={asset} testnetPrice={pos.price} />
-        <Link
-          href="/markets"
-          className="group mt-4 flex items-center gap-3 rounded-[12px] border-2 border-dashed border-line-strong px-3 py-2.5 text-[13px] transition-colors duration-150 hover:border-outline hover:bg-brand-soft"
-        >
-          <span className="shrink-0 rounded-[7px] border-2 border-outline bg-cobalt px-1.5 py-0.5 text-[11px] font-bold text-on-cobalt">Best price</span>
-          <span className="min-w-0 flex-1 font-semibold text-ink-soft">Compare prices for {asset.symbol} across {NETWORK_NAME} venues on Markets.</span>
-          <span aria-hidden className="font-bold text-ink transition-transform duration-150 group-hover:translate-x-0.5">
-            →
-          </span>
-        </Link>
-      </Card>
+            {SELL_ROUTER && viewer.canAct && pos.idle + pos.wallet > 0n && (
+              <Link href={`/sell?asset=${asset.symbol}`} className="hit font-semibold text-ink underline underline-offset-4 hover:text-brand-ink">
+                Sell {asset.symbol}
+              </Link>
+            )}
+            {!asset.borrowable && (
+              <span className="inline-flex items-center gap-1">
+                <Badge>Invest only</Badge>
+                <InfoTip label="Invest only">No lending market yet, so you can&apos;t borrow against it.</InfoTip>
+              </span>
+            )}
+          </div>
 
-      <Card title="Place your buy">
-        <Segmented<Mode>
-          ariaLabel="How to buy"
-          value={mode}
-          onChange={(m) => {
-            setMode(m);
-            setReviewing(false);
-          }}
-          options={[
-            { value: "schedule", label: "Buy on a schedule" },
-            { value: "once", label: "Buy once" },
-          ]}
-        />
+          <div className="mt-6">
+            {/* The main mode switch: the one selected option allowed in chartreuse (docs/DESIGN.md section 2). */}
+            <Segmented<Mode>
+              ariaLabel="How to buy"
+              tone="brand"
+              value={mode}
+              onChange={(m) => {
+                setMode(m);
+                clearBuyStatus();
+              }}
+              options={[
+                { value: "schedule", label: "Buy on a schedule" },
+                { value: "once", label: "Buy once" },
+              ]}
+            />
+          </div>
 
-        <div className="mt-5">
-          {mode === "once" &&
-            (!reviewing ? (
-              <div className="grid gap-4">
-                <AmountInput
-                  label="Amount"
-                  value={amt}
-                  onChange={setAmt}
-                  invalid={overWallet}
-                  hint={
-                    overWallet ? (
-                      <span className="font-semibold text-danger">
-                        Not enough {CASH.symbol} in your wallet. Lower the amount or add {CASH.symbol}.
-                      </span>
-                    ) : (
-                      <>
-                        {estOut !== undefined ? `≈ ${fmtAsset(estOut, asset.decimals)} ${asset.symbol}. ` : ""}
-                        Wallet:{" "}
-                        <FillAmount onFill={() => setAmt(usdcInput(p.walletUsdc))} label={`Use all ${CASH.symbol} in your wallet`}>
-                          ${fmtUsdc(p.walletUsdc)}
-                        </FillAmount>
-                      </>
-                    )
-                  }
-                />
-                <Button size="lg" className="w-full" disabled={!canBuy} onClick={() => setReviewing(true)}>
-                  Review buy
-                </Button>
-                <p className="text-center text-xs text-muted">One-time buys have no {BRAND.name} fee.</p>
-              </div>
-            ) : (
-              <Review
-                title="Review your buy"
-                actions={
-                  <>
-                    <Button variant="secondary" size="lg" disabled={tx.state.busy} onClick={() => setReviewing(false)}>
-                      Edit
-                    </Button>
-                    <Button ref={confirmRef} size="lg" disabled={!canBuy} onClick={buyOnce}>
-                      Confirm buy
-                    </Button>
-                  </>
+          {mode === "once" ? (
+            <div className="mt-6 grid gap-4">
+              <AmountInput
+                label="Amount"
+                value={amt}
+                onChange={setAmt}
+                invalid={overWallet}
+                hint={
+                  overWallet ? (
+                    <span className="font-medium text-danger">
+                      Not enough {CASH.symbol} in your wallet. Lower the amount or add {CASH.symbol}.
+                    </span>
+                  ) : (
+                    <>
+                      Wallet:{" "}
+                      <FillAmount onFill={() => setAmt(usdcInput(p.walletUsdc))} label={`Use all ${CASH.symbol} in your wallet`}>
+                        ${fmtUsdc(p.walletUsdc)}
+                      </FillAmount>
+                      .
+                    </>
+                  )
                 }
-              >
-                <Row label="Asset">{asset.name}</Row>
-                <Row label="You pay">
-                  ${fmtUsdc(amount)} {CASH.symbol}
-                </Row>
-                <Row label="You get about" tip="Estimated from the Chainlink price right now. The buy fails instead of filling more than 1% worse.">
-                  {estOut !== undefined ? `${fmtAsset(estOut, asset.decimals)} ${asset.symbol}` : "-"}
-                </Row>
-                <Row label="Price">{pos.price ? `$${fmtPrice(pos.price)}` : "-"}</Row>
-                <Row label="Fee">Free</Row>
-                <Row label="Max price move">{fmtPct(MAX_BUY_SLIPPAGE_BPS)}</Row>
-                <Row label="Goes to">Your vault</Row>
-                {overWallet && (
-                  <p className="py-2 text-xs font-semibold text-danger">
-                    Not enough {CASH.symbol} in your wallet now. Edit the amount or add {CASH.symbol}.
-                  </p>
-                )}
-              </Review>
-            ))}
-
-          {mode === "schedule" &&
-            (!reviewing ? (
-              <div className="grid gap-5">
-                <AmountInput
-                  label="Each time"
-                  value={perBuy}
-                  onChange={setPerBuy}
-                  invalid={belowBotMinimum}
-                  hint={belowBotMinimum ? <span className="font-semibold text-danger">Recurring buys start at 1 {CASH.symbol} per buy.</span> : undefined}
-                />
-                <Segmented
-                  label="How often"
-                  value={interval}
-                  onChange={setIntervalDays}
-                  options={INTERVALS}
-                />
-                <Segmented
-                  label="Day (11:00 am New York)"
-                  compact
-                  value={slotDay}
-                  onChange={setSlotDay}
-                  options={SLOT_DAYS.map((d) => ({ value: String(d.value), label: d.label.slice(0, 3), ariaLabel: d.label }))}
-                />
-                <div>
-                  <span className="mb-1.5 block text-[13px] font-bold text-ink-soft" id="plan-length">
-                    How many buys?
-                  </span>
-                  <div role="group" aria-labelledby="plan-length" className="flex flex-wrap gap-2">
-                    {BUY_CHOICES.map((d) => (
-                      <Chip key={d.value} size="sm" active={buyChoice === d.value} aria-pressed={buyChoice === d.value} onClick={() => setBuyChoice(d.value)}>
-                        {d.label}
-                      </Chip>
-                    ))}
-                  </div>
-                  {buyChoice === "custom" && (
-                    <div className="mt-3 max-w-[220px]">
-                      <Field
-                        label="Number of buys"
-                        inputMode="numeric"
-                        placeholder={`1 to ${MAX_PLAN_BUYS}`}
-                        suffix="buys"
-                        value={customBuys}
-                        onChange={(e) => setCustomBuys(e.target.value.replace(/[^\d]/g, "").slice(0, 3))}
-                        aria-invalid={customBuys !== "" && !buyCountOk}
-                        hint={customBuys !== "" && !buyCountOk ? <span className="font-semibold text-danger">Choose 1 to {MAX_PLAN_BUYS} buys.</span> : undefined}
-                      />
-                    </div>
-                  )}
+              />
+              <ReviewPanel title="Your buy" items={onceItems} />
+              <div>
+                <Button ref={confirmRef} size="lg" className="w-full" disabled={!canBuy} onClick={buyOnce}>
+                  {onceReason ?? `Buy ${asset.symbol} for $${fmtUsdc(amount)}`}
+                </Button>
+                <TxStatus state={buyTx.state} />
+              </div>
+            </div>
+          ) : (
+            <div className="mt-6 grid gap-5">
+              <AmountInput
+                label="Each time"
+                value={perBuy}
+                onChange={setPerBuy}
+                invalid={belowBotMinimum}
+                hint={belowBotMinimum ? <span className="font-medium text-danger">Recurring buys start at 1 {CASH.symbol} per buy.</span> : undefined}
+              />
+              <Segmented label="How often" value={interval} onChange={setIntervalDays} options={INTERVALS} />
+              <Segmented
+                label="Day (11:00 am New York)"
+                compact
+                value={slotDay}
+                onChange={setSlotDay}
+                options={SLOT_DAYS.map((d) => ({ value: String(d.value), label: d.label.slice(0, 3), ariaLabel: d.label }))}
+              />
+              <div>
+                <span className="mb-1.5 block text-small font-medium text-ink-soft" id="plan-length">
+                  How many buys?
+                </span>
+                <div role="group" aria-labelledby="plan-length" className="flex flex-wrap gap-2">
+                  {BUY_CHOICES.map((d) => (
+                    <Chip key={d.value} size="sm" active={buyChoice === d.value} onClick={() => setBuyChoice(d.value)}>
+                      {d.label}
+                    </Chip>
+                  ))}
                 </div>
-                {recurringAmount > 0n && buyCountOk && (
-                  <p className="rounded-[12px] border-2 border-outline bg-sunken px-3.5 py-2.5 text-[13px] font-semibold tabular-nums text-ink">
-                    {buyCount} {buyCount === 1 ? "buy" : "buys"} of ${fmtUsdc(recurringAmount)}, ${fmtUsdc(planBudget)} in total.
-                    {lastPreview > 0 && ` Ends after the buy on ${nyDate(lastPreview)}.`}
-                    <span className="mt-1 block text-xs font-normal text-muted">{PLAN_END_NOTE}</span>
-                  </p>
+                {buyChoice === "custom" && (
+                  <div className="mt-3 max-w-56">
+                    <Field
+                      label="Number of buys"
+                      inputMode="numeric"
+                      placeholder={`1 to ${MAX_PLAN_BUYS}`}
+                      suffix="buys"
+                      value={customBuys}
+                      onChange={(e) => setCustomBuys(e.target.value.replace(/[^\d]/g, "").slice(0, 3))}
+                      aria-invalid={customBuys !== "" && !buyCountOk}
+                      hint={customBuys !== "" && !buyCountOk ? <span className="font-medium text-danger">Choose 1 to {MAX_PLAN_BUYS} buys.</span> : undefined}
+                    />
+                  </div>
                 )}
-                <Button size="lg" className="w-full" disabled={!canPlan} onClick={() => setReviewing(true)}>
-                  Review plan
-                </Button>
-                <p className="text-center text-xs text-muted">
-                  <LabelTip label={`${fmtPct(SIP_FEE_BPS)} fee on each recurring buy.`} tip="Scheduled buys run while the US market is open, when prices move least." />
-                </p>
               </div>
-            ) : (
-              <Review
-                title={pos.recurring ? "Review your new plan" : "Review your plan"}
-                actions={
-                  <>
-                    <Button variant="secondary" size="lg" disabled={tx.state.busy} onClick={() => setReviewing(false)}>
-                      Edit
-                    </Button>
-                    <Button ref={confirmRef} size="lg" disabled={!canPlan} onClick={savePlan}>
-                      {pos.recurring ? "Replace plan" : "Start plan"}
-                    </Button>
-                  </>
-                }
-              >
-                <Row label="Asset">{asset.name}</Row>
-                <Row label="Each buy">${fmtUsdc(recurringAmount)}</Row>
-                <Row label="How often">{intervalText}</Row>
-                <Row label="When">{dayText}s, 11:00 am New York</Row>
-                {/* Shown from the page clock (ticks every 10s); the transaction recomputes it at send time. */}
-                <Row label="First buy">{firstPreview > 0 ? nyDate(firstPreview) : "-"}</Row>
-                <Row label="Number of buys">{buyCount}</Row>
-                <Row label="Last buy" tip={PLAN_END_NOTE}>
-                  {lastPreview > 0 ? `${nyDate(lastPreview)}, then it ends` : "-"}
-                </Row>
-                <Row label="In total">${fmtUsdc(planBudget)}</Row>
-                <Row label="Wallet approval" tip={PLAN_APPROVAL_NOTE}>
-                  {planApproval === p.routerAllowance
-                    ? `No change: exactly $${fmtUsdc(planApproval)}`
-                    : unlimitedApproval
-                      ? `Lowered from unlimited to exactly $${fmtUsdc(planApproval)}`
-                      : otherPlansNeed > 0n
-                        ? `Exactly $${fmtUsdc(planApproval)} ($${fmtUsdc(planBudget)} for this plan + $${fmtUsdc(otherPlansNeed)} for your other plans)`
-                        : `Exactly $${fmtUsdc(planApproval)}`}
-                </Row>
-                <Row label="Fee">{fmtPct(SIP_FEE_BPS)} of each buy</Row>
-                <Row label="Runs buys" tip={KEEPER_NOTE}>
-                  {p.keeper ? (p.keeperAllowed ? "SaveEZ keeper, or you" : "You or your executors (keeper off)") : "You or your executors"}
-                </Row>
-                {pos.recurring && (
-                  <Row label="Replaces">
-                    ${fmtUsdc(pos.recurring.usdcPerBuy)} {intervalLabel(pos.recurring.interval).toLowerCase()}, {pos.recurring.buysLeft} left
-                  </Row>
-                )}
-              </Review>
-            ))}
-        </div>
-        <TxStatus state={tx.state} />
-      </Card>
+              <ReviewPanel title={pos.recurring ? "Your new plan" : "Your plan"} items={planItems} />
+              <div>
+                <Button ref={confirmRef} size="lg" className="w-full" disabled={!canPlan} onClick={savePlan}>
+                  {planReason ?? (pos.recurring ? "Replace plan" : "Start plan")}
+                </Button>
+                <TxStatus state={buyTx.state} />
+              </div>
+            </div>
+          )}
+        </Card>
 
-      <Card title="Your recurring buys" badge={plans.length > 0 ? <Badge tone="brand">{plans.length} on autopilot</Badge> : undefined}>
+        {/* The chart sits beside the form on large screens and behind "Show chart" on phones (audit IN-3).
+            While hidden it loads nothing: the TradingView frame mounts only once its box is in view. */}
+        <div className="grid gap-4 lg:sticky lg:top-24 lg:col-span-5">
+          <Button
+            variant="secondary"
+            className="w-full lg:hidden"
+            aria-expanded={showChart}
+            aria-controls="invest-chart"
+            onClick={() => setShowChart((v) => !v)}
+          >
+            {showChart ? "Hide chart" : `Show ${asset.symbol} chart`}
+          </Button>
+          <div id="invest-chart" className={cx(showChart ? "block" : "hidden", "lg:block")}>
+            <Card>
+              <PriceChart key={asset.symbol} asset={asset} testnetPrice={pos.price} />
+            </Card>
+          </div>
+        </div>
+      </div>
+
+      <Card title="Your recurring buys" badge={plans.length > 0 ? <Badge>{plans.length} running</Badge> : undefined}>
         {unlimitedApproval && (
-          <div className="mb-4 rounded-[12px] border-2 border-outline bg-brand-soft px-3.5 py-3 text-[13px] text-ink">
-            <p className="font-bold">
-              Your wallet lets {BRAND.name}&apos;s plan contract take an unlimited amount of your {CASH.symbol}.
-            </p>
-            <p className="mt-1 text-ink-soft">
-              {plansNeed === 0n
-                ? "You have no plans running, so you can remove it."
-                : `Lower it to exactly what your plans still need ($${fmtUsdc(plansNeed)}). Your plans keep running.`}
-            </p>
-            <Button className="mt-3" size="sm" disabled={!viewer.canAct || tx.state.busy} onClick={lowerApproval}>
-              {plansNeed === 0n ? "Remove approval" : "Lower approval"}
-            </Button>
+          <div className="mb-4">
+            <Notice tone="warn">
+              <p className="font-semibold">
+                Your wallet lets {BRAND.name}&apos;s plan contract take an unlimited amount of your {CASH.symbol}.
+              </p>
+              <p className="mt-1">
+                {plansNeed === 0n
+                  ? "You have no plans running, so you can remove it."
+                  : `Lower it to exactly what your plans still need ($${fmtUsdc(plansNeed)}). Your plans keep running.`}
+              </p>
+              <Button className="mt-3" size="sm" variant="secondary" disabled={!viewer.canAct || anyBusy} onClick={lowerApproval}>
+                {plansNeed === 0n ? "Remove approval" : "Lower approval"}
+              </Button>
+            </Notice>
+            <TxStatus state={approvalTx.state} />
           </div>
         )}
+        {/* The approval box goes away once the approval is fixed, so its result then shows here. */}
+        {!approvalBoxShown && <TxStatus state={approvalTx.state} />}
         {plans.length === 0 ? (
           <Empty>No recurring buys yet. Start one above and it runs on its own.</Empty>
         ) : (
-          <div className="divide-y-2 divide-line">
-            <p className="pb-3 text-xs text-muted">
+          <div className="divide-y divide-line">
+            <p className="pb-3 text-caption text-muted">
               {PLAN_END_NOTE} Your plans still need ${fmtUsdc(plansNeed)} in total.
               {!unlimitedApproval && ` Approved: $${fmtUsdc(p.routerAllowance)}.`}
             </p>
-            {!unlimitedApproval && p.routerAllowance < plansNeed && (
-              <div className="pb-3">
+            {approvalShort && (
+              <div className="py-3">
                 <Notice tone="warn">
                   Your wallet approval is ${fmtUsdc(plansNeed - p.routerAllowance)} short of what your plans still need, so the last buys would not run.{" "}
-                  <Button size="sm" variant="secondary" disabled={!viewer.canAct || tx.state.busy} onClick={fixApproval}>
+                  <Button size="sm" variant="secondary" disabled={!viewer.canAct || anyBusy} onClick={fixApproval}>
                     Approve ${fmtUsdc(plansNeed)}
                   </Button>
                 </Notice>
+                <TxStatus state={approvalTx.state} />
               </div>
             )}
             {plans.map((x) => {
@@ -564,53 +681,53 @@ export default function InvestPage() {
               const waiting = status?.kind === "due" ? status.waiting : undefined;
               const short = p.walletUsdc < r.usdcPerBuy;
               return (
-                <div key={x.asset.symbol} className="-mx-2 grid gap-2 rounded-[12px] px-2 py-3 transition-colors duration-150 first:pt-1 last:pb-1 hover:bg-hover">
+                <div key={x.asset.symbol} className="grid gap-2 py-3 first:pt-1 last:pb-1">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <AssetIcon asset={x.asset} size={32} />
                       <div>
-                        <div className="text-[13px] font-bold tabular-nums">
+                        <div className="text-small font-semibold tabular-nums text-ink">
                           ${fmtUsdc(r.usdcPerBuy)} into {x.asset.name} · {intervalLabel(r.interval)}
                         </div>
-                        <div className="text-xs tabular-nums text-muted">
+                        <div className="text-caption tabular-nums text-muted">
                           {r.buysLeft} {r.buysLeft === 1 ? "buy" : "buys"} left · {x.runsDone} done · {due ? "a buy is due now" : `next buy ${until(nextAt, now)}`}
                           {now > 0 && ` · last buy ${nyDate(last)}`}
                         </div>
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <Button size="sm" variant="secondary" disabled={!viewer.canAct || !elig.canBuy || !due || tx.state.busy} onClick={() => runPlan(x)}>
+                      <Button size="sm" variant="secondary" disabled={!viewer.canAct || !elig.canBuy || !due || anyBusy} onClick={() => runPlan(x)}>
                         Run now
                       </Button>
-                      <Button size="sm" variant="ghost" disabled={!viewer.canAct || tx.state.busy} onClick={() => editPlan(x)}>
+                      <Button size="sm" variant="ghost" disabled={!viewer.canAct || anyBusy} onClick={() => editPlan(x)}>
                         Change
                       </Button>
-                      <Button size="sm" variant="danger" disabled={!viewer.canAct || tx.state.busy} onClick={() => cancelPlan(x)}>
+                      <Button size="sm" variant="danger" disabled={!viewer.canAct || anyBusy} onClick={() => cancelPlan(x)}>
                         Cancel
                       </Button>
                     </div>
                   </div>
                   {/* Calm, plain reasons a due buy is waiting (PriceGuard on chain decides; nothing is lost). */}
                   {waiting === "network" && status?.kind === "due" && (
-                    <p className="rounded-[10px] bg-sunken px-3 py-2 text-xs text-ink-soft">
+                    <PlanNote>
                       The network is paused for a moment. This buy waits and runs once it is back (buys also wait an hour after a restart). If it is still paused on{" "}
                       {nyDate(status.until)}, this buy is skipped and the next one is on {nyDate(status.next + r.interval)}. Nothing is lost.
-                    </p>
+                    </PlanNote>
                   )}
                   {waiting === "paused" && status?.kind === "due" && (
-                    <p className="rounded-[10px] bg-sunken px-3 py-2 text-xs text-ink-soft">
+                    <PlanNote>
                       Waiting for the price feed. The issuer of {x.asset.name} has paused its price feed for a corporate action, such as a stock split. The buy runs once the pause ends. If it is still paused on{" "}
                       {nyDate(status.until)}, this buy is skipped and the next one is on {nyDate(status.next + r.interval)}. Nothing is lost.
-                    </p>
+                    </PlanNote>
                   )}
                   {waiting === "stale" && status?.kind === "due" && (
-                    <p className="rounded-[10px] bg-sunken px-3 py-2 text-xs text-ink-soft">
+                    <PlanNote>
                       Waiting for a fresh price. The reference price for {x.asset.name} is older than this plan allows, usually because its market is closed. The buy runs once a fresh price arrives. If there is none by{" "}
                       {nyDate(status.until)}, this buy is skipped and the next one is on {nyDate(status.next + r.interval)}. Nothing is lost.
-                    </p>
+                    </PlanNote>
                   )}
                   {skipped && (
-                    <p className="rounded-[10px] bg-sunken px-3 py-2 text-xs text-ink-soft">
+                    <PlanNote>
                       {slotName(r.interval)} was skipped
                       {skipped.why === "paused"
                         ? " because the price feed was paused"
@@ -620,64 +737,86 @@ export default function InvestPage() {
                             ? " because the network was paused"
                             : " because it did not run in time"}
                       ; the next one is on {nyDate(skipped.next)}. Missed buys are skipped, not caught up. Nothing was taken from your wallet.
-                    </p>
+                    </PlanNote>
                   )}
-                  {due && short && (
-                    <p className="rounded-[10px] bg-warn-soft px-3 py-2 text-xs text-warn">Your wallet holds less than one buy. Add {CASH.symbol} to your wallet so this buy can run.</p>
-                  )}
+                  {due && short && <PlanNote tone="warn">Your wallet holds less than one buy. Add {CASH.symbol} to your wallet so this buy can run.</PlanNote>}
+                  {planRow === x.asset.symbol && <TxStatus state={plansTx.state} />}
                 </div>
               );
             })}
           </div>
         )}
+        {!planRowShown && <TxStatus state={plansTx.state} />}
       </Card>
 
       {me && (plans.length > 0 || !p.keeperAllowed) && (
-        <PlanRunners p={p} run={tx.run} canAct={viewer.canAct} busy={tx.state.busy} onKeeperOn={registerAllPlans} />
+        <PlanRunners p={p} tx={runnersTx} canAct={viewer.canAct} busy={anyBusy} onKeeperOn={registerAllPlans} />
       )}
 
-      <Card
-        title={`Earn interest on idle ${CASH.symbol}`}
-        tip={`Lends idle vault ${CASH.symbol} to the Steakhouse ${CASH.symbol} vault, a Morpho vault on ${NETWORK_NAME} run by an outside curator.${EARN_FEE_BPS > 0n ? ` ${BRAND.name} fee: ${feeLabel(EARN_FEE_BPS)} a year, taken only from the interest.` : ""}`}
-      >
-        <p className="text-[13px] text-muted">
-          Variable, not guaranteed.{EARN_FEE_BPS > 0n ? ` ${BRAND.name} fee ${feeLabel(EARN_FEE_BPS)} a year, only from interest.` : ""}
-        </p>
-        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
-          <Stat label="Earning now" value={`$${fmtUsdc(p.earning, 4)}`} />
-          <Stat label="Idle in your vault" value={`$${fmtUsdc(p.vaultUsdc)}`} />
-          <Stat label="In your wallet" value={`$${fmtUsdc(p.walletUsdc)}`} />
+      {/* A separate product, so it waits folded at the bottom (audit IN-6). What is earning shows on the closed row. */}
+      <details className="group rounded-lg border border-line bg-surface">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 py-3 sm:px-6 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0">
+            <span className="block text-subhead font-semibold text-ink">Earn interest on idle {CASH.symbol}</span>
+            <span className="block text-caption tabular-nums text-muted">
+              {p.earning > 0n ? `Earning now: $${fmtUsdc(p.earning, 4)}. ` : ""}Variable, not guaranteed.
+            </span>
+          </span>
+          <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-ink transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none">
+            <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+          </svg>
+        </summary>
+        <div className="border-t border-line px-4 py-4 sm:px-6 sm:pb-6">
+          <p className="max-w-prose text-small text-muted">
+            Lends idle vault {CASH.symbol} to the Steakhouse {CASH.symbol} vault, a Morpho vault on {NETWORK_NAME} run by an outside curator. Variable, not guaranteed.
+            {EARN_FEE_BPS > 0n ? ` ${BRAND.name} fee ${feeLabel(EARN_FEE_BPS)} a year, taken only from the interest.` : ""}
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <Stat label="Earning now" value={`$${fmtUsdc(p.earning, 4)}`} />
+            <Stat label="Idle in your vault" value={`$${fmtUsdc(p.vaultUsdc)}`} />
+            <Stat label="In your wallet" value={`$${fmtUsdc(p.walletUsdc)}`} />
+          </div>
+          <div className="mt-5 grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+            <Field
+              label="Amount to put to work"
+              inputMode="decimal"
+              placeholder="0.00"
+              suffix={CASH.symbol}
+              value={earnAmt}
+              onChange={(e) => setEarnAmt(e.target.value)}
+              hint={
+                <>
+                  {fromWallet > 0n ? `${fmtUsdc(fromWallet)} ${CASH.symbol} will come from your wallet.` : `Uses ${CASH.symbol} already in your vault first.`}{" "}
+                  {p.vaultUsdc > 0n && (
+                    <>
+                      Idle in vault: <FillAmount onFill={() => setEarnAmt(usdcInput(p.vaultUsdc))}>${fmtUsdc(p.vaultUsdc)}</FillAmount>{" "}
+                    </>
+                  )}
+                  Vault and wallet:{" "}
+                  <FillAmount onFill={() => setEarnAmt(usdcInput(p.vaultUsdc + p.walletUsdc))}>${fmtUsdc(p.vaultUsdc + p.walletUsdc)}</FillAmount>
+                </>
+              }
+            />
+            <Button variant="ink" disabled={!viewer.canAct || !elig.canBuy || earn === 0n || fromWallet > p.walletUsdc || anyBusy} onClick={startEarning}>
+              Start earning
+            </Button>
+            <Button variant="secondary" disabled={!viewer.canAct || p.earning === 0n || anyBusy} onClick={stopEarning}>
+              Take it all back
+            </Button>
+          </div>
+          <TxStatus state={earnTx.state} />
         </div>
-        <div className="mt-5 grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-          <Field
-            label="Amount to put to work"
-            inputMode="decimal"
-            placeholder="0.00"
-            suffix={CASH.symbol}
-            value={earnAmt}
-            onChange={(e) => setEarnAmt(e.target.value)}
-            hint={
-              <>
-                {fromWallet > 0n ? `${fmtUsdc(fromWallet)} ${CASH.symbol} will come from your wallet.` : `Uses ${CASH.symbol} already in your vault first.`}{" "}
-                {p.vaultUsdc > 0n && (
-                  <>
-                    Idle in vault:{" "}
-                    <FillAmount onFill={() => setEarnAmt(usdcInput(p.vaultUsdc))}>${fmtUsdc(p.vaultUsdc)}</FillAmount>{" "}
-                  </>
-                )}
-                Vault and wallet:{" "}
-                <FillAmount onFill={() => setEarnAmt(usdcInput(p.vaultUsdc + p.walletUsdc))}>${fmtUsdc(p.vaultUsdc + p.walletUsdc)}</FillAmount>
-              </>
-            }
-          />
-          <Button disabled={!viewer.canAct || !elig.canBuy || earn === 0n || fromWallet > p.walletUsdc || tx.state.busy} onClick={startEarning}>
-            Start earning
-          </Button>
-          <Button variant="secondary" disabled={!viewer.canAct || p.earning === 0n || tx.state.busy} onClick={stopEarning}>
-            Take it all back
-          </Button>
-        </div>
-      </Card>
+      </details>
+
+      {/* Markets is for comparing prices, so it sits at the end, out of the buy flow (audit IN-3). */}
+      <p className="text-small text-muted">
+        {IS_TESTNET
+          ? `Want to compare? See live mainnet prices for ${asset.realTicker} on Markets (for comparison only).`
+          : `Compare prices for ${asset.symbol} across ${NETWORK_NAME} venues on Markets.`}{" "}
+        <Link href="/markets" className="hit font-semibold text-brand-ink underline underline-offset-4">
+          Open Markets
+        </Link>
+      </p>
     </>
   );
 }

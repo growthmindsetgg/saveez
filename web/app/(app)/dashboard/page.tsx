@@ -2,12 +2,11 @@
 
 import { PrivatePaySetup, PrivatePayWaiting } from "@/components/private-collect";
 import { GiftWaitingCard } from "@/components/gifts/gift-waiting";
-import { ProgressCard, useGameInput } from "@/components/app/progress-card";
-import { AchievementToasts } from "@/components/fx/game-ui";
+import { useGameInput } from "@/components/app/progress-card";
+import { AchievementToasts, ProgressSummary } from "@/components/fx/game-ui";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { refreshAll } from "@/lib/refresh";
+import { useEffect, useState } from "react";
+import { useAccount, useConnect } from "wagmi";
 import { legOf } from "@/components/collateral-basket";
 import { useViewer } from "@/components/providers";
 import {
@@ -17,28 +16,30 @@ import {
   Badge,
   Button,
   Card,
-  DimCents,
   Empty,
   Field,
   HealthMeter,
   InfoTip,
   LabelTip,
   Money,
-  Notice,
   PageHeader,
   Row,
+  Skeleton,
   SplitBar,
+  Stat,
   buttonClass,
   cx,
   splitColor,
 } from "@/components/ui";
 import { BRAND } from "@/lib/brand";
 import { apyPpm, summarize } from "@/lib/basket";
-import { BORROW_FEE_BPS, CASH, assetByToken, type Asset } from "@/lib/contracts";
+import { BORROW_FEE_BPS, CASH, SELL_ROUTER, assetByToken, type Asset } from "@/lib/contracts";
 import { NETWORK_NAME } from "@/lib/network";
-import { fmtAsset, fmtHealth, fmtPct, fmtPrice, fmtUsdc, intervalLabel, shortAddr, until } from "@/lib/format";
+import { TestnetFaucet } from "@/components/app/testnet-faucet";
+import { fmtAsset, fmtHealth, fmtPct, fmtPrice, fmtUsdc, intervalLabel, until } from "@/lib/format";
 import { nextBuyTime } from "@/lib/plan-status";
-import { answerInvite, saveUsername, useAccountState, useAttendance, useLastDays, useNames } from "@/lib/useAccount";
+import { saveUsername, useAccountState, useAttendance, useLastDays, useNames } from "@/lib/useAccount";
+import { InvitationList } from "@/components/business/invitations";
 import { usePortfolio, type Portfolio } from "@/lib/usePortfolio";
 
 function useNow() {
@@ -55,69 +56,80 @@ function useNow() {
 /** Every SaveEZ asset is a Robinhood stock token or a Robinhood ETF token. */
 const kindLabel = (a: Asset) => (a.kind === "fund" ? "ETF token" : "stock token");
 const healthNum = (h: bigint | undefined) => (h === undefined ? undefined : Number(h / 10n ** 14n) / 10_000);
-const healthTone = (h: number | undefined) => (h === undefined ? "" : h < 1 ? "text-danger" : h < 1.25 ? "text-warn" : "text-grow");
+const healthTone = (h: number | undefined) => (h === undefined ? undefined : h < 1 ? "danger" : h < 1.25 ? "warn" : "grow");
+
+/** "Today", "Tomorrow", "Fri" within a week, else "Mon, Dec 14". Only called once the clock is read (now > 0). */
+function dayLabel(t: number, now: number) {
+  if (t <= now) return "Due now";
+  const day = (s: number) => {
+    const d = new Date(s * 1000);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  const days = Math.round((day(t) - day(now)) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  const d = new Date(t * 1000);
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: "short" });
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** Signed change in dollars and percent: what it is worth now against what went in. "-" when nothing went in. */
+function signedChange(now: bigint, putIn: bigint) {
+  if (putIn === 0n) return undefined;
+  const diff = now - putIn;
+  const up = diff >= 0n;
+  const pct = Math.abs(Number((diff * 10_000n) / putIn) / 100);
+  const sign = up ? "+" : "−";
+  return { up, dollars: `${sign}$${fmtUsdc(up ? diff : -diff)}`, pct: `${sign}${pct.toFixed(1)}%` };
+}
+
+function Change({ now, putIn }: { now: bigint; putIn: bigint }) {
+  const c = signedChange(now, putIn);
+  if (!c) return <span className="text-muted">-</span>;
+  return (
+    <span className={cx("tabular-nums", c.up ? "text-grow" : "text-danger")}>
+      {c.dollars} ({c.pct})
+    </span>
+  );
+}
+
+/** One row's return. "-" while the price is missing or when nothing was bought (a gift), so it never reads as a loss. */
+function ReturnCell({ value, putIn, priced, stacked = true }: { value: bigint; putIn: bigint; priced: boolean; stacked?: boolean }) {
+  const c = priced ? signedChange(value, putIn) : undefined;
+  if (!c) return <span className="text-muted">-</span>;
+  return (
+    <span className={cx("tabular-nums", c.up ? "text-grow" : "text-danger")}>
+      {c.dollars}
+      {stacked ? <span className="block text-caption">{c.pct}</span> : <> ({c.pct})</>}
+    </span>
+  );
+}
+
+/** Connect button for the visitor empty state, the same first-connector flow as the header's wallet button. */
+function ConnectWallet() {
+  const { connectors, connect, isPending, error } = useConnect();
+  const connector = connectors[0];
+  return (
+    <div>
+      <Button disabled={isPending || !connector} onClick={() => connector && connect({ connector })}>
+        {isPending ? "Connecting…" : "Connect wallet"}
+      </Button>
+      {(error || !connector) && (
+        <p className="mt-2 text-caption text-danger" role="alert">
+          No wallet found. Install a browser wallet such as Coinbase Wallet or MetaMask.
+        </p>
+      )}
+    </div>
+  );
+}
 
 function Invitations({ canAct }: { canAct: boolean }) {
   const account = useAccountState();
-  const queryClient = useQueryClient();
-  const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState<string>();
   const teams = account.me?.memberships ?? [];
-  const names = useNames(teams.map((t) => t.employer));
   if (teams.length === 0) return null;
-
-  async function answer(employer: string, action: "accept" | "decline") {
-    setBusy(employer);
-    setError(undefined);
-    try {
-      await answerInvite(employer, action);
-      await refreshAll(queryClient);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save your answer.");
-    } finally {
-      setBusy(undefined);
-    }
-  }
-
   return (
     <Card title="Your teams">
-      <div className="divide-y divide-line-soft">
-        {teams.map((t) => (
-          <div key={t.employer} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-            <div className="min-w-0">
-              <div className="truncate text-[13px] font-medium">
-                {t.businessName ?? names.display(t.employer)}
-                {t.role && <span className="font-normal text-muted"> · {t.role}</span>}
-              </div>
-              <div className="text-xs text-muted">
-                {t.status === "invited"
-                  ? "Added you to their team. They can already pay you. If you accept, they can also see the days you check in."
-                  : "You are on this team. They can see the days you check in."}
-              </div>
-              {/* Who really sent it: names are typed by the business, so show the wallet and ID too (audit W-10). */}
-              <div className="mt-0.5 text-[11.5px] text-muted">
-                Added by <span className="font-mono">{names.idOf(t.employer) ?? shortAddr(t.employer)}</span>
-                {names.idOf(t.employer) ? <span className="font-mono"> · {shortAddr(t.employer)}</span> : null}. Names are set by the business, not checked by {BRAND.name}.
-              </div>
-            </div>
-            {t.status === "invited" ? (
-              <div className="flex gap-2">
-                <Button size="sm" disabled={busy === t.employer} onClick={() => answer(t.employer, "accept")}>
-                  Accept
-                </Button>
-                <Button size="sm" variant="secondary" disabled={busy === t.employer} onClick={() => answer(t.employer, "decline")}>
-                  Decline
-                </Button>
-              </div>
-            ) : (
-              <Button size="sm" variant="ghost" disabled={busy === t.employer} onClick={() => answer(t.employer, "decline")}>
-                Leave
-              </Button>
-            )}
-          </div>
-        ))}
-      </div>
-      {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}
+      <InvitationList memberships={teams} />
       <PrivatePaySetup address={account.address} canAct={canAct} />
     </Card>
   );
@@ -140,7 +152,7 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
   if (!session.configured)
     return (
       <Card title="Your account">
-        <p className="text-[13px] text-muted">Sign-in is not available right now. Your money does not depend on it.</p>
+        <p className="text-small text-muted">Sign-in is not available right now. Your money does not depend on it.</p>
       </Card>
     );
 
@@ -167,17 +179,17 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
   }
 
   const idRow = uid && (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-popover px-4 py-3">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-sunken px-4 py-3">
       <div>
-        <div className="text-xs text-muted">
+        <div className="text-caption font-medium text-muted">
           <LabelTip
             label={`Your ${BRAND.name} ID`}
             tip={account.mode === "personal" ? `Your unique ${BRAND.name} ID.` : "Share it with a business so it can add you to its team."}
           />
         </div>
-        <div className="mt-0.5 font-mono text-[15px] font-medium tracking-wide">{uid}</div>
+        <div className="mt-1 font-mono text-subhead font-medium tracking-wide text-ink">{uid}</div>
       </div>
-      <Button size="sm" variant="secondary" onClick={copyId}>
+      <Button size="sm" variant="secondary" onClick={copyId} aria-live="polite">
         {copied ? "Copied" : "Copy ID"}
       </Button>
     </div>
@@ -188,7 +200,7 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
       title="Your account"
       action={
         account.role ? (
-          <Link href="/start" className="text-xs font-semibold text-ink hover:text-brand-ink">
+          <Link href="/start" className="hit text-small font-semibold text-ink hover:text-brand-ink">
             {account.role === "individual" ? "Personal" : account.role === "owner" ? "Business owner" : "Team member"} · change
           </Link>
         ) : undefined
@@ -197,7 +209,7 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
       {idRow}
       {!session.signedIn ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="max-w-md text-[13px] text-muted">
+          <p className="max-w-md text-small text-muted">
             {current ? (
               <>
                 This wallet is <strong className="font-medium text-ink">@{current}</strong>. Sign in to change it or check in.
@@ -212,13 +224,17 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
           <Button variant="secondary" disabled={!canAct || session.busy} onClick={session.signIn}>
             {session.busy ? "Check your wallet…" : "Sign in with wallet"}
           </Button>
-          {session.error && <p className="w-full text-[13px] text-danger">{session.error}</p>}
+          {session.error && (
+            <p className="w-full text-small text-danger" role="alert">
+              {session.error}
+            </p>
+          )}
         </div>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2">
           <div>
             {current && (
-              <p className="text-[13px] text-muted">
+              <p className="text-small text-muted">
                 You are <strong className="font-medium text-ink">@{current}</strong>.
               </p>
             )}
@@ -236,24 +252,26 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
                 Save
               </Button>
             </div>
-            {message && <p className={`mt-2 text-[13px] ${message.ok ? "text-grow" : "text-danger"}`}>{message.text}</p>}
+            {message && (
+              <p className={cx("mt-2 text-small", message.ok ? "text-grow" : "text-danger")} role={message.ok ? "status" : "alert"}>
+                {message.text}
+              </p>
+            )}
           </div>
           {account.mode !== "personal" && (
             <div>
               <div className="flex items-center justify-between gap-3">
-                <p className="text-[13px] text-muted">
+                <p className="text-small text-muted">
                   <LabelTip label="Check in, last 14 days" tip="Only teams you accept can see your check-ins. It does not change your pay." />
                 </p>
-                <Button size="sm" variant={checkedToday ? "secondary" : "primary"} disabled={checkedToday} onClick={attendance.checkIn}>
+                {/* Not the page's chartreuse primary: that is "Start a SIP" at the top. */}
+                <Button size="sm" variant={checkedToday ? "secondary" : "ink"} disabled={checkedToday} onClick={attendance.checkIn}>
                   {checkedToday ? "Checked in today" : "Check in for today"}
                 </Button>
               </div>
               <div className="mt-3 flex gap-1" role="img" aria-label="Attendance for the last 14 days">
                 {days.map((d) => (
-                  <span
-                    key={d}
-                    className={`h-6 flex-1 rounded-[4px] transition-colors duration-300 ${attendance.data?.mine.includes(d) ? "bg-grow" : "bg-press"}`}
-                  />
+                  <span key={d} className={cx("h-6 flex-1 rounded-xs", attendance.data?.mine.includes(d) ? "bg-grow" : "bg-press")} />
                 ))}
               </div>
             </div>
@@ -261,57 +279,6 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
         </div>
       )}
     </Card>
-  );
-}
-
-/** Signed dollar change and percent, for "Total invested" against what it is worth now. */
-function Change({ now, putIn }: { now: bigint; putIn: bigint }) {
-  if (putIn === 0n) return <span className="text-muted">-</span>;
-  const diff = now - putIn;
-  const pct = Number((diff * 10_000n) / putIn) / 100;
-  const up = diff >= 0n;
-  return (
-    <span className={up ? "text-grow" : "text-danger"}>
-      {up ? "+" : "−"}${fmtUsdc(up ? diff : -diff)} ({up ? "+" : "−"}
-      {Math.abs(pct).toFixed(1)}%)
-    </span>
-  );
-}
-
-/** One of the large figures across the top of the page. */
-function Figure({
-  label,
-  tip,
-  value,
-  sub,
-  className = "",
-  tone = "text-ink",
-  hero = false,
-}: {
-  label: string;
-  tip?: ReactNode;
-  value: ReactNode;
-  sub?: ReactNode;
-  className?: string;
-  tone?: string;
-  hero?: boolean;
-}) {
-  return (
-    <div className={cx("min-w-0", className)}>
-      <div className="text-xs text-muted sm:text-[13px]">
-        <LabelTip label={label} tip={tip} />
-      </div>
-      <div
-        className={cx(
-          "truncate font-display font-normal tabular-nums tracking-[-0.02em]",
-          tone,
-          hero ? "mt-1.5 text-[40px] leading-[1.05] lg:mt-2 lg:text-[34px] lg:leading-[1.1]" : "mt-1 text-[15px] font-medium lg:mt-2 lg:text-[34px] lg:font-normal lg:leading-[1.1]",
-        )}
-      >
-        {value}
-      </div>
-      {sub && <div className={cx("mt-1.5 text-xs text-muted", !hero && "hidden lg:block")}>{sub}</div>}
-    </div>
   );
 }
 
@@ -326,26 +293,26 @@ function PaydayPlanCard({ p, now }: { p: Portfolio; now: number }) {
     <Card
       title="Payday plan"
       action={
-        <Link href="/pay" className="text-xs font-semibold text-ink hover:text-brand-ink">
+        <Link href="/pay" className="hit text-small font-semibold text-ink hover:text-brand-ink">
           {legs.length ? "Edit plan" : "Set a plan"}
         </Link>
       }
     >
       {legs.length === 0 ? (
-        <p className="text-[13px] text-muted">No payday plan yet. Choose a share of every salary on Payday.</p>
+        <p className="text-small text-muted">No payday plan yet. Choose a share of every salary on Payday.</p>
       ) : (
         <>
           <div className="flex items-baseline gap-3">
-            <span className="font-display text-[28px] leading-none tracking-[-0.02em]">{fmtPct(total)}</span>
-            <span className="text-[13px] text-muted">of each salary buys into your vault</span>
+            <span className="figure text-title text-ink">{fmtPct(total)}</span>
+            <span className="text-small text-muted">of each salary buys into your vault</span>
           </div>
           <div className="mt-4">
             <SplitBar parts={legs.map((l, i) => ({ key: l.asset.symbol, value: Number(l.leg.bps), color: splitColor(i), label: l.asset.name }))} />
           </div>
-          <div className="mt-3.5 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+          <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
             {legs.map((l, i) => (
-              <div key={l.asset.symbol} className="flex items-center gap-2 text-xs text-muted">
-                <i className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: splitColor(i) }} aria-hidden />
+              <div key={l.asset.symbol} className="flex items-center gap-2 text-caption text-muted">
+                <i className="h-2 w-2 shrink-0 rounded-xs" style={{ background: splitColor(i) }} aria-hidden />
                 <span className="truncate">{l.asset.name}</span>
                 <b className="ml-auto font-medium tabular-nums text-ink">{total > 0n ? Math.round(Number((l.leg.bps * 100n) / total)) : 0}%</b>
               </div>
@@ -353,7 +320,7 @@ function PaydayPlanCard({ p, now }: { p: Portfolio; now: number }) {
           </div>
         </>
       )}
-      <div className="mt-3.5">
+      <div className="mt-3">
         {p.schedulesPayingMe.map((s) => (
           <Row key={`s${s.id}`} label={`${names.display(s.employer)} · ${intervalLabel(s.interval)}`}>
             {s.active ? `${fmtUsdc(s.mine)} ${CASH.symbol}` : <span className="text-warn">Paused by the employer</span>}
@@ -379,31 +346,33 @@ function RecurringCard({ p, now }: { p: Portfolio; now: number }) {
     <Card
       title="Recurring buys"
       action={
-        <Link href="/invest" className="text-xs font-semibold text-ink hover:text-brand-ink">
+        <Link href="/invest" className="hit text-small font-semibold text-ink hover:text-brand-ink">
           {recurring.length ? "Manage" : "Start one"}
         </Link>
       }
     >
       {recurring.length === 0 ? (
-        <p className="text-[13px] text-muted">No recurring buys yet.</p>
+        <p className="text-small text-muted">No recurring buys yet. A plan buys the same amount on a schedule and ends by itself.</p>
       ) : (
-        <div className="divide-y divide-line-soft">
+        <ul className="divide-y divide-line-soft">
           {recurring.map((x) => (
-            <div key={x.asset.symbol} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+            <li key={x.asset.symbol} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
               <div className="flex min-w-0 items-center gap-3">
                 <AssetIcon asset={x.asset} size={32} />
                 <div className="min-w-0">
-                  <div className="truncate text-[13px] font-bold">{x.asset.name}</div>
-                  <div className="text-xs text-muted">
-                    {intervalLabel(x.recurring!.interval)} · next {until(nextBuyTime(x.recurring!.nextBuyAt, x.recurring!.interval, now), now)} · {x.recurring!.buysLeft} left
+                  <div className="truncate text-small font-semibold text-ink">{x.asset.name}</div>
+                  <div className="text-caption text-muted">
+                    {intervalLabel(x.recurring!.interval)} · next {now > 0 ? until(nextBuyTime(x.recurring!.nextBuyAt, x.recurring!.interval, now), now) : "…"} · {x.recurring!.buysLeft} left
                     {x.runsDone > 0 && ` · ${x.runsDone} done`}
                   </div>
                 </div>
               </div>
-              <div className="rounded-[8px] border-2 border-outline bg-brand-soft px-2 py-0.5 text-[13px] font-bold tabular-nums">{fmtUsdc(x.recurring!.usdcPerBuy)} {CASH.symbol}</div>
-            </div>
+              <div className="figure shrink-0 text-small text-ink">
+                {fmtUsdc(x.recurring!.usdcPerBuy)} {CASH.symbol}
+              </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </Card>
   );
@@ -418,11 +387,11 @@ function LoanCard({ p, health, available, rate }: { p: Portfolio; health: number
       action={
         <span className="flex items-center gap-4">
           {loans.length > 0 && (
-            <Link href="/risk" className="hit text-xs font-semibold text-muted hover:text-ink">
+            <Link href="/risk" className="hit text-small font-semibold text-muted hover:text-ink">
               Stress test
             </Link>
           )}
-          <Link href={loans.length ? "/borrow?tab=repay" : "/borrow"} className="text-xs font-semibold text-ink hover:text-brand-ink">
+          <Link href={loans.length ? "/borrow?tab=repay" : "/borrow"} className="hit text-small font-semibold text-ink hover:text-brand-ink">
             {loans.length ? "Repay" : "Borrow"}
           </Link>
         </span>
@@ -430,23 +399,30 @@ function LoanCard({ p, health, available, rate }: { p: Portfolio; health: number
     >
       {loans.length === 0 ? (
         <>
-          <div className="flex items-baseline gap-3">
-            <span className="font-display text-[28px] leading-none tracking-[-0.02em]">No loan</span>
-          </div>
-          <div className="mt-4">
-            <Row label="Available to borrow" tip={`How much ${CASH.symbol} you can borrow now against what you locked, within your borrow limit.`}>
-              <span className="text-brand-ink">${fmtUsdc(available)}</span>
-            </Row>
-          </div>
+          <p className="text-subhead font-semibold text-muted">No loan</p>
+          <p className="mt-1 text-small text-muted">You can borrow {CASH.symbol} against some assets instead of selling them. It is optional.</p>
+          {available > 0n && (
+            <div className="mt-3">
+              <Row label="Available to borrow" tip={`How much ${CASH.symbol} you can borrow now against what you locked, within your borrow limit.`}>
+                ${fmtUsdc(available)}
+              </Row>
+            </div>
+          )}
         </>
       ) : (
         <>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="font-display text-[28px] leading-none tracking-[-0.02em] tabular-nums">{fmtUsdc(p.totalDebt)}</span>
-            <span className="inline-flex items-center gap-2 text-[13px] text-muted">
+            <span className="figure text-title text-ink">{fmtUsdc(p.totalDebt)}</span>
+            <span className="inline-flex items-center gap-2 text-small text-muted">
               {CASH.symbol} borrowed against
               {backing.length > 0 && <AssetStack assets={backing.map((x) => x.asset)} size={20} />}
-              <span className="hidden sm:inline">{backing.map((x) => x.asset.name).slice(0, 2).join(" and ")}{backing.length > 2 ? " and more" : ""}</span>
+              <span className="hidden sm:inline">
+                {backing
+                  .map((x) => x.asset.name)
+                  .slice(0, 2)
+                  .join(" and ")}
+                {backing.length > 2 ? " and more" : ""}
+              </span>
             </span>
           </div>
           <div className="mt-5">
@@ -456,9 +432,7 @@ function LoanCard({ p, health, available, rate }: { p: Portfolio; health: number
             <Row label="Borrow rate" tip={`Morpho interest plus the ${BRAND.name} fee of ${Number(BORROW_FEE_BPS) / 100}% a year. It moves with how much of the market is lent out.`}>
               {rate.toFixed(2)}% a year, variable
             </Row>
-            <Row label="Available to borrow">
-              <span className="text-brand-ink">${fmtUsdc(available)}</span>
-            </Row>
+            <Row label="Available to borrow">${fmtUsdc(available)}</Row>
           </div>
         </>
       )}
@@ -471,6 +445,7 @@ export default function DashboardPage() {
   const { mode } = useAccountState();
   const businessMode = mode !== "personal";
   const viewer = useViewer();
+  const { status: walletStatus } = useAccount();
   const p = usePortfolio(viewer.address);
   const names = useNames([viewer.address]);
   const now = useNow();
@@ -479,6 +454,7 @@ export default function DashboardPage() {
   const held = p.positions.filter((x) => x.idle + x.collateral > 0n).sort((a, b) => (b.value > a.value ? 1 : b.value < a.value ? -1 : 0));
   const name = names.nameOf(viewer.address);
   const loading = !!viewer.address && p.loading;
+  const hasLoan = p.totalDebt > 0n;
 
   // Whole basket, the same numbers the Borrow page shows.
   const borrowable = p.positions.filter((x) => x.asset.borrowable);
@@ -489,135 +465,196 @@ export default function DashboardPage() {
   const rate = morpho + Number(BORROW_FEE_BPS) / 100;
   const splitOf = (token: string) => p.sipPlan.find((l) => l.asset.toLowerCase() === token.toLowerCase())?.bps;
   const showSplit = businessMode || p.sipPlan.length > 0;
-  const money = (v: bigint) => (loading ? <span className="skeleton inline-block min-w-24">0</span> : <DimCents text={`$${fmtUsdc(v)}`} />);
+  const money = (v: bigint) => (loading ? <Skeleton className="h-7 w-24 rounded-xs" /> : <Money value={v} static dimCents />);
 
   // XP, levels and badges from the same on-chain reads. Badge toasts only for the connected wallet,
   // never while viewing someone else's wallet with ?view=.
   const game = useGameInput(p, viewer.address);
 
+  // The next recurring buy across all plans, with the same skip rule as SipRouter (lib/plan-status.ts).
+  const nextBuy =
+    now > 0
+      ? p.positions
+          .filter((x) => x.recurring)
+          .map((x) => nextBuyTime(x.recurring!.nextBuyAt, x.recurring!.interval, now))
+          .sort((a, b) => a - b)[0]
+      : undefined;
+  // With no recurring buy, a payday split buys on the next payday instead (business team members).
+  const nextPayday =
+    nextBuy === undefined && now > 0 && p.sipPlan.length > 0
+      ? p.schedulesPayingMe
+          .filter((s) => s.active)
+          .map((s) => s.nextPayAt)
+          .sort((a, b) => a - b)[0]
+      : undefined;
+  const hasRecurring = p.positions.some((x) => x.recurring);
+
+  const lead = businessMode ? "What your pay has bought." : "What you hold and what runs next.";
+  const title = name ? `Hello, ${name}` : "Portfolio";
+
+  // No wallet and no "?view=" address: one empty state instead of $0.00 figures and empty cards (DB-2).
+  // While wagmi reconnects a returning wallet, a quiet placeholder instead, so the empty state never flashes.
+  if (!viewer.address) {
+    const reconnecting = walletStatus === "reconnecting";
+    return (
+      <>
+        <PageHeader title="Portfolio" lead={lead} />
+        {reconnecting ? (
+          <Skeleton className="h-48 rounded-lg" label="Connecting your wallet" />
+        ) : (
+          <Card>
+            <h2 className="text-heading font-semibold text-ink">See your portfolio</h2>
+            <p className="mt-1 max-w-[60ch] text-body text-muted">Connect a wallet to see what you hold, your plans and your next buy.</p>
+            <div className="mt-6 flex flex-wrap items-start gap-3">
+              <ConnectWallet />
+              <Link href="/markets" className={buttonClass("secondary", "md")}>
+                See markets
+              </Link>
+            </div>
+          </Card>
+        )}
+      </>
+    );
+  }
+
   return (
     <>
       {viewer.canAct && <AchievementToasts wallet={viewer.address} input={game.input} ready={game.ready} />}
 
-      {/* One entrance for the top of the page; the rest of this daily screen stays still. */}
-      <div className="fx-enter space-y-6">
-      <PageHeader
-        title={name ? `Hello, ${name}` : "Portfolio"}
-        lead={businessMode ? "What your pay has bought, and what you owe against it." : "Your investments, plans and loans."}
-        aside={
-          <div className="hidden gap-2 md:flex">
-            <Link href="/invest" className={buttonClass("secondary", "sm")}>
-              Buy
-            </Link>
-            <Link href="/borrow?tab=repay" className={buttonClass("secondary", "sm")}>
-              Repay
-            </Link>
-            <Link href="/borrow" className={buttonClass("primary", "sm")}>
-              Borrow {CASH.symbol}
-            </Link>
-          </div>
-        }
-      />
+      <PageHeader title={title} lead={lead} />
 
-      {!viewer.address && <Notice>Connect a wallet to see your portfolio.</Notice>}
-      {viewer.address && <PrivatePayWaiting address={viewer.address} />}
-      {viewer.address && viewer.canAct && <GiftWaitingCard address={viewer.address} />}
-
-      {businessMode && p.totalClaimable > 0n && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-line bg-brand-soft p-4 shadow-card sm:p-5">
-          <div>
-            <div className="text-[13px] font-bold text-muted">Salary waiting for you</div>
-            <div className="mt-1 font-display text-[30px] leading-none tracking-[-0.02em] text-brand-ink">
-              <Money value={p.totalClaimable} dimCents />
+      {/* The one hero Block on this screen: the portfolio total, and the one primary button (DB-1, DB-4). */}
+      <Card variant="block">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <div className="text-small font-medium text-muted">
+              <LabelTip label="Net worth" tip="Assets plus cash in your vault, minus your loan." />
             </div>
-          </div>
-          <Link href="/pay" className={buttonClass("primary", "md")}>
-            Claim it
-          </Link>
-        </div>
-      )}
-
-      {/* Large figures */}
-      <section aria-label="Summary" className="grid grid-cols-3 gap-x-4 gap-y-5 border-b border-line-soft pb-5 lg:grid-cols-[1.25fr_1fr_1fr_0.8fr_1.1fr] lg:border-0 lg:pb-1">
-        <Figure
-          hero
-          className="col-span-3 lg:col-span-1"
-          label="Net worth"
-          tip="Assets plus cash in your vault, minus your loan."
-          value={viewer.address ? <Money value={netWorth} dimCents /> : <DimCents text="$0.00" />}
-          sub={
-            p.totalPutIn > 0n ? (
-              <>
+            <div className="figure mt-2 break-words text-display-1 text-ink">
+              {loading ? <Skeleton className="h-12 w-56 rounded-xs" label="Loading your portfolio" /> : <Money value={netWorth} dimCents />}
+            </div>
+            {p.totalPutIn > 0n && (
+              <p className="mt-2 text-small text-muted">
                 <Change now={p.totalAssetValue} putIn={p.totalPutIn} /> on{" "}
                 <LabelTip
                   label={`$${fmtUsdc(p.totalPutIn)} invested`}
                   tip={`${CASH.symbol} you put in through buys and payday shares, before fees. It never goes down, so assets you withdraw show as a loss here.`}
                 />
-              </>
-            ) : undefined
-          }
-        />
-        <Figure label="Assets" value={money(p.totalAssetValue)} sub={`${held.length} ${held.length === 1 ? "asset" : "assets"} in your vault`} />
-        <Figure label="Loan" value={money(p.totalDebt)} sub={p.totalDebt > 0n ? `${CASH.symbol} at ${rate.toFixed(2)}% a year` : "No loan open"} />
-        <Figure
-          label="Health"
-          tip="How safe your loan is. Healthy above 1.25. At 1.00, part of your collateral can be sold to repay the loan."
-          value={health !== undefined ? health.toFixed(2) : "–"}
-          tone={health !== undefined ? healthTone(health) : "text-muted"}
-          sub="Liquidation at 1.00"
-        />
-        <Figure
-          className="hidden lg:block"
-          label="Available to borrow"
-          tip={`How much more ${CASH.symbol} you can borrow now, within your borrow limit.`}
-          value={money(basket.available)}
-          tone="text-brand-ink"
-          sub={`of $${fmtUsdc(basket.limit > basket.debt ? basket.limit - basket.debt : 0n)} max`}
-        />
-      </section>
-
-      {/* Phone actions, inline as in the design */}
-      <div className="grid grid-cols-3 gap-2 md:hidden">
-        <Link href="/invest" className={buttonClass("secondary", "md")}>
-          Buy
-        </Link>
-        <Link href="/borrow" className={buttonClass("primary", "md")}>
-          Borrow
-        </Link>
-        <Link href="/borrow?tab=repay" className={buttonClass("secondary", "md")}>
-          Repay
-        </Link>
-      </div>
-      </div>
-
-      {/* Only once the portfolio and prices are in, so it never flashes "Lv 1, 0 XP" before real data. */}
-      {viewer.address &&
-        (!p.loading && p.positions.some((x) => x.price !== undefined) ? (
-          <ProgressCard input={game.input} />
-        ) : (
-          <div aria-hidden className="skeleton h-[236px] rounded-[18px]" />
-        ))}
-
-      {/* Holdings */}
-      <Card flush>
-        <div className="flex min-h-[56px] flex-wrap items-center gap-x-5 gap-y-2 border-b-2 border-outline px-4 py-2 sm:px-5">
-          <div className="flex h-full items-center gap-2 text-ink">
-            <h2 className="text-[15px] font-extrabold tracking-[-0.01em]">Holdings</h2>
-            <span className="grid h-5 min-w-5 place-items-center rounded-[6px] border-2 border-outline bg-brand px-1 text-[11px] font-bold tabular-nums text-on-brand">
-              {held.length}
-            </span>
+              </p>
+            )}
           </div>
-          <div className="ml-auto flex flex-wrap items-center gap-3.5 text-xs text-muted">
+
+          {viewer.canAct && (
+            <div className="grid gap-2 sm:flex sm:flex-wrap sm:items-center lg:justify-end">
+              <Link href="/invest" className={buttonClass("primary", "md", "w-full sm:w-auto")}>
+                Start a SIP
+              </Link>
+              <div className="grid auto-cols-fr grid-flow-col gap-2 sm:flex">
+                <Link href="/invest?mode=once" className={buttonClass("secondary", "md")}>
+                  Buy once
+                </Link>
+                {SELL_ROUTER && (
+                  <Link href="/sell" className={buttonClass("secondary", "md")}>
+                    Sell
+                  </Link>
+                )}
+                {hasLoan && (
+                  <Link href="/borrow?tab=repay" className={buttonClass("secondary", "md")}>
+                    Repay
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <section aria-label="Summary" className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-4 sm:grid-cols-3 sm:pt-6">
+          {hasLoan ? (
+            <>
+              <Stat label="Loan" value={money(p.totalDebt)} hint={`${CASH.symbol} at ${rate.toFixed(2)}% a year`} />
+              <Stat
+                label="Health"
+                tip="How safe your loan is. Healthy above 1.25. At 1.00, part of your collateral can be sold to repay the loan."
+                value={health !== undefined ? health.toFixed(2) : "-"}
+                tone={healthTone(health)}
+                hint="Liquidation at 1.00"
+              />
+              <Stat
+                label="Available to borrow"
+                tip={`How much more ${CASH.symbol} you can borrow now, within your borrow limit.`}
+                value={money(basket.available)}
+                hint={`of $${fmtUsdc(basket.limit > basket.debt ? basket.limit - basket.debt : 0n)} max`}
+              />
+            </>
+          ) : (
+            <>
+              <Stat label="Assets" value={money(p.totalAssetValue)} hint={`${held.length} ${held.length === 1 ? "asset" : "assets"} in your vault`} />
+              <Stat
+                label="Plans running"
+                tip="Recurring buys that are still running, plus your payday split if you have one."
+                value={loading ? <Skeleton className="h-7 w-10 rounded-xs" /> : game.input.activePlans}
+              />
+              {nextBuy === undefined && nextPayday !== undefined ? (
+                <Stat label="Next payday" tip="Your payday split buys into your vault when you claim that salary." value={dayLabel(nextPayday, now)} hint={until(nextPayday, now)} />
+              ) : (
+                <Stat
+                  label="Next buy"
+                  value={nextBuy !== undefined ? dayLabel(nextBuy, now) : now === 0 && hasRecurring ? "…" : "-"}
+                  hint={nextBuy !== undefined ? until(nextBuy, now) : hasRecurring ? undefined : "No recurring buy yet"}
+                />
+              )}
+            </>
+          )}
+        </section>
+      </Card>
+
+      {/* Testnet only (renders nothing on mainnet): free test ETH and test USDG. */}
+      {!viewer.readOnly && <TestnetFaucet />}
+      <PrivatePayWaiting address={viewer.address} />
+      {viewer.canAct && <GiftWaitingCard address={viewer.address} />}
+
+      {businessMode && p.totalClaimable > 0n && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="text-small font-medium text-muted">Salary waiting for you</div>
+              <div className="figure mt-1 text-title text-ink">
+                <Money value={p.totalClaimable} static dimCents />
+              </div>
+            </div>
+            <Link href="/pay" className={buttonClass("ink", "md")}>
+              Claim it
+            </Link>
+          </div>
+        </Card>
+      )}
+
+      {/* Holdings (DB-5) */}
+      <Card flush>
+        <div className="flex min-h-14 flex-wrap items-center gap-x-6 gap-y-2 border-b border-line px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2">
+            <h2 className="text-subhead font-semibold text-ink">Holdings</h2>
+            <Badge>{held.length}</Badge>
+          </div>
+          <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-muted">
+            {/* With a loan the summary shows loan figures, so the asset total moves here. */}
+            {hasLoan && (
+              <span>
+                Assets <span className="figure text-ink">${fmtUsdc(p.totalAssetValue)}</span>
+              </span>
+            )}
             <span className="inline-flex items-center gap-1">
-              Cash <span className="tabular-nums text-ink">${fmtUsdc(cash)}</span>
+              Cash <span className="figure text-ink">${fmtUsdc(cash)}</span>
               <InfoTip label="Cash">
                 {CASH.symbol} in your vault. Earning: ${fmtUsdc(p.earning)}. Idle: ${fmtUsdc(p.vaultUsdc)}.
                 {p.reservedFees > 0n && ` Not counted: $${fmtUsdc(p.reservedFees)} the vault holds for SaveEZ fees that could not be sent. Only the fee address can collect it, and only for itself.`}
               </InfoTip>
             </span>
             <span className="hidden h-4 w-px bg-line sm:block" aria-hidden />
-            <span className="hidden sm:inline">Earning on idle {CASH.symbol}: {p.earning > 0n ? <span className="text-grow">On</span> : "Off"}</span>
-            {p.earning === 0n && (
+            <span className="hidden sm:inline">
+              Earning on idle {CASH.symbol}: {p.earning > 0n ? <span className="text-grow">On</span> : "Off"}
+            </span>
+            {p.earning === 0n && viewer.canAct && (
               <Link href="/invest" className="hidden font-semibold text-ink hover:text-brand-ink sm:inline">
                 Turn on
               </Link>
@@ -625,50 +662,49 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {held.length === 0 ? (
-          <div className="p-4 sm:p-5">
-            <Empty>
-              <div className="flex flex-col items-center gap-3">
-                Nothing in your vault yet.
-                <Link href="/invest" className={buttonClass("primary", "sm")}>
-                  Buy
-                </Link>
-              </div>
+        {loading ? (
+          <div className="space-y-3 p-4 sm:p-6">
+            <Skeleton className="h-10 rounded-md" label="Loading your holdings" />
+            <Skeleton className="h-10 rounded-md" />
+          </div>
+        ) : held.length === 0 ? (
+          <div className="p-4 sm:p-6">
+            <Empty title="Nothing in your vault yet">
+              What you buy lands here, in a vault only you control. Start a SIP or buy once to fill it.
             </Empty>
           </div>
         ) : (
           <>
             {/* Desktop table */}
             <div className="hidden overflow-x-auto lg:block">
-              <table className="dtable min-w-[760px] table-fixed">
+              <table className="dtable min-w-[720px] table-fixed">
                 <colgroup>
-                  <col className="w-[26%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[17%]" />
+                  <col className={showSplit ? "w-[36%]" : "w-[44%]"} />
                   <col className="w-[18%]" />
-                  {showSplit && <col className="w-[12%]" />}
-                  <col className="w-[14%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[20%]" />
+                  {showSplit && <col className="w-[8%]" />}
                 </colgroup>
                 <thead>
                   <tr>
                     <th scope="col">Asset</th>
                     <th scope="col" className="r">
-                      Price
+                      Value
                     </th>
                     <th scope="col" className="r">
-                      Holding
+                      <LabelTip
+                        label="Vs money put in"
+                        tip={`Value now against the ${CASH.symbol} you put into this asset, before fees. It is not a cost basis: what you put in never goes down, so assets you withdraw or sell show as a loss here.`}
+                      />
                     </th>
                     <th scope="col" className="r">
                       <LabelTip label="Allocation" tip="Share of your vault's asset value." />
                     </th>
                     {showSplit && (
                       <th scope="col" className="r">
-                        <LabelTip label="Payday split" tip="Share of each payday that buys this asset." />
+                        <LabelTip label="Payday" tip="Share of each payday that buys this asset." />
                       </th>
                     )}
-                    <th scope="col">
-                      <LabelTip label="Loan" tip="Assets marked Collateral back your loan. You can't withdraw them past what the loan allows." />
-                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -681,38 +717,46 @@ export default function DashboardPage() {
                           <div className="flex items-center gap-3">
                             <AssetIcon asset={x.asset} size={32} />
                             <div className="min-w-0">
-                              <div className="truncate font-medium">{x.asset.name}</div>
-                              <div className="truncate text-[11.5px] text-muted">
-                                {x.asset.symbol} · {kindLabel(x.asset)}
+                              <div className="flex items-center gap-2">
+                                <span className="truncate font-medium text-ink">{x.asset.name}</span>
+                                {x.collateral > 0n && (
+                                  <span title="Backs your loan. You can't withdraw it past what the loan allows.">
+                                    <Badge>Collateral</Badge>
+                                  </span>
+                                )}
+                              </div>
+                              {/* The Sell link never shrinks, so a long line can never hide this exit. */}
+                              <div className="flex min-w-0 items-baseline gap-1 text-caption text-muted tabular-nums">
+                                <span className="min-w-0 truncate">
+                                  {fmtAsset(x.idle + x.collateral, x.asset.decimals, 4)} {x.asset.symbol} at ${fmtPrice(x.price)} · {kindLabel(x.asset)}
+                                </span>
+                                {SELL_ROUTER && viewer.canAct && (
+                                  <span className="shrink-0">
+                                    {"· "}
+                                    <Link href={`/sell?asset=${x.asset.symbol}`} className="font-semibold text-ink hover:text-brand-ink" aria-label={`Sell ${x.asset.name}`}>
+                                      Sell
+                                    </Link>
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
                         </td>
-                        <td className="r">${fmtPrice(x.price)}</td>
                         <td className="r">
-                          <div className="flex flex-col items-end gap-1">
-                            <span>
-                              {fmtAsset(x.idle + x.collateral, x.asset.decimals, 4)} <span className="text-muted">{x.asset.symbol}</span>
-                            </span>
-                            <span className="rounded-[6px] bg-press px-[7px] text-[11px] font-medium leading-5 text-ink-soft">${fmtUsdc(x.value)}</span>
-                          </div>
+                          <span className="figure text-ink">${fmtUsdc(x.value)}</span>
                         </td>
                         <td className="r">
-                          <div className="flex items-center justify-end gap-2.5">
-                            <span className="h-2.5 w-[72px] overflow-hidden rounded-full border-2 border-outline bg-sunken" aria-hidden>
-                              <i className="block h-full bg-brand" style={{ width: `${Math.min(100, share)}%` }} />
+                          <ReturnCell value={x.value} putIn={x.putIn} priced={x.price !== undefined} />
+                        </td>
+                        <td className="r">
+                          <div className="flex items-center justify-end gap-3">
+                            <span className="h-1 w-16 overflow-hidden rounded-xs bg-sunken" aria-hidden>
+                              <i className="block h-full bg-ink/70" style={{ width: `${Math.min(100, share)}%` }} />
                             </span>
-                            <span className="min-w-[42px] text-right">{share.toFixed(1)}%</span>
+                            <span className="min-w-12 text-right tabular-nums">{share.toFixed(1)}%</span>
                           </div>
                         </td>
                         {showSplit && <td className={cx("r", !split && "text-muted")}>{split ? fmtPct(split) : "0%"}</td>}
-                        <td>
-                          {x.collateral > 0n ? (
-                            <Badge>Collateral</Badge>
-                          ) : (
-                            <span className="text-xs text-muted">{x.asset.borrowable ? "Not used" : "Invest only"}</span>
-                          )}
-                        </td>
                       </tr>
                     );
                   })}
@@ -722,32 +766,44 @@ export default function DashboardPage() {
 
             {/* Phone list */}
             <div className="lg:hidden">
-              <div className="flex justify-between px-4 pb-1 pt-3 text-xs text-muted">
+              <div className="flex justify-between px-4 pb-1 pt-3 text-caption text-muted">
                 <span>Asset</span>
-                <span>Value · share</span>
+                <span>Value, vs money put in</span>
               </div>
               <ul className="divide-y divide-line-soft">
                 {held.map((x) => {
                   const share = p.totalAssetValue > 0n ? Number((x.value * 1000n) / p.totalAssetValue) / 10 : 0;
                   return (
-                    <li key={x.asset.symbol} className="flex min-h-[56px] items-center gap-3 px-4 py-2 transition-colors duration-150 hover:bg-hover">
-                      <AssetIcon asset={x.asset} size={24} />
+                    <li key={x.asset.symbol} className="flex min-h-16 items-center gap-3 px-4 py-2">
+                      <AssetIcon asset={x.asset} size={32} />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[13.5px] font-medium">
+                        <div className="flex items-center gap-2 text-small font-medium text-ink">
                           <span className="truncate">{x.asset.name}</span>
                           {x.collateral > 0n && (
-                            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="2" role="img" aria-label="Collateral">
+                            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="2" role="img" aria-label="Collateral">
                               <path d="M6 11h12v9H6zM9 11V8a3 3 0 016 0v3" strokeLinecap="round" strokeLinejoin="round" />
                             </svg>
                           )}
                         </div>
-                        <div className="truncate text-xs text-muted tabular-nums">
-                          {fmtAsset(x.idle + x.collateral, x.asset.decimals, 4)} {x.asset.symbol}
+                        <div className="flex min-w-0 items-baseline gap-1 text-caption text-muted tabular-nums">
+                          <span className="min-w-0 truncate">
+                            {fmtAsset(x.idle + x.collateral, x.asset.decimals, 4)} {x.asset.symbol} · {share.toFixed(1)}%
+                          </span>
+                          {SELL_ROUTER && viewer.canAct && (
+                            <span className="shrink-0">
+                              {"· "}
+                              <Link href={`/sell?asset=${x.asset.symbol}`} className="hit font-semibold text-ink hover:text-brand-ink" aria-label={`Sell ${x.asset.name}`}>
+                                Sell
+                              </Link>
+                            </span>
+                          )}
                         </div>
                       </div>
-                      <div className="text-right tabular-nums">
-                        <div className="text-[13.5px]">${fmtUsdc(x.value)}</div>
-                        <div className="text-xs text-muted">{share.toFixed(1)}%</div>
+                      <div className="text-right">
+                        <div className="figure text-small text-ink">${fmtUsdc(x.value)}</div>
+                        <div className="text-caption">
+                          <ReturnCell value={x.value} putIn={x.putIn} priced={x.price !== undefined} stacked={false} />
+                        </div>
                       </div>
                     </li>
                   );
@@ -765,12 +821,16 @@ export default function DashboardPage() {
 
       {businessMode && p.positions.some((x) => x.recurring) && <RecurringCard p={p} now={now} />}
 
+      {/* Progress: one quiet row below Holdings and plans, never above the total (DB-3). Only once the
+          portfolio and prices are in, so it never flashes "level 1, 0 XP" before real data. */}
+      {!p.loading && p.positions.some((x) => x.price !== undefined) && <ProgressSummary input={game.input} />}
+
       {businessMode && <Invitations canAct={viewer.canAct} />}
 
       <Account canAct={viewer.canAct} wallet={viewer.address} />
 
       {p.vault && (
-        <p className="text-xs text-muted">
+        <p className="text-caption text-muted">
           <AddressLink address={p.vault} label={`Your vault on the ${NETWORK_NAME} explorer`} />
         </p>
       )}

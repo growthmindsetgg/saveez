@@ -1,6 +1,6 @@
 # Themes: research and plan
 
-Status: Themes v1 is built as the "My themes" tab inside Research (partly built, beta). The numbers in this folder are the working values; where the code and this folder differ, the code and CLAUDE.md win.
+Status: Themes v1 is built as the "Themes" tab inside Research (partly built, beta). The numbers in this folder are the working values; where the code and this folder differ, the code and CLAUDE.md win.
 
 SaveEZ moved from Base to Robinhood Chain (chain id 4663) on 29 November 2026. Themes now uses Robinhood stock and ETF tokens only (`web/lib/themes/catalog.ts`), with cash in USDG and no crypto. Files written before the move carry a dated note at the top saying what changed.
 

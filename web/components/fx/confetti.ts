@@ -1,13 +1,15 @@
 /**
- * Confetti burst, pure DOM + CSS (.fx-confetti in globals.css). Fire it only after a confirmed
- * transaction or a real milestone, never on submit. Does nothing under prefers-reduced-motion.
+ * Confetti burst, pure DOM + CSS (.fx-confetti in globals.css). Fire it ONCE, only after a confirmed
+ * receipt for a real milestone (first plan, first payday split, a new badge), never on submit and
+ * never for a routine buy (that gets SuccessCheck). Does nothing under prefers-reduced-motion.
+ * Brand colours only, from tokens (no raw hex, no third hue).
  */
-const COLORS = ["var(--brand)", "var(--cobalt)", "#ffffff", "var(--grow)", "#ff5fa2"];
+const COLORS = ["var(--brand)", "var(--cobalt)", "var(--surface)", "var(--grow)"];
 
 export function fireConfetti(opts: { x?: number; y?: number; pieces?: number } = {}) {
   if (typeof window === "undefined") return;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  const n = Math.min(opts.pieces ?? 36, 60);
+  const n = Math.min(opts.pieces ?? 28, 48);
   const layer = document.createElement("div");
   layer.className = "fx-confetti";
   layer.setAttribute("aria-hidden", "true");

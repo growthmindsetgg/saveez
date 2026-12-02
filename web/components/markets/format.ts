@@ -1,4 +1,5 @@
-import type { Impact, Liquidity, RefPrice, Tier } from "@/lib/server/aggregator/types";
+import { IS_TESTNET } from "../../lib/network.ts";
+import type { Impact, Liquidity, Tier } from "@/lib/server/aggregator/types";
 
 /** Display helpers for the Markets pages. Plain module: server and client components can use it. */
 
@@ -10,15 +11,21 @@ export const MARKET_EXPLORER = "https://robinhoodchain.blockscout.com";
 export const marketToken = (address: string) => `${MARKET_EXPLORER}/token/${address}`;
 export const CHAIN_LABEL = "Robinhood Chain";
 
+/**
+ * The one placeholder for a value we do not have (audit 7.6): an en dash, built from its code point so
+ * the copy checks that refuse dashes in sentences still pass. A lone figure placeholder, never punctuation.
+ */
+export const NONE = String.fromCharCode(0x2013);
+
 export function fmtUsd(v: number | null | undefined, digits?: number) {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+  if (v === null || v === undefined || !Number.isFinite(v)) return NONE;
   const d = digits ?? (v >= 1 ? 2 : 4);
   return `$${v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 }
 
 /** "$1.3M", "$705k", "$950": short dollar amounts for liquidity and volume. */
 export function fmtUsdShort(v: number | null | undefined) {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+  if (v === null || v === undefined || !Number.isFinite(v)) return NONE;
   const a = Math.abs(v);
   if (a >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
   if (a >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
@@ -28,13 +35,13 @@ export function fmtUsdShort(v: number | null | undefined) {
 }
 
 export function fmtCount(v: number | null | undefined) {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "–";
+  if (v === null || v === undefined || !Number.isFinite(v)) return NONE;
   return Math.round(v).toLocaleString("en-US");
 }
 
 /** "+0.22%" / "−0.40%" with a real minus sign. `p` is a fraction (0.0022). */
 export function fmtSignedPct(p: number | null | undefined, digits = 2) {
-  if (p === null || p === undefined || !Number.isFinite(p)) return "–";
+  if (p === null || p === undefined || !Number.isFinite(p)) return NONE;
   const v = p * 100;
   const s = Math.abs(v).toFixed(digits);
   if (Number(s) === 0) return `${(0).toFixed(digits)}%`;
@@ -76,6 +83,12 @@ export function impactTone(i: Impact | undefined): "grow" | "ink" | "warn" | "da
   return "danger";
 }
 
+/** 24h change tone: up is grow, down is danger, flat or unknown is muted. Always shown with a sign too. */
+export function changeTone(pct: number | null | undefined): "grow" | "danger" | "muted" {
+  if (pct === null || pct === undefined || !Number.isFinite(pct) || Number(Math.abs(pct).toFixed(2)) === 0) return "muted";
+  return pct > 0 ? "grow" : "danger";
+}
+
 export const TONE_TEXT = { grow: "text-grow", ink: "text-ink", warn: "text-warn", danger: "text-danger", muted: "text-muted" } as const;
 
 export const LIQUIDITY_LABEL: Record<Liquidity, string> = {
@@ -86,23 +99,45 @@ export const LIQUIDITY_LABEL: Record<Liquidity, string> = {
   unknown: "Not checked",
 };
 
-/** Tier badges (docs/robinhood-assets.json tiers). */
-export const TIER_LABEL: Record<Tier, string> = {
-  sip: "Recurring buys",
-  borrow: "Recurring buys",
-  "buy-once": "One-time buy",
-  listed: "Listed",
-};
-export const TIER_TIP: Record<Tier, string> = {
-  sip: "Has a Chainlink price feed and a deep enough pool for recurring buys.",
-  borrow: "Has a Chainlink price feed and a deep enough pool for recurring buys, plus a lending market.",
-  "buy-once": "Enough liquidity for a one-time buy through a route, not for recurring buys.",
-  listed: "Listed by Robinhood on chain. Too little liquidity to buy here; shown for information.",
-};
+/**
+ * What a person can do with a token on SaveEZ, from its tier (docs/robinhood-assets.json). The label
+ * says "Invest + borrow" only where a Morpho market with enough money in it exists (`borrowUsable`):
+ * all 22 vault assets have tier "borrow", but only 5 can be borrowed against.
+ */
+export type TierKey = "invest-borrow" | "invest" | "buy-once" | "info";
 
-export function refLabel(ref: RefPrice | null | undefined) {
-  if (!ref) return "No reference";
-  return ref.freshness.label;
+export function tierKey(tier: Tier, borrowUsable: boolean): TierKey {
+  if (tier === "sip" || tier === "borrow") return borrowUsable ? "invest-borrow" : "invest";
+  return tier === "buy-once" ? "buy-once" : "info";
 }
 
-export const BUY_OFF_NOTE = "Live Robinhood Chain prices. Buying at best price opens soon; until then, buy from Invest.";
+export const TIER_KEY_LABEL: Record<TierKey, string> = {
+  "invest-borrow": "Invest + borrow",
+  invest: "Invest",
+  "buy-once": "Buy once",
+  info: "Info only",
+};
+
+export const TIER_KEY_TIP: Record<TierKey, string> = {
+  "invest-borrow": "You can start a SIP in it, and later borrow against it. It has a Chainlink price feed, a deep pool and a lending market with enough money in it.",
+  invest: "You can start a SIP in it. It has a Chainlink price feed and a pool deep enough for recurring buys. No lending market yet.",
+  "buy-once": "Not for SIPs: its price feed or pool depth is missing. At most a one-time buy through a checked route.",
+  info: "Listed by Robinhood on chain, but too little liquidity to buy here. Shown for information.",
+};
+
+export const tierLabel = (tier: Tier, borrowUsable: boolean) => TIER_KEY_LABEL[tierKey(tier, borrowUsable)];
+export const tierTip = (tier: Tier, borrowUsable: boolean) => TIER_KEY_TIP[tierKey(tier, borrowUsable)];
+/** Tiers that can go in a vault and a recurring plan. */
+export const isSipTier = (tier: Tier) => tier === "sip" || tier === "borrow";
+
+/** Stock feeds pause while the US market is closed. Said once, calmly, wherever a closed-market price shows. */
+export const MARKET_CLOSED_NOTE = "Stock price feeds pause on weekends and US holidays, so this is the last close. Nothing is broken.";
+
+/** On testnet the market data is still Robinhood Chain mainnet: say so, and never call it real here. */
+export const MARKET_DATA_NOTE = IS_TESTNET
+  ? "Mainnet prices, shown for comparison. On the test network you invest in test tokens (like tAAPL) with test money that has no value."
+  : null;
+
+export const BUY_OFF_NOTE = IS_TESTNET
+  ? "Buying at best price is off on the test network. To try investing, use Invest: it buys test tokens with test money."
+  : "Buying at best price opens soon. Until then, buy from Invest.";

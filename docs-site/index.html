@@ -207,7 +207,7 @@
     <li><div><h4>Get ETH and USDG on Robinhood Chain</h4><p>Robinhood Chain is an Arbitrum chain, so ETH arrives through the Arbitrum bridge linked from Robinhood's docs (<a href="https://docs.robinhood.com/chain/connecting" rel="noopener" target="_blank">docs.robinhood.com/chain/connecting</a>). A small amount covers many transactions. Then swap some ETH for USDG on Robinhood Chain (for example on Uniswap). See <a href="#networks">Robinhood Chain</a>.</p></div></li>
     <li><div><h4>Press Start and connect</h4><p>On the app's landing page, press Start and connect your wallet. If it is on another network, the app offers to switch to Robinhood Chain.</p></div></li>
     <li><div><h4>Prove it is yours</h4><p>Sign the message "Sign in to SaveEZ. This proves you own this wallet. It costs nothing and sends no transaction." This keeps you signed in for 24 hours, renewed while you use the app.</p></div></li>
-    <li><div><h4>Choose Personal or Business, and confirm where you are</h4><p>Personal is for investing on your own. Business asks one more thing: "I run the business" (owner) or "I get paid by a business" (team member). An owner adds a business name and an optional description. You also confirm that you are not a US person and do not live in the United States, Canada, the United Kingdom, Switzerland or one of Robinhood's prohibited countries. If your internet address points to one of those countries, the app shows a notice and Start cannot be finished.</p></div></li>
+    <li><div><h4>Choose Personal or Business, and confirm where you are</h4><p>Personal is for investing on your own. Business asks one more thing: "I run the business" (owner) or "I get paid by a business" (team member). An owner then registers the business in one more step: its name, a short description, the industry, the team size and a payday rhythm (this needs the SaveEZ database; without it the page says so and payroll still works on chain). A team member sees their SaveEZ ID to give to their employer, and any invitations to accept. You also confirm that you are not a US person and do not live in the United States, Canada, the United Kingdom, Switzerland or one of Robinhood's prohibited countries. If your internet address points to one of those countries, the app shows a notice and Start cannot be finished.</p></div></li>
   </ol>
 
   <figure class="diagram">
@@ -260,7 +260,7 @@
       <tr><td>Business team member</td><td>Portfolio, Payday, Invest, Markets, Borrow, Research, Gifts</td></tr>
     </tbody>
   </table></div>
-  <p>The account menu adds Risk, Docs and Account, plus the Personal and Business switch, copy buttons for your wallet address and SaveEZ ID, the theme and Disconnect. Themes lives as the "My themes" tab inside Research.</p>
+  <p>The account menu adds Risk, Docs and Account, plus the Personal and Business switch, copy buttons for your wallet address and SaveEZ ID, the theme and Disconnect. Themes lives as the "Themes" tab inside Research.</p>
 
   <h2>Local fork tools</h2>
   <p>There is no hosted test network for SaveEZ. Robinhood's own test network has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so the real buying path cannot run there. Developers run a private local copy (a fork) of Robinhood Chain mainnet instead, which keeps chain id 4663 and every real token, pool, feed and Morpho market:</p>
@@ -417,7 +417,7 @@
 
   <h2>Themes</h2>
   <p>Themes are the "My themes" tab inside Research. Pick the themes you care about and a risk level, and SaveEZ suggests a split for your next buys. The split comes from fixed, published rules in code: the same choices always give the same split, and no AI model picks your investments. It is information, not advice, and it does not aim to beat the market.</p>
-  <p>Themes available: <strong>AI and chips, Big tech core, Future movers, Steady core</strong> (S&amp;P 500, Nasdaq-100 and short-term Treasury ETFs), <strong>Real assets</strong> (silver and oil funds) and <strong>Crypto-linked stocks</strong> (Coinbase, Circle and Strategy shares, no crypto itself). Healthcare, Clean energy and Global stocks are marked coming soon. Themes only use SaveEZ's 22 assets; Sandisk (SNDK) and the gold ETF (GLD) appear as a preview only and are never bought.</p>
+  <p>Themes available: <strong>AI and chips, Big tech core, Future movers, Steady core</strong> (S&amp;P 500, Nasdaq-100 and short-term Treasury ETFs), <strong>Commodities</strong> (silver and oil funds) and <strong>Crypto-linked stocks</strong> (Coinbase, Circle and Strategy shares, no crypto itself). Healthcare, Clean energy and Global stocks are marked coming soon. Themes only use SaveEZ's 22 assets; Sandisk (SNDK) and the gold ETF (GLD) appear as a preview only and are never bought.</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Risk level</th><th class="num">Stocks and funds</th><th class="num">of which crypto-linked, at most</th><th class="num">Small risk slice</th><th class="num">Cash cushion</th></tr></thead>
     <tbody>
@@ -892,7 +892,7 @@
 
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
-    <p>Every good money habit earns points. Start a recurring buy, hold your first stock, try a mix of three assets: each one gives you XP. Enough XP moves you up a level, from Rookie to Legend, and some milestones unlock a badge.</p>
+    <p>Every good money habit earns points. Start a recurring buy, hold your first stock, try a mix of three assets: each one gives you XP. Enough XP moves you up a level, from Starter to Legend, and some milestones unlock a badge.</p>
     <p>Points reward the habit, not the size of your wallet. A $5 weekly plan earns the same as a $5,000 one. The points have no cash value and are never a reason to buy something.</p>
   </div>
 
@@ -914,12 +914,12 @@
   <div class="table-wrap"><table>
     <thead><tr><th class="num">Level</th><th>Title</th></tr></thead>
     <tbody>
-      <tr><td class="num">1</td><td>Rookie</td></tr>
-      <tr><td class="num">2</td><td>Saver</td></tr>
-      <tr><td class="num">3</td><td>Stacker</td></tr>
-      <tr><td class="num">4</td><td>Builder</td></tr>
-      <tr><td class="num">5</td><td>Compounder</td></tr>
-      <tr><td class="num">6</td><td>Tycoon</td></tr>
+      <tr><td class="num">1</td><td>Starter</td></tr>
+      <tr><td class="num">2</td><td>Regular</td></tr>
+      <tr><td class="num">3</td><td>Steady</td></tr>
+      <tr><td class="num">4</td><td>Committed</td></tr>
+      <tr><td class="num">5</td><td>Long term</td></tr>
+      <tr><td class="num">6</td><td>Veteran</td></tr>
       <tr><td class="num">7 and up</td><td>Legend</td></tr>
     </tbody>
   </table></div>
@@ -1178,7 +1178,7 @@
 
   <h2>Other Research tabs</h2>
   <ul>
-    <li><strong>My themes</strong>: the Themes tool, see <a href="#invest-themes">Invest</a>.</li>
+    <li><strong>Themes</strong>: the Themes tool, see <a href="#invest-themes">Invest</a>.</li>
     <li><strong>Portfolio check</strong>: facts about your holdings (allocation, overlap, loan health and a borrowing note per holding), linked to the general report. It never gives per-person buy or sell orders.</li>
     <li><strong>Plans</strong>: the planned pricing (one Monday report or a month). The paywall is off, and research payments stay off on Robinhood Chain.</li>
   </ul>
@@ -1528,14 +1528,14 @@
   <h2>Who may use SaveEZ</h2>
   <p>Robinhood stock tokens are Reg S debt securities issued by Robinhood Assets (Jersey). They may not be offered or sold to US persons, offers are restricted in Canada, the UK and Switzerland, and Robinhood lists Cuba, Belarus, Iran, North Korea, Russia, Syria, Ukraine, South Sudan, Sudan, Myanmar and Venezuela as prohibited. SaveEZ blocks all of these. What it does today:</p>
   <ul>
-    <li><strong>A country check by IP address</strong> (<code>web/lib/server/geo.ts</code>). On Vercel it reads the country Vercel's edge sets; elsewhere only a header named by the operator. Visitors from a blocked country see a notice on every app page. The server refuses them (HTTP 451) for chat actions other than exits, the agent API's <code>prepare_*</code> tools (REST, MCP and A2A), the Markets buy route, research gift picks and research payments.</li>
+    <li><strong>A country check by IP address</strong> (<code>web/lib/server/geo.ts</code>). On Vercel it reads the country Vercel's edge sets; elsewhere only a header named by the operator. Visitors from a blocked country see a notice on every app page. The server refuses them (HTTP 451) for chat actions other than exits, the agent API's buying tools (REST, MCP and A2A; selling and cancelling orders are exits), the Markets buy route, research gift picks and research payments.</li>
     <li><strong>Unknown counts as blocked.</strong> On the live site, a visitor whose country cannot be told (no country header, Tor, or a proxy code such as <code>EU</code> or <code>XX</code>) is refused the same way, unless the operator sets <code>GEO_ALLOW_UNKNOWN=1</code> on legal advice. Off Vercel, the site must name both <code>GEO_COUNTRY_HEADER</code> and <code>TRUSTED_IP_HEADER</code>, or it refuses to prepare any transaction (HTTP 503, <code>geo_not_configured</code>).</li>
     <li><strong>A self-declaration</strong> on the start page: "I am not a US person, and I do not live in..." the listed countries, saved per wallet in your browser. The app asks for it before a buy, a plan, a payday plan, borrowing, earning or a gift. AI agents pass <code>attested: true</code> once the person has confirmed; without it their answer is marked "not confirmed".</li>
   </ul>
   <div class="note">
     <svg class="note-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
     <div class="note-body">
-      <p><strong>Limits, said plainly.</strong> An IP check is beaten by a VPN, a proxy or Tor, and IP databases can be wrong. The self-declaration is a promise kept on your own device, not proof. An agent's request comes from the agent's own server, so for agents the check sees that server, and <code>attested</code> is the agent's own statement. The contracts themselves are open to any wallet, and the keeper runs saved plans without a country check. The country list needs a legal review before launch. Withdrawing and repaying are never blocked.</p>
+      <p><strong>Limits, said plainly.</strong> An IP check is beaten by a VPN, a proxy or Tor, and IP databases can be wrong. The self-declaration is a promise kept on your own device, not proof. An agent's request comes from the agent's own server, so for agents the check sees that server, and <code>attested</code> is the agent's own statement. The contracts themselves are open to any wallet, and the keeper runs saved plans without a country check. The country list needs a legal review before launch. Withdrawing, repaying and selling are never blocked.</p>
     </div>
   </div>
 
@@ -2202,10 +2202,10 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
       <tr><td><code>/api/session</code></td><td>GET, POST, DELETE</td><td>Sign in, check, sign out</td><td>No</td></tr>
       <tr><td><code>/api/me</code></td><td>GET, POST</td><td>Own account; set account type</td><td>Yes</td></tr>
       <tr><td><code>/api/profile</code></td><td>GET / POST</td><td>Public names / set your name</td><td>No / Yes</td></tr>
-      <tr><td><code>/api/business</code></td><td>GET / POST</td><td>Public business names / save your business</td><td>No / Yes</td></tr>
+      <tr><td><code>/api/business</code></td><td>GET / PUT (POST)</td><td>Public business names (<code>?wallets=</code>), your own profile / register or update your business</td><td>No / Yes</td></tr>
       <tr><td><code>/api/people</code></td><td>GET</td><td>Find people by ID, name or wallet (up to 8)</td><td>Yes</td></tr>
-      <tr><td><code>/api/employees</code></td><td>GET, POST, DELETE</td><td>The employer's team list</td><td>Yes</td></tr>
-      <tr><td><code>/api/memberships</code></td><td>POST</td><td>Accept or decline a team invite</td><td>Yes</td></tr>
+      <tr><td><code>/api/employees</code></td><td>GET, POST, PATCH, DELETE</td><td>The employer's team list (add by wallet or SaveEZ ID, edit, remove)</td><td>Yes</td></tr>
+      <tr><td><code>/api/memberships</code></td><td>GET, POST</td><td>Your invitations and teams / accept or decline a team invite</td><td>Yes</td></tr>
       <tr><td><code>/api/attendance</code></td><td>GET, POST</td><td>Daily check-ins</td><td>Yes</td></tr>
       <tr><td><code>/api/chat</code></td><td>POST</td><td>Chat assistant (per-wallet limits; actions other than exits refused from a blocked country)</td><td>Yes</td></tr>
       <tr><td><code>/api/agent/&lt;tool&gt;</code>, <code>/mcp</code>, <code>/a2a</code></td><td>GET (read tools), POST</td><td>Agent API, MCP and agent-to-agent endpoints: market data and unsigned transactions only (see <a href="#agents">Agents and MCP</a>)</td><td>No</td></tr>

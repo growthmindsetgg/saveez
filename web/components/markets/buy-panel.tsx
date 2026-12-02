@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import type { BuyTx } from "@/lib/server/aggregator/types";
-import { fireConfetti } from "@/components/fx/confetti";
-import { Button, Card, Field, Notice, Row, Segmented, TxStatus, cx } from "@/components/ui";
+import { Button, Card, Field, Notice, ReviewPanel, Segmented, TxStatus } from "@/components/ui";
 import { hasAttested } from "@/lib/attestation";
 import { shortAddr } from "@/lib/format";
 import { requestBuy } from "./api";
@@ -98,83 +97,87 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
       return;
     }
     const where = preparedFor.to;
-    const ok = await send(tx.steps, `Bought ${tx.token.symbol}. It is in your ${where === "vault" ? "vault" : "wallet"}.`, {
+    // A one-time buy is routine, not a milestone: the check mark in TxStatus, no confetti (DESIGN.md 6).
+    await send(tx.steps, `Bought ${tx.token.symbol}. It is in your ${where === "vault" ? "vault" : "wallet"}.`, {
       usdgIn: preparedFor.usdgIn,
       ...(where === "wallet" ? { recipient: address } : {}),
     });
-    if (ok) fireConfetti();
   }
 
   if (phase === "review" && tx && !stale) {
     // The server only returns steps after a passing simulation; anything else is never signable here.
     const blocked = tx.simulation.ok !== true;
+    const toWallet = tx.recipient.toLowerCase() === tx.sender.toLowerCase();
     return (
-      <Card className={BUY_PANEL_MIN} title="Review your buy" badge={<span className="text-[12px] text-muted">Route: {tx.routerName}</span>}>
-        {refreshed && (
-          <div className="mb-3">
-            <Notice tone="info">The price was older than a minute, so it was fetched again. Check it before you confirm.</Notice>
+      <Card className={BUY_PANEL_MIN} title="Review your buy">
+        <div className="space-y-4">
+          {refreshed && <Notice tone="info">The price was older than a minute, so it was fetched again. Check it before you confirm.</Notice>}
+          {tx.simulation.reason && <Notice tone={blocked ? "danger" : "warn"}>{tx.simulation.reason}</Notice>}
+          {/* The commit pattern (DECISIONS 3): every number, still, directly above one primary button. */}
+          <ReviewPanel
+            items={[
+              { label: "You pay", value: `${fmtUsdgUnits(tx.quote.usdgIn)} USDG`, emphasis: true },
+              {
+                label: "You get about",
+                value: `${fmtTokens(tx.quote.amountOut, tx.token.decimals)} ${tx.token.symbol}`,
+                hint: `${fmtUsd(tx.quote.effPrice)} per token`,
+                emphasis: true,
+              },
+              {
+                label: "You get at least",
+                value: `${fmtTokens(tx.minOut, tx.token.decimals)} ${tx.token.symbol}`,
+                tip:
+                  tx.minOutBasis === "reference-band"
+                    ? "Set from the live Chainlink reference price with at most 0.5% leeway. If the swap would give less, it does not go through."
+                    : "The reference price is not live (the US market is closed, or the feed has not updated in the last 2 hours), so this is set from the quote with your slippage (at most 1%), and never below what the last Chainlink price plus 2% buys.",
+              },
+              {
+                label: "vs Chainlink",
+                value: <Premium value={tx.quote.premiumPct} />,
+                hint: tx.quote.reference ? tx.quote.reference.freshness.label : "No reference price",
+                tip: "How far this price is from the token's Chainlink price feed.",
+              },
+              { label: "Route", value: tx.routerName, hint: tx.fees.router },
+              { label: "SaveEZ fee", value: "Free", hint: "No fee on one-time buys" },
+              { label: "Goes to", value: toWallet ? "Your wallet" : `Your vault ${shortAddr(tx.recipient)}` },
+              {
+                label: "Simulation",
+                value: tx.simulation.ok === true ? "Passed" : tx.simulation.ok === false ? "Failed" : "Not available",
+                tone: tx.simulation.ok === true ? "grow" : tx.simulation.ok === false ? "danger" : undefined,
+              },
+              { label: "Price valid until", value: new Date(tx.expiresAt).toLocaleTimeString() },
+            ]}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button size="lg" className="min-w-0 flex-1" onClick={confirm} disabled={state.busy || loading || blocked || !!state.done}>
+              {state.done ? "Done" : "Confirm in wallet"}
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
+              onClick={() => {
+                setPhase("edit");
+                reset();
+              }}
+              disabled={state.busy}
+            >
+              {state.done ? "Buy more" : "Back"}
+            </Button>
           </div>
-        )}
-        <div>
-          <Row label="You pay">{fmtUsdgUnits(tx.quote.usdgIn)} USDG</Row>
-          <Row label="Price per token">{fmtUsd(tx.quote.effPrice)}</Row>
-          <Row label="vs reference" tip="How far this price is from the token's Chainlink price feed.">
-            <Premium value={tx.quote.premiumPct} />
-            {tx.quote.reference && <span className="ml-1.5 text-muted">({tx.quote.reference.freshness.label})</span>}
-          </Row>
-          <Row label="You get about">
-            {fmtTokens(tx.quote.amountOut, tx.token.decimals)} {tx.token.symbol}
-          </Row>
-          <Row
-            label="Minimum received"
-            tip={
-              tx.minOutBasis === "reference-band"
-                ? "Set from the live Chainlink reference price with at most 0.5% leeway. If the swap would give less, it does not go through."
-                : "The reference price is not live (the US market is closed, or the feed has not updated in the last 2 hours), so this is set from the quote with your slippage (at most 1%), and never below what the last Chainlink price plus 2% buys."
-            }
-          >
-            {fmtTokens(tx.minOut, tx.token.decimals)} {tx.token.symbol}
-          </Row>
-          <Row label="Goes to">{tx.recipient.toLowerCase() === tx.sender.toLowerCase() ? "Your wallet" : `Your vault ${shortAddr(tx.recipient)}`}</Row>
-          <Row label="Router fees">{tx.fees.router}</Row>
-          <Row label="SaveEZ fee">Free on one-time buys</Row>
-          <Row label="Simulation">
-            {tx.simulation.ok === true ? <span className="text-grow">Passed</span> : tx.simulation.ok === false ? <span className="text-danger">Failed</span> : <span className="text-muted">Not available</span>}
-          </Row>
-          <Row label="Price valid until">{new Date(tx.expiresAt).toLocaleTimeString()}</Row>
-        </div>
-        {tx.simulation.reason && (
-          <div className="mt-3">
-            <Notice tone={blocked ? "danger" : "warn"}>{tx.simulation.reason}</Notice>
-          </div>
-        )}
-        <ol className="mt-4 space-y-1.5 text-[13px] text-ink-soft">
-          {tx.steps.map((s, i) => (
-            <li key={i} className="flex gap-2">
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-outline text-[11px] font-bold tabular-nums">{i + 1}</span>
-              <span>{s.description}</span>
-            </li>
-          ))}
-        </ol>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button onClick={confirm} disabled={state.busy || loading || blocked || !!state.done}>
-            {state.done ? "Done" : "Confirm in wallet"}
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setPhase("edit");
-              reset();
-            }}
-            disabled={state.busy}
-          >
-            {state.done ? "Buy more" : "Back"}
-          </Button>
-        </div>
-        <div aria-live="polite">
+          {blocked && <p className="text-caption text-muted">This buy did not pass its simulation, so it cannot be signed. Go back and review it again.</p>}
+          {/* TxStatus carries its own live regions. */}
           <TxStatus state={state} />
-        </div>
-        <div className="mt-3">
+          <div>
+            <p className="text-caption font-medium text-muted">Your wallet asks you to sign</p>
+            <ol className="mt-2 space-y-1.5 text-small text-ink-soft">
+              {tx.steps.map((s, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-xs bg-sunken text-caption font-medium tabular-nums text-ink-soft">{i + 1}</span>
+                  <span>{s.description}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
           <Sources lines={tx.sources} />
         </div>
       </Card>
@@ -209,22 +212,30 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
           ]}
         />
         <Segmented label="Max slippage when the price is not live" value={slip} onChange={setSlip} options={SLIPPAGE.map((s) => ({ ...s }))} />
-        <p className="text-[12px] leading-relaxed text-muted">
-          SaveEZ only builds a buy when it can check the price against the token&apos;s Chainlink price feed, and refuses buys more than 2% above it (or more than 5%
-          below it). While the US market is open and the feed updated in the last 2 hours, the minimum you receive is set from the live feed with at most 0.5% leeway.
-          Otherwise buys are capped at 5,000 USDG and the minimum never drops below the last feed price plus 2%. Every buy is simulated before you can sign it.
-        </p>
+        <details className="group rounded-md bg-sunken">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3.5 text-small font-medium text-ink [&::-webkit-details-marker]:hidden">
+            How SaveEZ protects this buy
+            <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4 shrink-0 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none">
+              <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+            </svg>
+          </summary>
+          <p className="px-3.5 pb-3 text-caption text-muted">
+            SaveEZ only builds a buy when it can check the price against the token&apos;s Chainlink price feed, and refuses buys more than 2% above it (or more than 5%
+            below it). While the US market is open and the feed updated in the last 2 hours, the minimum you receive is set from the live feed with at most 0.5% leeway.
+            Otherwise buys are capped at 5,000 USDG and the minimum never drops below the last feed price plus 2%. Every buy is simulated before you can sign it.
+          </p>
+        </details>
         {stale && <Notice tone="info">Your wallet or network changed, so the prepared buy was cleared. Review it again.</Notice>}
         {disabledWhy && <Notice tone="info">{disabledWhy}</Notice>}
         {error && (
-          <p role="alert" className="rounded-[12px] border-2 border-outline bg-danger-soft px-3.5 py-2.5 text-[13px] font-semibold text-danger">
-            {error}
-          </p>
+          <Notice tone="danger">
+            <span role="alert">{error}</span>
+          </Notice>
         )}
-        <Button type="submit" size="lg" className={cx("w-full")} disabled={!valid || !!disabledWhy || loading}>
-          {loading ? "Finding the best route" : "Review buy"}
+        <Button type="submit" size="lg" className="w-full" disabled={!valid || !!disabledWhy || loading}>
+          {loading ? "Finding the best route…" : "Review buy"}
         </Button>
-        <p className="text-center text-[11.5px] text-muted">Router fees only. SaveEZ charges nothing on one-time buys. Not investment advice.</p>
+        <p className="text-center text-caption text-muted">Router fees only. SaveEZ charges nothing on one-time buys. Not investment advice.</p>
       </form>
     </Card>
   );

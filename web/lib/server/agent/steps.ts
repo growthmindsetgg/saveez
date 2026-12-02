@@ -3,6 +3,7 @@ import type { Call } from "../../useTx.ts";
 import { ADDR, ASSETS, type Address } from "../../contracts.ts";
 import { MAX_APPROVAL } from "../../actions.ts";
 import { fmtAsset } from "../../format.ts";
+import { accountOf, limitUsdcOut } from "../../sell.ts";
 import { CASH_NAME, CASH_SYMBOL, NETWORK_INFO } from "./env.ts";
 
 /**
@@ -13,14 +14,14 @@ import { CASH_NAME, CASH_SYMBOL, NETWORK_INFO } from "./env.ts";
  */
 
 export type Approval = {
-  /** The cash token approved: USDG on Robinhood Chain. */
+  /** The token approved: the cash token (USDG) for buys, or the stock token for a sale from the wallet. */
   token: string;
   tokenAddress: Address;
   spender: Address;
   spenderName: string;
-  /** New allowance after this step, in the cash token (USDG, decimal string). */
+  /** New allowance after this step, in `token` (decimal string). */
   amount: string;
-  /** Same, in base units (6 decimals). */
+  /** Same, in the token's base units (6 decimals for USDG, 18 for stock tokens). */
   amountUnits: string;
   /** True when the allowance is a fixed number (never unlimited). */
   exact: boolean;
@@ -55,6 +56,9 @@ export function contractName(addr: string, ctx: NameContext): string {
   if (eq(addr, ADDR.cash)) return `${CASH_SYMBOL} token contract (${CASH_NAME}, the cash token)`;
   if (eq(addr, ADDR.router)) return "SaveEZ SipRouter (buys and recurring plans)";
   if (eq(addr, ADDR.factory)) return "SaveEZ VaultFactory (creates your vault)";
+  if (eq(addr, ADDR.sellRouter)) return "SaveEZ SellRouter (sells and limit sell orders, no fee)";
+  const asset = ASSETS.find((a) => eq(a.token, addr));
+  if (asset) return `${asset.symbol} token contract (${asset.name}, a Robinhood token)`;
   if (eq(addr, ctx.vault)) return "Your own SaveEZ vault";
   if (eq(addr, ctx.predictedVault)) return "Your own SaveEZ vault (created in an earlier step)";
   return "Unknown contract";
@@ -78,19 +82,59 @@ export function describeCall(c: Call, ctx: NameContext): { description: string; 
       const amount = BigInt(args[1] as bigint);
       const unlimited = amount === MAX_APPROVAL;
       const name = contractName(spender, ctx);
+      // A stock token approval (a sale from the wallet) is shown in that token, never as cash.
+      const stock = assetOf(c.address);
+      const symbol = stock ? stock.symbol : CASH_SYMBOL;
       const approves: Approval = {
-        token: CASH_SYMBOL,
+        token: symbol,
         tokenAddress: getAddress(c.address) as Address,
         spender,
         spenderName: name,
-        amount: unlimited ? "unlimited" : cashText(amount),
+        amount: unlimited ? "unlimited" : stock ? fmtAsset(amount, stock.decimals, 18).replace(/,/g, "") : cashText(amount),
         amountUnits: amount.toString(),
         exact: !unlimited,
       };
+      if (stock && amount === 0n) {
+        return { description: `Remove the approval that let ${name.replace(/^Your /, "your ")} take ${stock.symbol} from your wallet for selling. Moves nothing.`, approves };
+      }
       return {
-        description: `Approve ${name.replace(/^Your /, "your ")} to take up to ${unlimited ? "an UNLIMITED amount of" : `${approves.amount}`} ${CASH_SYMBOL} from your wallet. This moves no money by itself; it is a fixed amount, not an open-ended approval${unlimited ? " (WARNING: this one is unlimited)" : ""}.`,
+        description: stock
+          ? `Approve ${name} to take up to ${approves.amount} ${stock.symbol} from your wallet, only to sell it for you (this sale plus your other open wallet orders of ${stock.symbol}). This moves nothing by itself; it is a fixed amount, not an open-ended approval${unlimited ? " (WARNING: this one is unlimited)" : ""}.`
+          : `Approve ${name.replace(/^Your /, "your ")} to take up to ${unlimited ? "an UNLIMITED amount of" : `${approves.amount}`} ${CASH_SYMBOL} from your wallet. This moves no money by itself; it is a fixed amount, not an open-ended approval${unlimited ? " (WARNING: this one is unlimited)" : ""}.`,
         approves,
       };
+    }
+    case "setSellRouter": {
+      const on = args[1] === true;
+      return {
+        description: on
+          ? "Switch selling on for your own vault: lets the SaveEZ SellRouter take free stock out of your vault only to sell it, when you sell or one of your orders fills. The cash always goes to your own vault or wallet. Stock locked for a loan is never touched. It stays on until you switch it off (EmployeeVault.setSellRouter(router, false)). Moves nothing by itself."
+          : "Switch selling off for your own vault: the SaveEZ SellRouter can no longer take stock out of it, and your open vault orders stop filling. Moves nothing.",
+      };
+    }
+    case "sell": {
+      const a = assetOf(args[0]);
+      const amount = BigInt(args[1] as bigint);
+      const slip = Number(args[2]);
+      const min = BigInt(args[3] as bigint);
+      return {
+        description: `Sell ${a ? `${fmtAsset(amount, a.decimals)} ${a.symbol}` : amount.toString()} now from your ${accountOf(args[4] as number)} through the SaveEZ SellRouter (no SaveEZ fee). The ${CASH_SYMBOL} goes to your own ${accountOf(args[5] as number)}. Reverts if it would get less than ${cashText(min)} ${CASH_SYMBOL} (the reference price minus the exchange fee minus ${slip / 100}%), or while the market is closed.`,
+      };
+    }
+    case "placeOrder": {
+      const a = assetOf(args[0]);
+      const amount = BigInt(args[1] as bigint);
+      const limit = BigInt(args[2] as bigint);
+      const expires = Number(args[4]);
+      return {
+        description: `Place a limit sell order: sell all ${a ? `${fmtAsset(amount, a.decimals)} ${a.symbol}` : amount.toString()} from your ${accountOf(args[5] as number)} once it gets at least ${cashText(limit)} ${CASH_SYMBOL} per token (${cashText(limitUsdcOut(amount, limit, a?.decimals ?? 18))} ${CASH_SYMBOL} in total), ${expires ? `until ${new Date(expires * 1000).toISOString()}` : "until you cancel it"}. All or nothing. The ${CASH_SYMBOL} goes to your own ${accountOf(args[6] as number)}. Your tokens stay where they are until it fills, so keep them there. Moves nothing now.`,
+      };
+    }
+    case "cancelOrder":
+      return { description: `Cancel your sell order #${String(args[0])}. Moves nothing; the tokens never left you.` };
+    case "cancelOrders": {
+      const ids = (args[0] as readonly bigint[]).map(String);
+      return { description: `Cancel your sell orders #${ids.join(", #")}. Moves nothing; the tokens never left you.` };
     }
     case "invest": {
       const a = assetOf(args[0]);

@@ -67,12 +67,36 @@ export const recurringBuySchema = z.strictObject({
 export const cancelPlanSchema = z.strictObject({ asset: assetSchema });
 /** Amount of an asset: a percent of what is free in the vault, a number of tokens, or a cash (USDG) value. */
 const assetAmount = { asset: assetSchema, amount: decimal, unit: z.enum(["percent", "tokens", "usdc"]) };
+/** Where a sale's tokens come from, or where its cash goes: always the person's own vault or wallet. */
+export const sellAccountSchema = z.enum(["vault", "wallet"]);
 /**
- * Selling has no route on Robinhood Chain yet (there is no SaveEZ sell desk). The schema stays so a
- * request to sell gets the same answer everywhere: buildCalls.ts refuses it and says to withdraw the
- * asset to the wallet and sell it from there.
+ * Sell now at market (SellRouter.sell). The amount is a percent of what is free where the tokens are
+ * (vault: free stock only, never collateral; wallet: the wallet balance), a number of tokens, or a cash
+ * (USDG) value. `from` defaults to the vault and `cash_to` to the same place as `from`. There is no
+ * address field: the cash can only go to the person's own vault or wallet.
  */
-export const sellSchema = z.strictObject(assetAmount);
+export const sellSchema = z.strictObject({ ...assetAmount, from: sellAccountSchema.optional(), cash_to: sellAccountSchema.optional() });
+/** A limit price: cash (USDG) per whole share, up to 6 decimals, above zero. */
+const priceSchema = z
+  .string()
+  .regex(/^\d{1,9}(\.\d{1,6})?$/, `a ${CASH.symbol} price with at most 6 decimals`)
+  .refine((s) => Number(s) > 0, "above zero");
+/**
+ * A limit sell order (SellRouter.placeOrder): sell all of the amount once it gets at least `price` per
+ * share. Amount as a percent of what is free where the tokens are, or a number of tokens. `expires_days`
+ * 0 or missing = no expiry (until cancelled), otherwise 1 to 365 days.
+ */
+export const limitSellSchema = z.strictObject({
+  asset: assetSchema,
+  amount: decimal,
+  unit: z.enum(["percent", "tokens"]),
+  price: priceSchema,
+  from: sellAccountSchema.optional(),
+  cash_to: sellAccountSchema.optional(),
+  expires_days: z.number().int().min(0).max(365).optional(),
+});
+/** Cancel the person's open limit sell orders for one asset, or all of them. */
+export const cancelOrderSchema = z.strictObject({ asset: z.union([assetSchema, z.literal("all")]) });
 /** Withdraw an asset, or idle cash in the vault (CASH_SYMBOL, "USDG"), to the connected wallet. */
 export const withdrawSchema = z.strictObject({ ...assetAmount, asset: assetOrCashSchema });
 export const borrowSchema = z.strictObject({ asset: assetSchema, usdc: usdcSchema, risk: z.enum(["low", "mid", "high"]) });
@@ -128,6 +152,8 @@ export const ACTION_SCHEMAS = {
   recurring_buy: recurringBuySchema,
   cancel_plan: cancelPlanSchema,
   sell: sellSchema,
+  limit_sell: limitSellSchema,
+  cancel_order: cancelOrderSchema,
   withdraw: withdrawSchema,
   borrow: borrowSchema,
   repay: repaySchema,
@@ -144,9 +170,12 @@ export const ACTION_NAMES = Object.keys(ACTION_SCHEMAS) as ActionName[];
 /**
  * Exits: actions that only bring the person's own money home, lower a risk or stop something. The
  * jurisdiction check (lib/server/geo.ts) never blocks these, so a person in a blocked country can
- * always get out. Every other action (buy, plan, borrow, lock, earn, gift, send) is refused for them.
+ * always get out. Selling is an exit too (a sale reduces stock exposure and the cash only goes to the
+ * person's own vault or wallet): sell, limit sell and cancelling orders are never refused, the same
+ * decision as lib/tx-eligibility.ts (sell, placeOrder and fillOrder are "exit" there). Every other
+ * action (buy, plan, borrow, lock, earn, gift, send) is refused for them.
  */
-export const EXIT_ACTIONS: ReadonlySet<ActionName> = new Set(["withdraw", "repay", "unlock", "stop_earning", "cancel_plan", "sell"]);
+export const EXIT_ACTIONS: ReadonlySet<ActionName> = new Set(["withdraw", "repay", "unlock", "stop_earning", "cancel_plan", "sell", "limit_sell", "cancel_order"]);
 
 /** True when a visitor from a blocked country may not be given a card for this action. */
 export const geoBlocksAction = (action: ActionName) => !EXIT_ACTIONS.has(action);
@@ -177,14 +206,15 @@ export function normalizeAmount(v: unknown): unknown {
 export function normalizeAsset(v: unknown): unknown {
   if (typeof v !== "string" || !/^[A-Za-z]{1,8}$/.test(v)) return v;
   const up = v.toUpperCase();
-  if (up === CASH_SYMBOL) return CASH_SYMBOL;
-  return (ASSET_SYMBOLS as readonly string[]).includes(up) ? up : v;
+  // Compared upper-cased, returned as listed: the testnet tickers are "tUSDG", "tAAPL" and so on.
+  if (up === CASH_SYMBOL.toUpperCase()) return CASH_SYMBOL;
+  return (ASSET_SYMBOLS as readonly string[]).find((s) => s.toUpperCase() === up) ?? v;
 }
 
 function normalize(input: unknown): unknown {
   if (!input || typeof input !== "object" || Array.isArray(input)) return input;
   const out: Record<string, unknown> = { ...(input as Record<string, unknown>) };
-  for (const k of ["usdc", "amount"]) if (k in out) out[k] = normalizeAmount(out[k]);
+  for (const k of ["usdc", "amount", "price"]) if (k in out) out[k] = normalizeAmount(out[k]);
   if ("asset" in out) out.asset = normalizeAsset(out.asset);
   return out;
 }

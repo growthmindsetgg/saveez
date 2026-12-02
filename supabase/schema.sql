@@ -373,3 +373,59 @@ create index if not exists gifts_recipient_idx on gifts (recipient);
 create index if not exists gifts_sender_idx on gifts (sender);
 alter table gifts enable row level security;
 -- No policies: only the server (service role) reads or writes it.
+
+-- ---------------------------------------------------------------------------------------------
+-- Business registration (December 1, 2026). Safe to run again: every statement checks first.
+-- A business profile can also say its website, industry, team size and preferred payday rhythm.
+-- All optional for older rows. The allowed values match web/lib/business.ts (a unit test keeps
+-- them equal). The website is https only; today only the owner sees it (it is not sent to team members).
+-- ---------------------------------------------------------------------------------------------
+alter table businesses add column if not exists website     text;
+alter table businesses add column if not exists industry    text;
+alter table businesses add column if not exists team_size   text;
+alter table businesses add column if not exists pay_rhythm  text;
+alter table businesses add column if not exists updated_at  timestamptz not null default now();
+
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'businesses_website_check') then
+    alter table businesses add constraint businesses_website_check
+      check (website is null or (char_length(website) <= 200 and website ~ '^https://[a-z0-9.-]+\.[a-z0-9-]+(/[^[:space:]]*)?$'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'businesses_industry_check') then
+    alter table businesses add constraint businesses_industry_check
+      check (industry is null or industry in ('software', 'design', 'retail', 'food', 'health', 'education', 'finance', 'construction', 'media', 'services', 'nonprofit', 'other'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'businesses_team_size_check') then
+    alter table businesses add constraint businesses_team_size_check
+      check (team_size is null or team_size in ('1', '2-5', '6-20', '21-50', '51-200', '201+'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'businesses_pay_rhythm_check') then
+    alter table businesses add constraint businesses_pay_rhythm_check
+      check (pay_rhythm is null or pay_rhythm in ('weekly', 'biweekly', 'monthly', 'undecided'));
+  end if;
+end $$;
+
+-- Country of registration (December 2, 2026). Safe to run again. An ISO 3166-1 alpha-2 code in upper
+-- case ("DE"), checked against the full list in web/lib/business.ts by /api/business; null for
+-- profiles saved before it was asked. Only the owner sees it (it is not in the public lookup).
+alter table businesses add column if not exists country text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'businesses_country_check') then
+    alter table businesses add constraint businesses_country_check
+      check (country is null or country ~ '^[A-Z]{2}$');
+  end if;
+end $$;
+
+-- Keep updated_at current on every change.
+create or replace function businesses_touch() returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+drop trigger if exists businesses_touch on businesses;
+create trigger businesses_touch before update on businesses for each row execute function businesses_touch();
+-- No policies: only the server (service role) reads or writes businesses, like every table above.

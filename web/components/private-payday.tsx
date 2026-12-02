@@ -34,30 +34,23 @@ export function privateBlockedReason(status: PrivateStatus | undefined, lastStep
   return undefined;
 }
 
-/** Private pay (Fairblock confidential transfers) is not available on Robinhood Chain: Fairblock does not run there. */
-export function PrivatePaySoon({ what = "Private pay" }: { what?: string }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2.5">
-      <Badge tone="brand">Not available yet</Badge>
-      <p className="text-xs text-muted">{what} needs Fairblock, which does not run on Robinhood Chain yet. Normal pay works as usual.</p>
-    </div>
-  );
+/**
+ * Private pay (Fairblock confidential transfers) is switched off here: Fairblock does not run on
+ * Robinhood Chain yet (lib/confidential.ts). One calm Flat notice per page, never a form that looks
+ * like it works. `what` is kept so older callers compile; the sentence is the same everywhere.
+ */
+export function PrivatePaySoon({ what }: { what?: string } = {}) {
+  void what;
+  return <Notice>Private payroll is coming to mainnet with Fairblock. Until then, everyone is paid the normal way.</Notice>;
 }
 
 /**
  * The employer's (or anyone's) private balance at Fairblock: hidden until unlocked with one signature
  * per visit, with Deposit (from the wallet) and Withdraw (back to the wallet) for any amount.
+ * Renders nothing while private pay is off; the page shows PrivatePaySoon once instead.
  */
 export function PrivateBalancePanel(props: { address: string | undefined; canAct: boolean; walletUsdc: bigint }) {
-  if (!PRIVATE_PAY_AVAILABLE)
-    return (
-      <div>
-        <div className="text-[13px] text-muted">Private balance</div>
-        <div className="mt-3">
-          <PrivatePaySoon />
-        </div>
-      </div>
-    );
+  if (!PRIVATE_PAY_AVAILABLE) return null;
   return <PrivateBalanceInner {...props} />;
 }
 
@@ -72,39 +65,39 @@ function PrivateBalanceInner({ address, canAct, walletUsdc }: { address: string 
 
   return (
     <div>
-      <div className="text-[13px] text-muted">
+      <div className="text-small text-muted">
         <LabelTip label="Private balance" tip={`${CASH.symbol} at Fairblock for private pay. Amounts are encrypted on chain; only you can read this balance, in your browser.`} />
       </div>
-      <div className="mt-2 font-display text-[34px] leading-[1.1] tracking-[-0.02em] sm:text-[40px]">
+      <div className="mt-2 figure text-display-2">
         {!address ? (
-          <span className="text-muted">–</span>
+          <span className="text-muted">No wallet</span>
         ) : pp.status === "off" ? (
           <span className="text-muted">Off</span>
         ) : bal ? (
-          <span className="tabular-nums">${fmtUsdc(bal.spendable)}</span>
+          <span className="tabular-nums">{fmtUsdc(bal.spendable)} {CASH.symbol}</span>
         ) : (
           <span className="text-muted">Hidden</span>
         )}
       </div>
-      {bal && bal.pending > 0n && <p className="mt-1.5 text-xs text-muted">Plus ${fmtUsdc(bal.pending)} arriving, usable once Fairblock applies it.</p>}
+      {bal && bal.pending > 0n && <p className="mt-1.5 text-caption text-muted">Plus {fmtUsdc(bal.pending)} {CASH.symbol} arriving, usable once Fairblock applies it.</p>}
 
       {!address || pp.status === undefined ? (
-        <p className="mt-3 text-xs text-muted">{address ? "Checking with Fairblock…" : "Connect a wallet to see it."}</p>
+        <p className="mt-3 text-caption text-muted">{address ? "Checking with Fairblock…" : "Connect a wallet to see it."}</p>
       ) : pp.status === "off" ? (
         <div className="mt-3">
           <Button variant="secondary" disabled={busy || pp.statusLoading} onClick={pp.turnOn}>
             Turn on private pay
           </Button>
-          <p className="mt-2 text-xs text-muted">One signature makes your private keys. SaveEZ never sees them.</p>
+          <p className="mt-2 text-caption text-muted">One signature makes your private keys. SaveEZ never sees them.</p>
         </div>
       ) : blocked ? (
-        <p className="mt-3 text-xs text-warn">{blocked}</p>
+        <p className="mt-3 text-caption text-warn">{blocked}</p>
       ) : !bal ? (
         <div className="mt-3">
           <Button variant="secondary" disabled={busy} onClick={pp.reveal}>
             Unlock balance
           </Button>
-          <p className="mt-2 text-xs text-muted">One signature per visit. It is decrypted in your browser only.</p>
+          <p className="mt-2 text-caption text-muted">One signature per visit. It is decrypted in your browser only.</p>
         </div>
       ) : (
         <div className="mt-3">
@@ -136,16 +129,16 @@ function PrivateBalanceInner({ address, canAct, walletUsdc }: { address: string 
               Withdraw
             </Button>
           </div>
-          <p className="mt-2 text-xs text-muted">Whole cents only. Each step waits for Fairblock, usually about a minute.</p>
+          <p className="mt-2 text-caption text-muted">Whole cents only. Each step waits for Fairblock, usually about a minute.</p>
         </div>
       )}
       {pp.busy && (
-        <p className="mt-3 flex items-center gap-2 text-[13px] text-muted">
+        <p className="mt-3 flex items-center gap-2 text-small text-muted">
           <Spinner /> {pp.busy}… check your wallet, then Fairblock confirms.
         </p>
       )}
-      {pp.done && !pp.busy && <p className="mt-3 text-[13px] text-grow">{pp.done}</p>}
-      {pp.error && !pp.busy && <p className="mt-3 text-[13px] text-danger">{pp.error}</p>}
+      {pp.done && !pp.busy && <p className="mt-3 text-small text-grow">{pp.done}</p>}
+      {pp.error && !pp.busy && <p className="mt-3 text-small text-danger">{pp.error}</p>}
     </div>
   );
 }
@@ -163,6 +156,7 @@ export function PayNow({
   treasury,
   onPayNormally,
   onFundTreasury,
+  primary = true,
 }: {
   team: Member[];
   address: string | undefined;
@@ -173,6 +167,8 @@ export function PayNow({
   onPayNormally: (members: Member[], payday: number) => Promise<boolean | string>;
   /** Moves this much from the wallet into the treasury. */
   onFundTreasury: (amount: bigint) => Promise<unknown>;
+  /** Pay all is the page's one chartreuse primary button (default). False draws it as a strong secondary. */
+  primary?: boolean;
 }) {
   // Private pay is off on Robinhood Chain (lib/confidential.ts): no Fairblock reads run and everyone is
   // paid the normal way from the treasury.
@@ -241,11 +237,11 @@ export function PayNow({
     }
   }
 
-  if (payable.length === 0) return <Notice>Add team members with a salary to pay them.</Notice>;
+  if (payable.length === 0) return <Notice>Add your team first. Paying needs at least one person with a salary.</Notice>;
 
   return (
     <div>
-      <div className="divide-y divide-line-soft rounded-[14px] border-2 border-outline bg-popover">
+      <div className="divide-y divide-line-soft rounded-md bg-sunken">
         {payable.map((m) => {
           const key = m.wallet.toLowerCase();
           const ok = isReady(m);
@@ -253,15 +249,15 @@ export function PayNow({
           return (
             <div key={m.wallet} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
               <div className="min-w-0">
-                <div className="truncate text-[13px] font-medium">{m.name || shortAddr(m.wallet)}</div>
-                <div className="text-xs text-muted">{reasonFor(m, ok)}</div>
+                <div className="truncate text-small font-medium">{m.name || shortAddr(m.wallet)}</div>
+                <div className="text-caption text-muted">{reasonFor(m, ok)}</div>
               </div>
               <div className="flex items-center gap-4">
                 {PRIVATE_PAY_AVAILABLE && (
-                  <label className={`flex min-h-11 items-center gap-2 text-xs font-medium sm:min-h-9 ${ok && employerOn ? "cursor-pointer text-ink" : "cursor-not-allowed text-muted"}`}>
+                  <label className={`flex min-h-11 items-center gap-2 text-caption font-medium sm:min-h-9 ${ok && employerOn ? "cursor-pointer text-ink" : "cursor-not-allowed text-muted"}`}>
                     <input
                       type="checkbox"
-                      className="h-4 w-4 accent-[var(--cobalt)]"
+                      className="h-4 w-4 accent-cobalt"
                       checked={priv}
                       disabled={!ok || !employerOn || busy}
                       onChange={(e) => setPublicOverride((o) => ({ ...o, [key]: !e.target.checked }))}
@@ -269,16 +265,16 @@ export function PayNow({
                     Private
                   </label>
                 )}
-                <span className="w-24 text-right text-[13px] tabular-nums">{fmtUsdc(priv ? toCents(amountOf(m)) : amountOf(m))} {CASH.symbol}</span>
+                <span className="w-24 text-right text-small tabular-nums">{fmtUsdc(priv ? toCents(amountOf(m)) : amountOf(m))} {CASH.symbol}</span>
               </div>
             </div>
           );
         })}
       </div>
 
-      {anyReady && blocked && <p className="mt-3 px-1 text-xs text-warn">{blocked} Until then everyone is paid the normal way.</p>}
+      {anyReady && blocked && <p className="mt-3 px-1 text-caption text-warn">{blocked} Until then everyone is paid the normal way.</p>}
 
-      <div className="mt-3 rounded-[14px] border-2 border-outline bg-popover px-4 py-1.5">
+      <div className="mt-3 rounded-md bg-sunken px-4 py-1.5">
         <Row label={`Normal pay · ${normalList.length}`} tip="Paid only from your treasury.">
           {fmtUsdc(normalTotal)} {CASH.symbol}
         </Row>
@@ -302,16 +298,16 @@ export function PayNow({
       </div>
 
       {(treasuryShort > 0n || privateShort !== 0n) && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-2 border-outline bg-popover px-4 py-3">
-          <div className="max-w-md space-y-1 text-xs text-muted">
-            {treasuryShort > 0n && <p>Your treasury is ${fmtUsdc(treasuryShort)} short for normal pay.</p>}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-sunken px-4 py-3">
+          <div className="max-w-md space-y-1 text-caption text-muted">
+            {treasuryShort > 0n && <p>Your treasury is {fmtUsdc(treasuryShort)} {CASH.symbol} short for normal pay.</p>}
             {privateShort === undefined && <p>Unlock your private balance to check it covers private pay.</p>}
-            {privateShort !== undefined && privateShort > 0n && <p>Your private balance is ${fmtUsdc(privateShort)} short for private pay.</p>}
+            {privateShort !== undefined && privateShort > 0n && <p>Your private balance is {fmtUsdc(privateShort)} {CASH.symbol} short for private pay.</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             {treasuryShort > 0n && (
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => onFundTreasury(treasuryShort)}>
-                Add ${fmtUsdc(treasuryShort)} to treasury
+                Add {fmtUsdc(treasuryShort)} {CASH.symbol} to treasury
               </Button>
             )}
             {privateShort === undefined && (
@@ -321,37 +317,37 @@ export function PayNow({
             )}
             {privateShort !== undefined && privateShort > 0n && (
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => pp.deposit(privateShort)}>
-                Deposit ${fmtUsdc(privateShort)} privately
+                Deposit {fmtUsdc(privateShort)} {CASH.symbol} privately
               </Button>
             )}
           </div>
         </div>
       )}
-      {privateList.length > 0 && <p className="mt-2 px-1 text-xs text-muted">Private pay hides amounts only. Wallet addresses still show.</p>}
-      {unevenCents && <p className="mt-2 px-1 text-xs text-muted">Private amounts are rounded down to whole cents.</p>}
+      {privateList.length > 0 && <p className="mt-2 px-1 text-caption text-muted">Private pay hides amounts only. Wallet addresses still show.</p>}
+      {unevenCents && <p className="mt-2 px-1 text-caption text-muted">Private amounts are rounded down to whole cents.</p>}
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button size="lg" disabled={busy || !covered} onClick={payAll}>
-          Pay all {payable.length} · ${fmtUsdc(normalTotal + privateTotal)}
+        <Button size="lg" variant={primary ? "primary" : "ink"} disabled={busy || !covered} onClick={payAll}>
+          Pay all {payable.length} · {fmtUsdc(normalTotal + privateTotal)} {CASH.symbol}
         </Button>
-        <span className="inline-flex items-center gap-1 text-xs text-muted">
+        <span className="inline-flex items-center gap-1 text-caption text-muted">
           About {signatures} {signatures === 1 ? "signature" : "signatures"}
           {privateList.length > 0 && <InfoTip label="Signatures">Fairblock sends one private payment at a time, each signed.</InfoTip>}
         </span>
       </div>
 
       {progress && (
-        <p className="mt-3 flex items-center gap-2 text-[13px] text-muted">
+        <p className="mt-3 flex items-center gap-2 text-small text-muted">
           <Spinner /> {progress.note}…{privateList.length > 0 ? " private steps wait for Fairblock (about a minute each). Keep this page open." : ""}
         </p>
       )}
       {pp.busy && !progress && (
-        <p className="mt-3 flex items-center gap-2 text-[13px] text-muted">
+        <p className="mt-3 flex items-center gap-2 text-small text-muted">
           <Spinner /> {pp.busy}… check your wallet.
         </p>
       )}
-      {pp.done && !pp.busy && <p className="mt-3 text-[13px] text-grow">{pp.done}</p>}
-      {pp.error && !pp.busy && <p className="mt-3 text-[13px] text-danger">{pp.error}</p>}
+      {pp.done && !pp.busy && <p className="mt-3 text-small text-grow">{pp.done}</p>}
+      {pp.error && !pp.busy && <p className="mt-3 text-small text-danger">{pp.error}</p>}
     </div>
   );
 }
@@ -359,11 +355,11 @@ export function PayNow({
 /**
  * Employer: one entry per payday, each opening to show every payment, whether it was private or
  * normal, and its transaction. Kept in this browser (private amounts are encrypted on chain, so this
- * is the readable copy); paydays run by the trigger bot are not listed here.
+ * is the readable copy); paydays run by the keeper are not listed here. Renders nothing while empty.
  */
-export function PaydayLog({ address }: { address: string | undefined }) {
+export function PaydayLog({ address, bare = false }: { address: string | undefined; bare?: boolean }) {
   const records = usePrivateRecords(address).filter((r) => r.kind === "paid");
-  if (!address) return null;
+  if (!address || records.length === 0) return null;
   const groups = new Map<number, PrivateRecord[]>();
   for (const r of records) {
     const key = r.payday ?? r.at;
@@ -379,29 +375,20 @@ export function PaydayLog({ address }: { address: string | undefined }) {
     a.click();
     URL.revokeObjectURL(url);
   }
-  return (
-    <Card
-      title="Payday log"
-      tip="Paydays you pay from this browser, private and normal, with each transaction. Paydays the bot pays are not listed."
-      action={
-        records.length > 0 ? (
-          <Button size="sm" variant="secondary" onClick={exportCsv}>
-            Export CSV
-          </Button>
-        ) : undefined
-      }
-    >
-      {paydays.length === 0 ? (
-        <p className="text-[13px] text-muted">No paydays paid from this browser yet.</p>
-      ) : (
-        <div className="divide-y divide-line-soft">
+  const exportButton = (
+    <Button size="sm" variant="secondary" onClick={exportCsv}>
+      Export CSV
+    </Button>
+  );
+  const log = (
+    <div className="divide-y divide-line">
           {paydays.map(([day, list]) => {
             const total = list.reduce((a, r) => a + Number(r.amount), 0);
             const priv = list.filter((r) => r.private).length;
             return (
               <details key={day} className="group py-3 first:pt-0">
                 <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-2 sm:min-h-9">
-                  <span className="text-[13px] font-medium">
+                  <span className="text-small font-medium">
                     {new Date(day).toLocaleString()}
                     <span className="ml-2 font-normal text-muted">
                       {list.length} {list.length === 1 ? "payment" : "payments"}
@@ -409,16 +396,16 @@ export function PaydayLog({ address }: { address: string | undefined }) {
                       {list.length - priv > 0 ? ` · ${list.length - priv} normal` : ""}
                     </span>
                   </span>
-                  <span className="flex items-center gap-2 text-[13px] tabular-nums">
+                  <span className="flex items-center gap-2 text-small tabular-nums">
                     {total.toFixed(2)} {CASH.symbol}
                     <span className="text-muted transition-transform group-open:rotate-180" aria-hidden>
                       ▾
                     </span>
                   </span>
                 </summary>
-                <div className="mt-2 space-y-2 rounded-[12px] border-2 border-outline bg-popover p-3">
+                <div className="mt-2 space-y-2 rounded-md bg-sunken p-3">
                   {list.map((r, i) => (
-                    <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                    <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-small">
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate font-medium">{r.name || shortAddr(r.who ?? "")}</span>
                         <Badge tone={r.private ? "grow" : "neutral"}>{r.private ? "Private" : "Normal"}</Badge>
@@ -426,22 +413,37 @@ export function PaydayLog({ address }: { address: string | undefined }) {
                       <span className="flex items-center gap-3">
                         <span className="tabular-nums">{r.amount} {CASH.symbol}</span>
                         {r.tx ? (
-                          <a className="font-mono text-xs text-brand-ink underline-offset-4 hover:underline" href={explorerTx(r.tx)} target="_blank" rel="noreferrer">
+                          <a className="font-mono text-caption text-brand-ink underline-offset-4 hover:underline" href={explorerTx(r.tx)} target="_blank" rel="noreferrer">
                             {r.tx.slice(0, 10)}…
                           </a>
                         ) : (
-                          <span className="text-xs text-muted">no hash</span>
+                          <span className="text-caption text-muted">no hash</span>
                         )}
                       </span>
                     </div>
                   ))}
-                  {priv > 0 && <p className="pt-1 text-xs text-muted">Private amounts are encrypted on chain: the transaction shows who was paid, not how much.</p>}
+                  {priv > 0 && <p className="pt-1 text-caption text-muted">Private amounts are encrypted on chain: the transaction shows who was paid, not how much.</p>}
                 </div>
               </details>
             );
           })}
+    </div>
+  );
+  if (bare)
+    return (
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-small font-semibold text-ink">
+            <LabelTip label="Paid from this browser" tip="Paydays you paid from this browser, private and normal, with each transaction. Paydays our keeper pays are not listed." />
+          </h3>
+          {exportButton}
         </div>
-      )}
+        <div className="mt-2">{log}</div>
+      </div>
+    );
+  return (
+    <Card title="Payday log" tip="Paydays you pay from this browser, private and normal, with each transaction. Paydays our keeper pays are not listed." action={exportButton}>
+      {log}
     </Card>
   );
 }

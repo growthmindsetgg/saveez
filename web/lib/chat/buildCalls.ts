@@ -31,11 +31,31 @@ import {
 import { splitRepay } from "../basket.ts";
 import { vaultBatch } from "../batch.ts";
 import { BRAND } from "../brand.ts";
-import { ADDR, ASSETS, BORROW_FEE_BPS, EARN_FEE_BPS, GIFT_BOX, MAX_UINT, SIP_FEE_BPS, ZERO, type Address, type Asset } from "../contracts.ts";
+import { ADDR, ASSETS, BORROW_FEE_BPS, EARN_FEE_BPS, GIFT_BOX, MAX_UINT, SELL_ROUTER, SIP_FEE_BPS, ZERO, type Address, type Asset } from "../contracts.ts";
 import { assetForUsdc, assetValue, fmtAsset, fmtHealth, fmtPct, fmtPrice, fmtUsdc, parseAmount, parseUsdc, shortAddr, WAD } from "../format.ts";
 import { buildCreateCalls } from "../gifts/calls.ts";
 import { amountProblem, expiryFrom, oneStockMix, ratiosToBps, type MixLeg } from "../gifts/mix.ts";
 import { CASH, NETWORK_NAME } from "../network.ts";
+import {
+  DEFAULT_SELL_SLIPPAGE_BPS,
+  LIMIT_NOTE,
+  MARKET_CLOSED_NOTE,
+  MAX_OPEN_ORDERS,
+  SELL_SWITCH_ON_NOTE,
+  accountOf,
+  cancelOrdersCalls,
+  expiresAtFor,
+  isExpired,
+  limitOrderCalls,
+  limitPriceLabel,
+  limitUsdcOut,
+  limitVsPriceBps,
+  marketSellCalls,
+  vsPriceLabel,
+  walletOrderNeed,
+  type OpenOrder,
+  type SellAccount,
+} from "../sell.ts";
 import { DEFAULT_SLOT, MARKET_TZ, nextSlot, slotLabel } from "../slots.ts";
 import type { Position } from "../usePortfolio.ts";
 import type { Call } from "../useTx.ts";
@@ -54,21 +74,16 @@ import { confirmSuffixOf } from "./recipient.ts";
  * - Each asset's own decimals are used everywhere; nothing assumes 8.
  * - checkCalls() refuses any call to, or address argument for, anything outside the allowlist.
  * - Cash is USDG (lib/network.ts CASH, 6 decimals); every amount on a card is labelled with CASH.symbol.
- * - There is no sell route on Robinhood Chain yet: a sell is refused with a pointer to withdraw instead.
+ * - Sells and limit sell orders use the Sell page's own builders (lib/sell.ts). The cash only goes to the
+ *   person's own vault or wallet, and the vault's sell switch only ever names the deployed SellRouter.
  */
 
 export const CARD_TTL_SEC = 120;
 export const CARD_CAP_LABEL = `${fmtUsdc(CARD_CAP_UNITS, 0)} ${CASH.symbol}`;
 export const SEND_CAP_LABEL = `${fmtUsdc(SEND_CAP_UNITS, 0)} ${CASH.symbol}`;
 
-/**
- * The one answer to "sell": SaveEZ has no sell route on Robinhood Chain yet (no sell desk), so the asset
- * is withdrawn to the person's own wallet and sold from there. Shared by the card, /sell and the lead-in.
- */
-export function sellUnavailable(assetName?: string): string {
-  const what = assetName ? `your ${assetName}` : "the asset";
-  return `Selling from SaveEZ is not available on ${NETWORK_NAME} yet. Withdraw ${what} to your wallet, then sell it from there.`;
-}
+/** Before SellRouter is deployed on this network: selling from chat (and anywhere) opens at launch. */
+export const SELLING_NOT_LIVE = `Selling opens once ${BRAND.name}'s sell contract is live on ${NETWORK_NAME}. Until then you can withdraw an asset to your wallet.`;
 
 export type PositionLike = Pick<Position, "asset" | "price" | "idle" | "wallet" | "collateral" | "debt" | "fee" | "liquidity" | "transfersPaused" | "recurring">;
 
@@ -118,6 +133,26 @@ export type BuildContext = {
   recipient?: RecipientInfo;
   /** Gift reads: cash (USDG) allowance to the GiftBox, the surprise mix picked in the browser, research ready. */
   gift?: { allowance: bigint; surprise?: MixLeg[]; researchReady?: boolean };
+  /** Selling reads (SellRouter, PriceGuard) for sell, limit_sell and cancel_order. */
+  sell?: SellContext;
+};
+
+/** What a sell, limit sell or cancel card needs from the chain (lib/chat/usePlan.ts reads it). */
+export type SellContext = {
+  /** EmployeeVault.isSellRouter(SELL_ROUTER) for the person's vault (false without a vault). */
+  vaultSellOn: boolean;
+  /** Wallet allowance of each token to SellRouter, keyed by lower-case token address. A missing token reads as 0. */
+  walletAllowances: Record<string, bigint>;
+  /** The person's open orders (SellRouter.openOrdersOf). */
+  openOrders: OpenOrder[];
+  /** SellRouter.keeperAllowed(person). */
+  keeperAllowed?: boolean;
+  /**
+   * For a market sale: PriceGuard reads for exactly `amount` tokens. `minUsdcOut` is PriceGuard.minUsdcOut
+   * at the default 1% price limit, undefined when PriceGuard refused the price (market closed, oracle
+   * paused). `valueUsdc` is PriceGuard.quoteUsdc (the value at the reference price, display only).
+   */
+  quote?: { amount: bigint; minUsdcOut?: bigint; valueUsdc?: bigint; /** The network did not answer (not a price refusal). */ readFailed?: boolean };
 };
 
 export type Row = { label: string; value: string };
@@ -161,9 +196,9 @@ export type Plan = {
   /** Page that can finish a handed-off action. */
   link?: { href: string; label: string };
   /**
-   * On a sell: the most the person could borrow against the same asset instead (`usdc`), and `offer`,
+   * On a sell from the vault of an asset that can back a loan: the sale's value (`usdc`), and `offer`,
    * the largest amount a Mid risk borrow card accepts right now (0 if none). Only used for the "Borrow
-   * instead" option chip. Never set while selling has no route on Robinhood Chain (every sell is refused).
+   * instead" option chip.
    */
   borrowInstead?: { asset: string; usdc: bigint; offer: bigint };
   /** On a gift: the recipient's SaveEZ ID or username as asked, so the card can show their name. */
@@ -240,7 +275,9 @@ function resolveAmount(params: { amount: string; unit: "percent" | "tokens" | "u
  * own vault. The zero address is never on it (a contract that is not deployed yet is ZERO).
  */
 function allowlist(ctx: BuildContext) {
-  const contracts = new Set([ADDR.cash, ADDR.router, ADDR.factory, ...(GIFT_BOX ? [GIFT_BOX] : []), ...ASSETS.map((a) => a.token)].map((x) => x.toLowerCase()));
+  const contracts = new Set(
+    [ADDR.cash, ADDR.router, ADDR.factory, ...(GIFT_BOX ? [GIFT_BOX] : []), ...(SELL_ROUTER ? [SELL_ROUTER] : []), ...ASSETS.map((a) => a.token)].map((x) => x.toLowerCase()),
+  );
   if (ctx.vault) contracts.add(ctx.vault.toLowerCase());
   if (ctx.predictedVault) contracts.add(ctx.predictedVault.toLowerCase());
   contracts.delete(ZERO.toLowerCase());
@@ -280,7 +317,7 @@ export function checkCalls(calls: Call[], ctx: BuildContext, extra: readonly Add
 }
 
 /** Actions with no card limit: they only lower risk or bring money back to the person's own wallet. */
-const UNCAPPED: ReadonlySet<Intent["action"]> = new Set(["repay", "unlock", "withdraw", "stop_earning", "cancel_plan"]);
+const UNCAPPED: ReadonlySet<Intent["action"]> = new Set(["repay", "unlock", "withdraw", "stop_earning", "cancel_plan", "cancel_order"]);
 
 /** The most a card of this action may move, or undefined for no limit. */
 export const capFor = (action: Intent["action"]): bigint | undefined => (action === "send" ? SEND_CAP_UNITS : UNCAPPED.has(action) ? undefined : CARD_CAP_UNITS);
@@ -488,15 +525,216 @@ function withdrawCash(params: { amount: string; unit: "percent" | "tokens" | "us
   );
 }
 
+const PLACE: Record<SellAccount, string> = { vault: "your vault", wallet: "your wallet" };
+
 /**
- * A sell is always refused: SaveEZ has no sell route on Robinhood Chain (there is no sell desk,
- * ADDR.sellDesk is zero). The answer points to withdrawing the asset to the wallet, where the
- * person can sell it themselves, and to borrowing instead when the asset can back a loan.
+ * Tokens a sale of `params` takes from `from`: a percent of what is free there (vault: free stock only,
+ * never collateral, which SellRouter cannot sell; wallet: the wallet balance), a number of tokens, or a
+ * cash value at the reference price (rounded up). Plain words when it does not fit. Exported so the
+ * card's chain reads (usePlan) quote exactly the amount the card then sells.
  */
-function sell(params: { asset: string }): BuildResult {
-  const a = assetBySymbol(params.asset);
-  if (!a) return refuse("That asset is not available.");
-  return refuse(`${sellUnavailable(a.name)}${a.borrowable ? ` You could also borrow ${CASH_SYM} against it and keep the position.` : ""}`);
+export function sellAmount(params: { amount: string; unit: "percent" | "tokens" | "usdc" }, pos: PositionLike, from: SellAccount): bigint | string {
+  const a = pos.asset;
+  const free = from === "vault" ? pos.idle : pos.wallet;
+  let out: bigint;
+  if (params.unit === "percent") {
+    const bps = parseAmount(params.amount, 2);
+    if (bps <= 0n || bps > 10_000n) return "The percent must be between 0 and 100.";
+    out = bps === 10_000n ? free : (free * bps) / 10_000n;
+  } else if (params.unit === "tokens") {
+    out = parseAmount(params.amount, a.decimals);
+  } else {
+    if (!pos.price) return `There is no price for ${a.name} right now.`;
+    const want = parseUsdc(params.amount);
+    out = assetForUsdc(want, pos.price, a.decimals);
+    if (assetValue(out, pos.price, a.decimals) < want) out += 1n;
+  }
+  if (free <= 0n) {
+    if (from === "vault" && pos.collateral > 0n) return `All your ${a.name} in your vault is locked for borrowing. Locked stock is never sold: unlock it first.`;
+    return `You have no ${a.name} in ${PLACE[from]}.`;
+  }
+  if (out <= 0n) return "Enter an amount above zero.";
+  if (out > free) {
+    return from === "vault" && pos.collateral > 0n
+      ? `Only ${amt(free, a)} in your vault is free. The rest is locked for borrowing and is never sold.`
+      : `You have ${amt(free, a)} in ${PLACE[from]}.`;
+  }
+  return out;
+}
+
+/** Shared checks of a sale or an order: the asset, its position, the source and the selling reads. */
+function sellBasics(asset: string, from: SellAccount, ctx: BuildContext): { a: Asset; pos: PositionLike; sell: SellContext } | string {
+  if (!SELL_ROUTER) return SELLING_NOT_LIVE;
+  const a = assetBySymbol(asset);
+  if (!a) return "That asset is not available.";
+  const pos = ctx.positions.find((p) => p.asset.symbol === a.symbol);
+  if (!pos) return "That asset is not available.";
+  if (pos.transfersPaused) return `Transfers of ${a.name} are paused by the issuer right now, so it cannot be sold. Nothing is lost: it is still yours.`;
+  if (from === "vault" && !ctx.vault) return "You have no vault yet, so there is nothing in it to sell.";
+  if (!ctx.sell) return "Could not read your selling settings just now. Try again in a moment.";
+  return { a, pos, sell: ctx.sell };
+}
+
+const allowanceOf = (sell: SellContext, token: Address) => sell.walletAllowances[token.toLowerCase()] ?? 0n;
+
+/** Rows and notes about the steps before a sale: the vault switch, or the exact wallet approval. */
+function prereqLines(a: Asset, amount: bigint, from: SellAccount, sell: SellContext): { rows: Row[]; notes: string[] } {
+  if (from === "vault") {
+    return sell.vaultSellOn
+      ? { rows: [], notes: [] }
+      : { rows: [{ label: "Selling for your vault", value: "Switched on by this card. It stays on until you switch it off on the Sell page" }], notes: [SELL_SWITCH_ON_NOTE] };
+  }
+  const need = walletOrderNeed(sell.openOrders, a.token) + amount;
+  if (allowanceOf(sell, a.token) >= need) return { rows: [], notes: [] };
+  return {
+    rows: [{ label: "Wallet approval", value: `Set to exactly ${amt(need, a)} for ${BRAND.name}'s sell contract` }],
+    notes: need > amount ? ["The wallet approval covers this sale plus your other open wallet orders, so they can still fill."] : [],
+  };
+}
+
+type SellParams = { asset: string; amount: string; unit: "percent" | "tokens" | "usdc"; from?: SellAccount; cash_to?: SellAccount };
+
+/** Sell now at market (SellRouter.sell), with the Sell page's own builder. */
+function sell(params: SellParams, ctx: BuildContext): BuildResult {
+  const from = params.from ?? "vault";
+  const cashTo = params.cash_to ?? from;
+  const base = sellBasics(params.asset, from, ctx);
+  if (typeof base === "string") return refuse(base);
+  const { a, pos, sell: s } = base;
+  const amount = sellAmount(params, pos, from);
+  if (typeof amount === "string") return refuse(amount);
+  if (!s.quote || s.quote.amount !== amount) return refuse("Your balances changed while the card was made. Ask again.");
+  if (s.quote.readFailed) return refuse(`Could not read the price of ${a.name} just now. Try again in a moment.`);
+  const min = s.quote.minUsdcOut;
+  if (min === undefined || min <= 0n) return refuse(`${MARKET_CLOSED_NOTE} Nothing was prepared. You can place a limit sell order instead, which waits for your price.`);
+  const value = s.quote.valueUsdc ?? (pos.price ? assetValue(amount, pos.price, a.decimals) : min);
+  const calls = marketSellCalls(
+    { asset: a, amount, slippageBps: DEFAULT_SELL_SLIPPAGE_BPS, minUsdcOut: min, source: from, proceedsTo: cashTo },
+    { source: from, vault: ctx.vault, vaultSellOn: s.vaultSellOn, walletAllowance: allowanceOf(s, a.token), openOrders: s.openOrders },
+  );
+  const pre = prereqLines(a, amount, from, s);
+  const offer = from === "vault" && a.borrowable ? maxBorrowAt(pos, ctx, "mid") : 0n;
+  return finish(
+    {
+      action: "sell",
+      title: `Sell ${a.name}`,
+      headline: `You sell ${amt(amount, a)} (${a.name}) for at least ${usd(min)}`,
+      destination: cashTo === "vault" ? ownVault(ctx) : ownWallet(ctx),
+      rows: [
+        { label: "You sell", value: `${amt(amount, a)} from ${PLACE[from]}` },
+        { label: "Worth about", value: `${usd(value)} at the reference price${pos.price ? ` (${dollars(pos.price / 100n)} each)` : ""}` },
+        { label: "You get at least", value: `${usd(min)}, after the exchange fee and a ${fmtPct(DEFAULT_SELL_SLIPPAGE_BPS)} price limit` },
+        { label: `${CASH_SYM} goes to`, value: PLACE[cashTo] },
+        ...pre.rows,
+      ],
+      fee: "None: selling is free. The exchange's own pool fee is already inside the minimum.",
+      receiverLabel: cashTo === "vault" ? "The cash goes into your own vault, controlled only by your wallet" : "The cash goes to your wallet",
+      notes: [...pre.notes, ...(from === "vault" ? ["Stock locked for borrowing is never sold."] : []), "If the exchange would pay less than the minimum, nothing is sold."],
+      calls,
+      usdcValue: value,
+      doneMessage: `Sold. The ${CASH_SYM} is in ${PLACE[cashTo]}.`,
+      ...(offer > 0n ? { borrowInstead: { asset: a.symbol, usdc: value, offer } } : {}),
+    },
+    ctx,
+  );
+}
+
+type LimitParams = { asset: string; amount: string; unit: "percent" | "tokens"; price: string; from?: SellAccount; cash_to?: SellAccount; expires_days?: number };
+
+/** A limit sell order (SellRouter.placeOrder), with the Sell page's own builder. */
+function limitSell(params: LimitParams, ctx: BuildContext): BuildResult {
+  const from = params.from ?? "vault";
+  const cashTo = params.cash_to ?? from;
+  const base = sellBasics(params.asset, from, ctx);
+  if (typeof base === "string") return refuse(base);
+  const { a, pos, sell: s } = base;
+  const limitPrice = parseUsdc(params.price);
+  if (limitPrice <= 0n) return refuse("Enter a price above zero.");
+  const amount = sellAmount(params, pos, from);
+  if (typeof amount === "string") return refuse(amount);
+  if (s.openOrders.length >= MAX_OPEN_ORDERS) return refuse(`You have ${MAX_OPEN_ORDERS} open orders, the most allowed. Cancel one first.`);
+  const total = limitUsdcOut(amount, limitPrice, a.decimals);
+  if (total < 10_000n) return refuse("That order is too small: it would get less than one cent.");
+  const days = Math.min(Math.max(0, Math.floor(params.expires_days ?? 0)), 365);
+  const expiresAt = expiresAtFor(days, ctx.nowSec);
+  const vs = limitVsPriceBps(limitPrice, pos.price);
+  const calls = limitOrderCalls(
+    { asset: a, amount, limitPrice, slippageBps: DEFAULT_SELL_SLIPPAGE_BPS, expiresAt, source: from, proceedsTo: cashTo },
+    { source: from, vault: ctx.vault, vaultSellOn: s.vaultSellOn, walletAllowance: allowanceOf(s, a.token), openOrders: s.openOrders },
+  );
+  const pre = prereqLines(a, amount, from, s);
+  const keeperOn = s.keeperAllowed !== false;
+  return finish(
+    {
+      action: "limit_sell",
+      title: `Limit sell: ${a.name}`,
+      headline: `You sell ${amt(amount, a)} (${a.name}) once it reaches ${limitPriceLabel(limitPrice)} each`,
+      destination: cashTo === "vault" ? ownVault(ctx) : ownWallet(ctx),
+      rows: [
+        { label: "Sell", value: `${amt(amount, a)} from ${PLACE[from]}, all at once` },
+        { label: "Your price", value: `${limitPriceLabel(limitPrice)} per share` },
+        ...(pos.price ? [{ label: "Price now", value: `${dollars(pos.price / 100n)}${vs !== undefined ? `, so yours is ${vsPriceLabel(vs)}` : ""}` }] : []),
+        { label: "You get at least", value: `${usd(total)} when it fills` },
+        { label: "Expires", value: expiresAt === 0 ? "Never: it stays open until it fills or you cancel it" : `${nyDay(expiresAt)} (in ${days} ${days === 1 ? "day" : "days"})` },
+        { label: `${CASH_SYM} goes to`, value: PLACE[cashTo] },
+        { label: "Who fills it", value: keeperOn ? `The ${BRAND.name} keeper, or you` : "You, or an executor you approved (the keeper is switched off)" },
+        ...pre.rows,
+      ],
+      fee: "None: selling is free. The exchange's own pool fee is paid from the sale.",
+      receiverLabel: cashTo === "vault" ? "When it fills, the cash goes into your own vault" : "When it fills, the cash goes to your wallet",
+      notes: [
+        LIMIT_NOTE,
+        ...(vs !== undefined && vs <= 0 ? ["Your price is at or below the price now, so it can fill right away at about the market price (never below your price)."] : []),
+        ...pre.notes,
+        "Nothing is sold while the market is closed. You can cancel the order any time.",
+      ],
+      calls,
+      usdcValue: total,
+      doneMessage: "Limit sell order placed.",
+    },
+    ctx,
+  );
+}
+
+/** Cancel open limit sell orders for one asset or all of them, lowering wallet approvals they no longer need. */
+function cancelOrder(params: { asset: string }, ctx: BuildContext): BuildResult {
+  if (!SELL_ROUTER) return refuse(SELLING_NOT_LIVE);
+  if (!ctx.sell) return refuse("Could not read your orders just now. Try again in a moment.");
+  const s = ctx.sell;
+  const a = params.asset === "all" ? undefined : assetBySymbol(params.asset);
+  if (params.asset !== "all" && !a) return refuse("That asset is not available.");
+  const orders = s.openOrders.filter((o) => !a || o.stock.toLowerCase() === a.token.toLowerCase());
+  if (orders.length === 0) return refuse(a ? `You have no open sell orders for ${a.name}.` : "You have no open sell orders.");
+  const calls = cancelOrdersCalls(
+    orders.map((o) => o.id),
+    s.openOrders,
+    (token) => s.walletAllowances[token.toLowerCase()],
+  );
+  const shown = orders.slice(0, 5).map((o) => {
+    const asset = ASSETS.find((x) => x.token.toLowerCase() === o.stock.toLowerCase());
+    const what = asset ? amt(o.amount, asset) : "an asset";
+    return { label: `Order ${o.id}`, value: `Sell ${what} at ${limitPriceLabel(o.limitPrice)} each, from ${PLACE[accountOf(o.source)]}${isExpired(o, ctx.nowSec) ? " (expired)" : ""}` };
+  });
+  const n = orders.length;
+  return finish(
+    {
+      action: "cancel_order",
+      title: n === 1 ? "Cancel a sell order" : `Cancel ${n} sell orders`,
+      headline: `You cancel ${n === 1 ? "one open sell order" : `${n} open sell orders`}${a ? ` for ${a.name}` : ""}`,
+      destination: { kind: "none" },
+      rows: [...shown, ...(n > shown.length ? [{ label: "And", value: `${n - shown.length} more` }] : [])],
+      fee: "None.",
+      receiverLabel: "Nothing is sent anywhere",
+      notes: [
+        "Nothing is sold. Your tokens stay where they are.",
+        ...(calls.length > 1 ? ["Your wallet approval for selling is lowered to what your other open orders still need."] : []),
+      ],
+      calls,
+      usdcValue: 0n,
+      doneMessage: n === 1 ? "Order cancelled." : "Orders cancelled.",
+    },
+    ctx,
+  );
 }
 
 function withdraw(params: { asset: string; amount: string; unit: "percent" | "tokens" | "usdc" }, ctx: BuildContext): BuildResult {
@@ -1031,7 +1269,11 @@ export function buildPlan(intent: Intent, ctx: BuildContext): BuildResult {
     case "cancel_plan":
       return cancel(intent.params, ctx);
     case "sell":
-      return sell(intent.params);
+      return sell(intent.params, ctx);
+    case "limit_sell":
+      return limitSell(intent.params, ctx);
+    case "cancel_order":
+      return cancelOrder(intent.params, ctx);
     case "withdraw":
       return withdraw(intent.params, ctx);
     case "borrow":

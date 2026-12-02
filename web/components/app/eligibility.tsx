@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { useGeo } from "@/components/geo-notice";
 import { Notice } from "@/components/ui";
 import { ATTESTATION_EVENT, hasAttested } from "@/lib/attestation";
+import { JURISDICTION_ENFORCED } from "@/lib/network";
 
 function subscribe(onChange: () => void) {
   window.addEventListener(ATTESTATION_EVENT, onChange);
@@ -42,7 +43,9 @@ export function useBuyEligibility(address: string | undefined) {
   return {
     attested,
     geoBlocked,
-    canBuy: !!address && attested && !geoBlocked,
+    // Testnet (JURISDICTION_ENFORCED false): test tokens are not securities, so nothing waits on the
+    // attestation or the country there. Mainnet unchanged.
+    canBuy: !!address && (!JURISDICTION_ENFORCED || (attested && !geoBlocked)),
   };
 }
 
@@ -51,19 +54,16 @@ export function useBuyEligibility(address: string | undefined) {
  * a blocked visitor gets one short line here; a wallet without the attestation is sent to /start.
  */
 export function EligibilityNotice({ address, attested, geoBlocked }: { address: string | undefined; attested: boolean; geoBlocked: boolean }) {
-  if (!address) return null;
+  // Not used on the Sell page: selling is an exit and is never blocked (lib/tx-eligibility.ts).
+  if (!address || !JURISDICTION_ENFORCED) return null;
   if (geoBlocked)
-    return (
-      <Notice tone="danger">
-        Buying and new plans are off in your country. You can still cancel plans, take cash back and claim salary as cash.
-      </Notice>
-    );
+    return <Notice tone="danger">Buying and new plans are off in your country. You can still sell, cancel plans, take cash back and claim salary as cash.</Notice>;
   if (attested) return null;
   return (
     <Notice tone="warn">
-      Before your first buy, confirm you are not a US person and not in a restricted country.{" "}
-      <Link href="/start" className="font-bold underline decoration-2 underline-offset-4">
-        Confirm on the start page
+      <p>Before your first buy, confirm you are not a US person and not in a restricted country.</p>
+      <Link href="/start" className="hit mt-1 inline-block font-semibold text-ink underline underline-offset-4 hover:text-brand-ink">
+        Confirm where you live
       </Link>
     </Notice>
   );

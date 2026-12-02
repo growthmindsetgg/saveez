@@ -1,48 +1,189 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import type { RouterId, RouterQuote, StockAggregate } from "@/lib/server/aggregator/types";
-import { Badge, Button, Card, Notice, Stat, cx } from "@/components/ui";
+import type { RefPrice, RouterId, RouterQuote, StockAggregate } from "@/lib/server/aggregator/types";
+import { Badge, Button, Card, LabelTip, Notice, Stat, buttonClass, cx } from "@/components/ui";
 import { fetchMarket } from "./api";
 import { BuyPanel } from "./buy-panel";
-import { Freshness, ImpactValue, LiquidityMeter, Premium, Sources, TierBadges } from "./bits";
-import { DetailBodySkeleton, DetailHeader, LeadSkeleton, STAT_GRID, SUMMARY_ROW, VENUE_ROW } from "./detail-skeleton";
-import { CHAIN_LABEL, TIER_TIP, fmtCount, fmtSignedPct, fmtSignedPctPoints, fmtTokens, fmtUsd, fmtUsdShort, marketToken } from "./format";
+import { BuyOffNotice, Change, ImpactValue, LiquidityMeter, Premium, Sources, TierBadge } from "./bits";
+import { DETAIL_GRID, DetailBodySkeleton, DetailHeader, HERO_CARD, HERO_STATS, LeadSkeleton, SUMMARY_ROW, VENUE_ROW } from "./detail-skeleton";
+import { CHAIN_LABEL, MARKET_CLOSED_NOTE, NONE, fmtCount, fmtSignedPct, fmtTokens, fmtUsd, fmtUsdShort, isSipTier, marketToken, tierTip } from "./format";
+import { BRAND } from "@/lib/brand";
+import { SELL_ROUTER, SIP_FEE_BPS, assetBySymbol, feeLabel } from "@/lib/contracts";
+import { CASH, IS_TESTNET } from "@/lib/network";
 
 function shortAddress(a: string) {
   return `${a.slice(0, 6)}…${a.slice(-4)}`;
 }
 
+/* ------------------------------------------------------------------------------------------------
+   Price card (MK-5): one hero figure with its signed 24h change and how fresh the feed is, then four
+   secondary stats. Everything else lives in the venue table and the token facts.
+------------------------------------------------------------------------------------------------ */
+
+/** "Market closed, last price from Fri" when the market is closed: a normal state, never a warning. */
+function FeedState({ reference }: { reference: RefPrice | null }) {
+  if (!reference) {
+    return <p className="text-small text-muted">No Chainlink price feed for this token.</p>;
+  }
+  const f = reference.freshness;
+  const lower = f.label.charAt(0).toLowerCase() + f.label.slice(1);
+  if (!f.marketOpen) {
+    return (
+      <p className="flex items-start gap-2 text-small text-muted">
+        <svg aria-hidden viewBox="0 0 16 16" width="16" height="16" className="mt-px shrink-0 text-ink-soft">
+          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+        <span>
+          <span className="font-medium text-ink">{f.label.replace("price from", "last price from")}.</span> {MARKET_CLOSED_NOTE}
+        </span>
+      </p>
+    );
+  }
+  return (
+    <p className={cx("flex items-center gap-2 text-small font-medium", f.fresh ? "text-ink" : "text-warn")}>
+      <span aria-hidden className={cx("h-2 w-2 shrink-0 rounded-full", f.fresh ? "bg-grow" : "bg-warn")} />
+      {f.fresh ? `Market open. Chainlink feed ${lower}.` : `Market open, but the Chainlink feed is late: ${lower}.`}
+    </p>
+  );
+}
+
+function PriceCard({ m }: { m: StockAggregate }) {
+  const ref = m.reference;
+  const dex = m.dex;
+  const best = m.bestAny;
+  const price = best?.effPrice ?? dex?.priceUsd ?? ref?.price ?? null;
+  const label = best ? "Best price" : dex?.priceUsd ? "DEX price" : "Chainlink price";
+  const tip = best
+    ? `The most ${m.ticker} any venue gives for a ${best.sizeUsd.toLocaleString("en-US")} USDG buy right now, before gas. Best venue: ${best.routerName}.`
+    : dex?.priceUsd
+      ? "The last trade price on Robinhood Chain's DEX pools. No venue quoted a buy."
+      : "The token's Chainlink price feed. No venue quoted a buy and there is no DEX price.";
+  return (
+    <section aria-label={`${m.ticker} price`} className={HERO_CARD}>
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+        <div className="min-w-0">
+          <p className="text-caption font-medium text-muted">
+            <LabelTip label={best ? `${label}, ${best.sizeUsd.toLocaleString("en-US")} USDG buy` : label} tip={tip} />
+          </p>
+          <p className="figure mt-2 text-display-2 text-ink">{fmtUsd(price)}</p>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 text-small">
+            <Change pct={dex?.change24hPct} />
+            <span className="text-muted">{dex?.change24hPct === null || dex?.change24hPct === undefined ? "24h change not known" : "in 24h"}</span>
+          </p>
+        </div>
+        <div className="max-w-md">
+          <FeedState reference={ref} />
+        </div>
+      </div>
+      <div className={HERO_STATS}>
+        <Stat
+          label="Chainlink price"
+          value={fmtUsd(ref?.price)}
+          hint={ref ? ref.freshness.label : "No price feed"}
+          tip="The token's Chainlink feed on Robinhood Chain. Stock feeds keep the last close while the US market is closed."
+        />
+        <Stat label="vs Chainlink" value={<Premium value={best?.premiumPct} />} hint={m.venues ? `${m.venues} venues quoted` : "No quotes"} tip="The best price compared with the Chainlink feed. Plus means you pay more than the feed." />
+        <Stat label="Pool liquidity" value={fmtUsdShort(dex?.liquidityUsd)} hint={<LiquidityMeter liquidity={m.liquidity} />} tip="Money in the token's DEX pools. Deep means a 1,000 USDG buy barely moves the price." />
+        <Stat label="24h volume" value={fmtUsdShort(dex?.volume24hUsd)} hint={dex ? (dex.source === "hoodscan" ? "HoodScan" : `Snapshot ${dex.updatedAt.slice(0, 10)}`) : "Not known"} />
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------------
+   What you can do with it: the tier, and "Start a SIP" only where a SIP is possible.
+------------------------------------------------------------------------------------------------ */
+
+function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
+  const t = m.token;
+  const asset = assetBySymbol(m.ticker);
+  const sip = isSipTier(t.tier);
+  return (
+    <Card title={`Invest in ${m.ticker}`} badge={<TierBadge tier={t.tier} borrowUsable={t.borrowUsable} withTip />}>
+      {sip && asset ? (
+        <div className="space-y-4">
+          <p className="text-small text-ink-soft">
+            Buy a fixed amount on a schedule. Each buy goes into your own vault, which only you control.
+            {t.borrowUsable && " You can also borrow against it later instead of selling."}
+          </p>
+          {IS_TESTNET && (
+            <p className="text-small text-muted">
+              On the test network this buys {asset.symbol}, a test token, with test {CASH.symbol}. It has no value.
+            </p>
+          )}
+          <Link href={`/invest?asset=${encodeURIComponent(asset.symbol)}`} className={buttonClass(primary ? "primary" : "ink", "lg", "w-full")}>
+            Start a SIP
+          </Link>
+          <p className="text-caption text-muted">
+            {SIP_FEE_BPS > 0n ? `SIP fee ${feeLabel(SIP_FEE_BPS)} of each recurring buy. ` : ""}You choose {asset.symbol} on the Invest page. Not investment advice.
+          </p>
+        </div>
+      ) : sip ? (
+        <p className="text-small text-ink-soft">
+          {IS_TESTNET
+            ? `${m.ticker} meets the SIP rules, but it is not one of the test tokens on this network. Try a test token on Invest instead.`
+            : `${m.ticker} meets the SIP rules. Recurring buys open when SaveEZ launches on ${CHAIN_LABEL}.`}{" "}
+          {IS_TESTNET && (
+            <Link href="/invest" className="hit font-semibold text-brand-ink underline underline-offset-2">
+              See test tokens
+            </Link>
+          )}
+        </p>
+      ) : (
+        <div className="space-y-2 text-small text-ink-soft">
+          <p className="font-medium text-ink">Not available for SIPs.</p>
+          <p>{tierTip(t.tier, t.borrowUsable)}</p>
+          <p className="text-muted">
+            SaveEZ only runs recurring buys where it can check every buy against a Chainlink price and a deep pool, so a buy never fills at a bad price while you are away.
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Venues (MK-7: the venue column sticks on phones while the prices scroll)
+------------------------------------------------------------------------------------------------ */
+
 function QuoteCell({ q, decimals, best }: { q: RouterQuote | undefined; decimals: number; best: boolean }) {
-  if (!q) return <span className="text-muted">–</span>;
-  if (!q.ok) return <span className="text-[12.5px] text-muted">{q.reason === "Needs key" ? "Needs key" : q.reason === "Not checked" ? "Not checked" : "No quote"}</span>;
+  if (!q) return <span className="text-muted">{NONE}</span>;
+  if (!q.ok) return <span className="text-caption text-muted">{q.reason === "Needs key" ? "Needs key" : q.reason === "Not checked" ? "Not checked" : "No quote"}</span>;
   return (
     <span className="inline-flex flex-col items-end">
-      <span className={cx("font-display tabular-nums", best ? "text-ink" : "text-ink-soft")}>{fmtUsd(q.effPrice)}</span>
-      <span className="text-[11.5px] tabular-nums text-muted">{fmtTokens(q.amountOut ?? "0", decimals, 4)} tokens</span>
+      <span className={cx("figure", best ? "text-ink" : "text-ink-soft")}>{fmtUsd(q.effPrice)}</span>
+      <span className="text-caption tabular-nums text-muted">{fmtTokens(q.amountOut ?? "0", decimals, 4)} tokens</span>
     </span>
   );
 }
 
+const V_TH = "h-10 whitespace-nowrap border-b border-line px-3 text-caption font-medium text-muted";
+const V_TD = "px-3 text-small";
+const STICKY_COL = "sticky left-0 z-[1] bg-surface border-r border-line-soft sm:border-r-0";
+const V_LINES = "[&>*]:border-b [&>*]:border-line-soft";
+
 /** Every venue's quote side by side, one column per size. Prices are computed from the amounts, never from a venue's own dollar figures. */
-function VenueTable({ m }: { m: StockAggregate }) {
+function VenueTable({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
   const routers: RouterId[] = [];
   for (const s of m.sizes) for (const q of s.quotes) if (!routers.includes(q.router)) routers.push(q.router);
   const any = (r: RouterId) => m.sizes.map((s) => s.quotes.find((q) => q.router === r)).find(Boolean)!;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px] text-[13px]">
+    <div role="region" aria-label="Prices by venue" tabIndex={0} className="overflow-x-auto">
+      <table className="w-full min-w-[560px] border-separate border-spacing-0">
         <thead>
-          <tr className="border-b border-line text-left text-[12px] text-muted">
-            <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
+          <tr className="text-left">
+            <th scope="col" className={cx(V_TH, STICKY_COL, "pl-4 sm:pl-5")}>
               Venue
             </th>
             {m.sizes.map((s) => (
-              <th scope="col" key={s.sizeUsd} className="px-3 py-2 text-right font-semibold">
+              <th scope="col" key={s.sizeUsd} className={cx(V_TH, "text-right")}>
                 <span className="tabular-nums">{s.sizeUsd.toLocaleString("en-US")}</span> USDG
               </th>
             ))}
-            <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
+            <th scope="col" className={cx(V_TH, "pr-4 sm:pr-5")}>
               Notes
             </th>
           </tr>
@@ -51,44 +192,46 @@ function VenueTable({ m }: { m: StockAggregate }) {
           {routers.map((r) => {
             const first = any(r);
             return (
-              <tr key={r} className={cx("border-b border-line-soft last:border-0", VENUE_ROW)}>
-                <th scope="row" className="px-4 py-2 text-left font-bold text-ink sm:px-5">
+              <tr key={r} className={V_LINES}>
+                <th scope="row" className={cx(V_TD, VENUE_ROW, STICKY_COL, "pl-4 text-left font-semibold text-ink sm:pl-5")}>
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {first.routerName}
-                    {m.sizes.some((s) => s.best?.router === r) && <Badge tone="brand">Best</Badge>}
-                    {first.buildable && m.token.buyable && <Badge tone="grow">Buy here</Badge>}
+                    {m.sizes.some((s) => s.best?.router === r) && <Badge>Best</Badge>}
+                    {buyEnabled && first.buildable && m.token.buyable && <Badge tone="grow">Buy here</Badge>}
                   </span>
                 </th>
                 {m.sizes.map((s) => (
-                  <td key={s.sizeUsd} className="px-3 py-2 text-right">
+                  <td key={s.sizeUsd} className={cx(V_TD, VENUE_ROW, "text-right")}>
                     <QuoteCell q={s.quotes.find((x) => x.router === r)} decimals={m.token.decimals} best={s.best?.router === r} />
                   </td>
                 ))}
-                <td className="px-4 py-2 text-[12px] text-muted sm:px-5">{first.ok ? first.feeNote : first.reason === "Needs key" ? "Set an API key to compare." : "Compare only."}</td>
+                <td className={cx(V_TD, VENUE_ROW, "pr-4 text-caption text-muted sm:pr-5")}>
+                  {first.ok ? first.feeNote : first.reason === "Needs key" ? "Set an API key to compare." : "Compare only."}
+                </td>
               </tr>
             );
           })}
-          <tr className={cx("border-t border-line text-[12px] text-muted", SUMMARY_ROW)}>
-            <th scope="row" className="px-4 py-2 text-left font-semibold sm:px-5">
-              Impact vs DEX price
+          <tr className="text-caption text-muted">
+            <th scope="row" className={cx(V_TD, SUMMARY_ROW, STICKY_COL, "pl-4 text-left text-caption font-medium sm:pl-5")}>
+              <LabelTip label="Impact vs DEX price" tip="How much worse than the DEX price a buy of this size fills. 'snapshot' means a recorded on-chain quote, not live." />
             </th>
             {m.sizes.map((s) => (
-              <td key={s.sizeUsd} className="px-3 py-2 text-right">
-                {s.impactPct === null ? "–" : <ImpactValue impact={{ pct: s.impactPct, source: "live" }} />}
+              <td key={s.sizeUsd} className={cx(V_TD, SUMMARY_ROW, "text-right")}>
+                {s.impactPct === null ? <span className="text-muted">{NONE}</span> : <ImpactValue impact={{ pct: s.impactPct, source: "live" }} />}
               </td>
             ))}
-            <td className="px-4 py-2 sm:px-5" />
+            <td className={cx(V_TD, SUMMARY_ROW)} />
           </tr>
-          <tr className={cx("text-[12px] text-muted", SUMMARY_ROW)}>
-            <th scope="row" className="px-4 py-2 text-left font-semibold sm:px-5">
-              Best vs reference
+          <tr className="text-caption text-muted">
+            <th scope="row" className={cx(V_TD, SUMMARY_ROW, STICKY_COL, "border-t border-line-soft pl-4 text-left text-caption font-medium sm:pl-5")}>
+              Best vs Chainlink
             </th>
             {m.sizes.map((s) => (
-              <td key={s.sizeUsd} className="px-3 py-2 text-right">
+              <td key={s.sizeUsd} className={cx(V_TD, SUMMARY_ROW, "border-t border-line-soft text-right")}>
                 <Premium value={s.premiumPct} />
               </td>
             ))}
-            <td className="px-4 py-2 sm:px-5" />
+            <td className={cx(V_TD, SUMMARY_ROW, "border-t border-line-soft")} />
           </tr>
         </tbody>
       </table>
@@ -100,85 +243,75 @@ function TokenFacts({ m }: { m: StockAggregate }) {
   const t = m.token;
   return (
     <Card title="About this token" tip="Pinned from SaveEZ's Robinhood asset list. Liquidity, volume and holders come from HoodScan, off-chain.">
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-3 text-small">
         <dt className="text-muted">Tier</dt>
         <dd>
-          <TierBadges tier={t.tier} borrowUsable={t.borrowUsable} />
-          <span className="mt-1 block text-[12px] text-muted">{TIER_TIP[t.tier]}</span>
+          <TierBadge tier={t.tier} borrowUsable={t.borrowUsable} />
+          <span className="mt-1 block text-caption text-muted">{tierTip(t.tier, t.borrowUsable)}</span>
         </dd>
         <dt className="text-muted">Contract</dt>
         <dd>
-          <a href={marketToken(t.address)} target="_blank" rel="noreferrer" className="font-semibold text-ink underline decoration-dotted underline-offset-2 hover:text-brand-ink">
+          <a href={marketToken(t.address)} target="_blank" rel="noreferrer" className="hit font-mono text-caption text-brand-ink underline decoration-brand-ink/30 underline-offset-2 hover:decoration-brand-ink">
             {shortAddress(t.address)}
           </a>{" "}
           <span className="text-muted">on {CHAIN_LABEL}</span>
         </dd>
         <dt className="text-muted">Price feed</dt>
-        <dd>{t.feed?.verified ? "Chainlink, read on chain" : t.feed ? "Feed not confirmed for this token" : "None"}</dd>
+        <dd className="text-ink">{t.feed?.verified ? "Chainlink, read on chain" : t.feed ? "Feed not confirmed for this token" : "None"}</dd>
+        <dt className="text-muted">DEX price</dt>
+        <dd className="figure text-ink">{fmtUsd(m.dex?.priceUsd)}</dd>
         {m.reference247 && (
           <>
             <dt className="text-muted">24/7 feed</dt>
             <dd>
-              <span className="font-display tabular-nums">{fmtUsd(m.reference247.price)}</span> <span className="text-muted">({m.reference247.freshness.label}, information only)</span>
+              <span className="figure text-ink">{fmtUsd(m.reference247.price)}</span> <span className="text-muted">({m.reference247.freshness.label}, information only)</span>
             </dd>
           </>
         )}
         <dt className="text-muted">Shares per token</dt>
-        <dd className="tabular-nums">{t.uiMultiplier ? t.uiMultiplier.toFixed(4) : "–"}</dd>
+        <dd className="tabular-nums text-ink">{t.uiMultiplier ? t.uiMultiplier.toFixed(4) : NONE}</dd>
         <dt className="text-muted">Holders</dt>
-        <dd className="tabular-nums">{fmtCount(m.dex?.holders)}</dd>
+        <dd className="tabular-nums text-ink">{fmtCount(m.dex?.holders)}</dd>
         <dt className="text-muted">DEX pools</dt>
-        <dd className="tabular-nums">{fmtCount(m.dex?.pools)}</dd>
+        <dd className="tabular-nums text-ink">{fmtCount(m.dex?.pools)}</dd>
       </dl>
-      {t.note && <p className="mt-3 text-[12px] leading-relaxed text-muted">{t.note}</p>}
+      {t.note && <p className="mt-4 text-caption text-muted">{t.note}</p>}
     </Card>
   );
 }
 
 function Detail({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
-  const ref = m.reference;
-  const dex = m.dex;
+  // One chartreuse button per view: when the buy panel is live it owns it, and "Start a SIP" goes ink.
+  const buyLive = buyEnabled && m.token.buyable;
+  const held = SELL_ROUTER ? assetBySymbol(m.ticker) : undefined;
   return (
-    <div className="fx-enter space-y-6">
-      {/* No notice above the stats: the buy panel says when buying is off, and a notice here would shift the page. */}
-      <div className={STAT_GRID}>
-        <Stat
-          label="Best price"
-          value={fmtUsd(m.bestAny?.effPrice)}
-          hint={m.bestAny ? `${m.bestAny.routerName}, ${m.bestAny.sizeUsd.toLocaleString("en-US")} USDG` : "No venue quoted"}
-          tip="The most tokens any venue gives for the smallest size, before gas."
-        />
-        <Stat label="vs reference" value={<Premium value={m.bestAny?.premiumPct} />} hint={m.venues ? `${m.venues} venues quoted` : "No quotes"} tip="Best price compared with the Chainlink price feed. Plus means you pay more." />
-        <Stat label="Chainlink reference" value={fmtUsd(ref?.price)} hint={ref ? ref.freshness.label : "No reference"} tip="The token's Chainlink feed on Robinhood Chain. Stock feeds keep Friday's price while the US market is closed." />
-        <Stat label="DEX price" value={fmtUsd(dex?.priceUsd)} hint={dex?.change24hPct !== null && dex?.change24hPct !== undefined ? `${fmtSignedPctPoints(dex.change24hPct)} in 24h` : dex ? "24h change not known" : "Not known"} />
-        <Stat label="Impact at $1k" value={<ImpactValue impact={m.impact.at1k ?? undefined} />} hint="vs the DEX price" tip="How much worse than the DEX price a 1,000 USDG buy fills. 'snapshot' means a recorded on-chain quote, not live." />
-        <Stat label="Impact at $10k" value={<ImpactValue impact={m.impact.at10k ?? undefined} />} hint="vs the DEX price" />
-        <Stat label="Liquidity" value={fmtUsdShort(dex?.liquidityUsd)} hint={<LiquidityMeter liquidity={m.liquidity} />} />
-        <Stat label="24h volume" value={fmtUsdShort(dex?.volume24hUsd)} hint={dex ? (dex.source === "hoodscan" ? "HoodScan" : `Snapshot ${dex.updatedAt.slice(0, 10)}`) : "Not known"} />
-      </div>
+    <div className="space-y-6">
+      {/* No notice above the price: the right column says when buying is off, and a notice here would shift the page. */}
+      <PriceCard m={m} />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className={DETAIL_GRID}>
         <div className="min-w-0 space-y-6">
-          <Card
-            flush
-            title="Every venue on Robinhood Chain"
-            tip="What each venue gives for USDG right now. SaveEZ builds buys only through KyberSwap (first) and Velora; the others are shown to compare."
-            badge={<Freshness reference={ref} />}
-          >
+          <Card flush title="Every venue on Robinhood Chain" tip="What each venue gives for USDG right now. SaveEZ builds buys only through KyberSwap (first) and Velora; the others are shown to compare.">
             <div className="mt-3">
-              <VenueTable m={m} />
+              <VenueTable m={m} buyEnabled={buyEnabled} />
             </div>
           </Card>
           <TokenFacts m={m} />
         </div>
         <div className="min-w-0 space-y-4">
-          <BuyPanel ticker={m.ticker} buyEnabled={buyEnabled} buyable={m.token.buyable} />
+          <InvestCard m={m} primary={!buyLive} />
+          {buyEnabled ? <BuyPanel ticker={m.ticker} buyEnabled={buyEnabled} buyable={m.token.buyable} /> : <BuyOffNotice />}
+          {held && (
+            <Link href={`/sell?asset=${held.symbol}`} className="hit block text-center text-small font-semibold text-ink underline underline-offset-4 hover:text-brand-ink">
+              Hold {held.symbol} in {BRAND.name}? Sell it
+            </Link>
+          )}
         </div>
       </div>
 
       <div className="space-y-2">
         <Sources lines={m.sources} />
-        <p className="text-[12px] text-muted">
+        <p className="text-caption text-muted">
           Data sources:{" "}
           {m.providers.map((p, i) => (
             <span key={p.id}>
@@ -211,9 +344,11 @@ export function StockDetail({ ticker }: { ticker: string }) {
       {isLoading && <DetailBodySkeleton />}
       {error && (
         <div className="space-y-3">
-          <Notice tone="danger">{error instanceof Error ? error.message : "Market data failed."}</Notice>
+          <Notice tone="danger">
+            <span role="alert">{error instanceof Error ? error.message : "Market data failed."}</span>
+          </Notice>
           <Button variant="secondary" size="sm" onClick={() => refetch()} disabled={isFetching}>
-            Try again
+            {isFetching ? "Trying again…" : "Try again"}
           </Button>
         </div>
       )}

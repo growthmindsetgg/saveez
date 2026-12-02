@@ -7,26 +7,32 @@ export function cx(...parts: (string | false | null | undefined)[]) {
 export type ButtonVariant = "primary" | "ink" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
-/** Classes for anything that should look like a button, including links (<Link className={buttonClass()}>). */
+/**
+ * Classes for anything that should look like a button, including links (<Link className={buttonClass()}>).
+ *
+ * Loudness (docs/DESIGN.md): `primary` is the only Block (chartreuse, 2px black rim, 2px hard shadow)
+ * and there is one per view. `ink` is a strong secondary action without a shadow. `secondary`,
+ * `ghost` and `danger` are Flat. Every size uses the same 10px corner (rounded-md).
+ */
 export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize = "md", className = "") {
+  const disabled = "disabled:border-line disabled:bg-sunken disabled:text-faint disabled:shadow-none";
   const styles = {
-    // Chartreuse block with a black edge and a hard shadow; pressing sinks it into the shadow (.press).
-    primary:
-      "press border-2 border-outline bg-brand text-on-brand shadow-hard-2 hover:bg-brand-strong disabled:border-line disabled:bg-sunken disabled:text-muted disabled:shadow-none",
-    ink: "press border-2 border-outline bg-ink text-canvas shadow-hard-2 hover:opacity-90 disabled:border-line disabled:bg-sunken disabled:text-muted disabled:opacity-100 disabled:shadow-none",
-    secondary:
-      "press border-2 border-outline bg-popover text-ink shadow-hard-1 hover:bg-brand-soft disabled:border-line disabled:text-muted disabled:shadow-none disabled:hover:bg-popover",
-    ghost: "text-ink hover:bg-hover disabled:text-muted",
-    danger: "press border-2 border-danger bg-popover text-danger hover:bg-danger-soft disabled:border-line disabled:text-muted",
+    // Chartreuse block with a black rim and a hard shadow; pressing sinks it into the shadow (.press).
+    primary: cx("press border-2 border-rim bg-brand font-bold text-on-brand shadow-hard-1 hover:bg-brand-strong", disabled),
+    ink: cx("press-flat border-2 border-ink bg-ink font-semibold text-canvas hover:opacity-90 disabled:opacity-100", disabled),
+    secondary: cx("press-flat border border-line-strong bg-surface font-semibold text-ink hover:bg-hover disabled:hover:bg-sunken", disabled),
+    ghost: "font-semibold text-ink hover:bg-hover disabled:text-faint",
+    danger:
+      "press-flat border border-danger bg-surface font-semibold text-danger hover:bg-danger-soft disabled:border-line disabled:bg-sunken disabled:text-faint",
   }[variant];
-  // Phones get 44px targets; desktop keeps slimmer 36 and 40px controls.
+  // Phones get 44px targets; desktop keeps a slimmer 36px small button.
   const sizes = {
-    sm: "min-h-11 sm:min-h-9 rounded-[10px] px-3.5 text-[13px]",
-    md: "min-h-11 rounded-[12px] px-4 text-[14px]",
-    lg: "min-h-13 rounded-[14px] px-6 text-[15px]",
+    sm: "min-h-11 sm:min-h-9 px-3.5 text-small",
+    md: "min-h-11 px-4 text-body",
+    lg: "min-h-13 px-6 text-subhead",
   }[size];
   return cx(
-    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-bold tracking-[-0.01em] disabled:cursor-not-allowed",
+    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md tracking-[-0.01em] disabled:cursor-not-allowed",
     styles,
     sizes,
     className,

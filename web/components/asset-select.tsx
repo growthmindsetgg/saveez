@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AssetIcon, cx } from "@/components/ui";
+import { AssetIcon, INPUT_TEXT, cx } from "@/components/ui";
 import type { Asset } from "@/lib/contracts";
 
 /** Second line under the name: the Robinhood ticker, and whether it can back a loan. */
@@ -12,9 +12,23 @@ const GROUPS: { kind: Asset["kind"]; label: string }[] = [
   { kind: "fund", label: "ETFs" },
 ];
 
+/** Lists longer than this get a type-ahead search box at the top of the menu. */
+const SEARCH_FROM = 6;
+
+const matches = (a: Asset, q: string) => {
+  if (!q) return true;
+  const s = q.toLowerCase();
+  return a.name.toLowerCase().includes(s) || a.symbol.toLowerCase().includes(s) || a.realTicker.toLowerCase().includes(s);
+};
+
 /**
  * Dropdown for picking one asset, grouped into stocks and ETFs, with each asset's logo.
  * `detail` adds something on the right of each row, such as a price or a loan marker.
+ *
+ * Longer lists get a search box (role="combobox") above the list: typing filters by name or ticker,
+ * the arrow keys move through the matches (aria-activedescendant), Enter picks, Escape closes and
+ * puts focus back on the trigger. Typing a letter on the closed trigger opens the menu with it.
+ * Shorter lists keep the plain listbox, driven from the trigger.
  */
 export function AssetSelect({
   assets,
@@ -31,10 +45,19 @@ export function AssetSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
-  const listId = useId();
-  const ordered = GROUPS.flatMap((g) => assets.filter((a) => a.kind === g.kind));
+  const trigger = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const baseId = useId();
+  const listId = `${baseId}-list`;
+  const optionId = (symbol: string) => `${baseId}-opt-${symbol}`;
+  const searchable = assets.length > SEARCH_FROM;
+  const shown = GROUPS.map((g) => ({ ...g, items: assets.filter((a) => a.kind === g.kind && matches(a, query.trim())) }));
+  const ordered = shown.flatMap((g) => g.items);
   const selected = assets.find((a) => a.symbol === value) ?? assets[0];
+  const activeAsset = ordered[active];
 
   useEffect(() => {
     if (!open) return;
@@ -45,111 +68,187 @@ export function AssetSelect({
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
 
-  function show() {
-    setActive(Math.max(0, ordered.findIndex((a) => a.symbol === selected?.symbol)));
+  // Focus the search box when the menu opens, and keep the highlighted option in view.
+  useEffect(() => {
+    if (open && searchable) search.current?.focus();
+  }, [open, searchable]);
+  useEffect(() => {
+    if (!open || !activeAsset) return;
+    const el = list.current?.querySelector<HTMLElement>(`[data-symbol="${activeAsset.symbol}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [open, activeAsset]);
+
+  function show(seed = "") {
+    setQuery(seed);
+    const start = seed ? 0 : GROUPS.flatMap((g) => assets.filter((a) => a.kind === g.kind)).findIndex((a) => a.symbol === selected?.symbol);
+    setActive(Math.max(0, start));
     setOpen(true);
+  }
+
+  function close(refocus: boolean) {
+    setOpen(false);
+    setQuery("");
+    if (refocus) trigger.current?.focus();
   }
 
   function pick(a: Asset) {
     onChange(a.symbol);
-    setOpen(false);
+    close(true);
   }
 
-  function onKey(e: React.KeyboardEvent) {
-    if (e.key === "Escape") return setOpen(false);
-    if (!open && (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ")) {
-      e.preventDefault();
-      return show();
+  function move(e: React.KeyboardEvent, typing: boolean) {
+    if (e.key === "Escape") {
+      if (open) {
+        // Close only the menu, not a sheet or dialog around it.
+        e.preventDefault();
+        e.stopPropagation();
+        close(true);
+      }
+      return;
     }
-    if (!open) return;
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        show();
+      } else if (searchable && e.key.length === 1 && /\S/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // A letter on the closed trigger starts a search with it.
+        e.preventDefault();
+        show(e.key);
+      }
+      return;
+    }
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive((i) => Math.min(ordered.length - 1, i + 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActive((i) => Math.max(0, i - 1));
-    } else if (e.key === "Enter" || e.key === " ") {
+    } else if (e.key === "Home" && !typing) {
       e.preventDefault();
-      if (ordered[active]) pick(ordered[active]);
+      setActive(0);
+    } else if (e.key === "End" && !typing) {
+      e.preventDefault();
+      setActive(Math.max(0, ordered.length - 1));
+    } else if (e.key === "Enter" || (e.key === " " && !typing)) {
+      // While typing, Space is a space ("S&P 500"), never a pick.
+      e.preventDefault();
+      if (activeAsset) pick(activeAsset);
+    } else if (e.key === "Tab") {
+      close(false);
     }
   }
 
   if (!selected) return null;
 
   return (
-    <div ref={root} className={cx("relative w-full max-w-sm", open && "z-40")} onKeyDown={onKey}>
-      <span className="text-[13px] font-bold text-ink-soft">{label}</span>
+    <div ref={root} className={cx("relative w-full max-w-sm", open && "z-40")}>
+      <span className="text-small font-medium text-ink-soft">{label}</span>
       <button
+        ref={trigger}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={listId}
+        aria-controls={open ? listId : undefined}
         aria-label={`${label}: ${selected.name}`}
-        onClick={() => (open ? setOpen(false) : show())}
-        className="press mt-1.5 flex min-h-[52px] w-full items-center gap-3 rounded-[12px] border-2 border-outline bg-popover px-3 text-left shadow-hard-1 hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        onClick={() => (open ? close(false) : show())}
+        onKeyDown={(e) => move(e, false)}
+        className="press-flat mt-1.5 flex min-h-13 w-full items-center gap-3 rounded-md border border-line-strong bg-surface px-3 text-left transition-colors duration-150 hover:border-ink-soft hover:bg-hover"
       >
         <AssetIcon asset={selected} size={32} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-extrabold">{selected.name}</span>
-          <span className="block truncate text-xs text-muted">{subtitle(selected)}</span>
+          <span className="block truncate text-body font-semibold text-ink">{selected.name}</span>
+          <span className="block truncate text-caption text-muted">{subtitle(selected)}</span>
         </span>
-        {detail && <span className="shrink-0 text-[13px] font-bold tabular-nums text-ink">{detail(selected)}</span>}
-        <svg aria-hidden viewBox="0 0 20 20" className={cx("h-4 w-4 shrink-0 text-ink transition-transform duration-200", open && "rotate-180")}>
-          <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
+        {detail && <span className="figure shrink-0 text-small text-ink">{detail(selected)}</span>}
+        <svg
+          aria-hidden
+          viewBox="0 0 20 20"
+          className={cx("h-4 w-4 shrink-0 text-ink transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")}
+        >
+          <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
         </svg>
       </button>
 
       {open && (
-        <div
-          id={listId}
-          role="listbox"
-          aria-label={label}
-          className="absolute left-0 right-0 z-30 mt-2.5 max-h-80 origin-top animate-[var(--animate-pop)] overflow-auto rounded-[14px] border-2 border-outline bg-popover p-1.5 shadow-hard-2"
-        >
-          {GROUPS.map((g) => {
-            const items = assets.filter((a) => a.kind === g.kind);
-            if (items.length === 0) return null;
-            return (
-              <div key={g.kind} role="group" aria-label={g.label}>
-                <div className="px-2.5 pb-1 pt-2 text-xs font-bold text-muted">{g.label}</div>
-                {items.map((a) => {
-                  const i = ordered.indexOf(a);
-                  const isSelected = a.symbol === selected.symbol;
-                  return (
-                    <div
-                      key={a.symbol}
-                      role="option"
-                      aria-selected={isSelected}
-                      onMouseEnter={() => setActive(i)}
-                      onClick={() => pick(a)}
-                      className={cx(
-                        "flex min-h-11 cursor-pointer items-center gap-3 rounded-[10px] border-2 px-2.5 py-1.5 transition-colors duration-150",
-                        isSelected
-                          ? "border-outline bg-brand text-on-brand"
-                          : i === active
-                            ? "border-transparent bg-brand-soft"
-                            : "border-transparent",
-                      )}
-                    >
-                      <AssetIcon asset={a} size={24} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-bold">{a.name}</span>
-                        <span className={cx("block text-xs font-normal", isSelected ? "text-on-brand/75" : "text-muted")}>{subtitle(a)}</span>
-                      </span>
-                      {detail && (
-                        <span className={cx("shrink-0 text-xs font-semibold tabular-nums", isSelected ? "text-on-brand" : "text-muted")}>{detail(a)}</span>
-                      )}
-                      {isSelected && (
-                        <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-on-brand">
-                          <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="square" />
+        <div className="absolute left-0 right-0 z-30 mt-2 origin-top animate-[var(--animate-pop)] rounded-lg border-2 border-rim bg-popover shadow-pop">
+          {searchable && (
+            <div className="border-b border-line p-2">
+              <label htmlFor={`${baseId}-search`} className="sr-only">
+                Search {label.toLowerCase()}
+              </label>
+              <input
+                ref={search}
+                id={`${baseId}-search`}
+                type="text"
+                role="combobox"
+                aria-expanded="true"
+                aria-controls={listId}
+                aria-autocomplete="list"
+                aria-activedescendant={activeAsset ? optionId(activeAsset.symbol) : undefined}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Search by name or ticker"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setActive(0);
+                }}
+                onKeyDown={(e) => move(e, true)}
+                className={cx(
+                  "min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-ink placeholder:text-faint focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+                  INPUT_TEXT,
+                )}
+              />
+            </div>
+          )}
+          {ordered.length === 0 && (
+            <p className="px-4 py-3 text-small text-muted" role="status">
+              No match for &ldquo;{query.trim()}&rdquo;. Try a name or a ticker like {assets[0]?.symbol}.
+            </p>
+          )}
+          <div ref={list} id={listId} role="listbox" aria-label={label} className={cx("max-h-80 overflow-auto", ordered.length > 0 && "p-1.5")}>
+            {shown.map((g) => {
+              if (g.items.length === 0) return null;
+              return (
+                <div key={g.kind} role="group" aria-label={g.label}>
+                  <div aria-hidden className="px-2.5 pb-1 pt-2 text-caption font-medium text-muted">
+                    {g.label}
+                  </div>
+                  {g.items.map((a) => {
+                    const i = ordered.indexOf(a);
+                    const isSelected = a.symbol === selected.symbol;
+                    return (
+                      <div
+                        key={a.symbol}
+                        id={optionId(a.symbol)}
+                        data-symbol={a.symbol}
+                        role="option"
+                        aria-selected={isSelected}
+                        onMouseEnter={() => setActive(i)}
+                        // Keep focus in the search box while clicking an option.
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => pick(a)}
+                        className={cx(
+                          "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-2.5 py-1.5 transition-colors duration-150",
+                          i === active ? "bg-sunken" : "hover:bg-hover",
+                        )}
+                      >
+                        <AssetIcon asset={a} size={24} />
+                        <span className="min-w-0 flex-1">
+                          <span className={cx("block truncate text-small text-ink", isSelected ? "font-semibold" : "font-medium")}>{a.name}</span>
+                          <span className="block text-caption text-muted">{subtitle(a)}</span>
+                        </span>
+                        {detail && <span className="figure shrink-0 text-caption text-muted">{detail(a)}</span>}
+                        <svg aria-hidden viewBox="0 0 20 20" className={cx("h-4 w-4 shrink-0 text-ink", !isSelected && "invisible")}>
+                          <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" />
                         </svg>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

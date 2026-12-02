@@ -25,7 +25,7 @@
     <li><div><h4>Get ETH and USDG on Robinhood Chain</h4><p>Robinhood Chain is an Arbitrum chain, so ETH arrives through the Arbitrum bridge linked from Robinhood's docs (<a href="https://docs.robinhood.com/chain/connecting" rel="noopener" target="_blank">docs.robinhood.com/chain/connecting</a>). A small amount covers many transactions. Then swap some ETH for USDG on Robinhood Chain (for example on Uniswap). See <a href="#networks">Robinhood Chain</a>.</p></div></li>
     <li><div><h4>Press Start and connect</h4><p>On the app's landing page, press Start and connect your wallet. If it is on another network, the app offers to switch to Robinhood Chain.</p></div></li>
     <li><div><h4>Prove it is yours</h4><p>Sign the message "Sign in to SaveEZ. This proves you own this wallet. It costs nothing and sends no transaction." This keeps you signed in for 24 hours, renewed while you use the app.</p></div></li>
-    <li><div><h4>Choose Personal or Business, and confirm where you are</h4><p>Personal is for investing on your own. Business asks one more thing: "I run the business" (owner) or "I get paid by a business" (team member). An owner adds a business name and an optional description. You also confirm that you are not a US person and do not live in the United States, Canada, the United Kingdom, Switzerland or one of Robinhood's prohibited countries. If your internet address points to one of those countries, the app shows a notice and Start cannot be finished.</p></div></li>
+    <li><div><h4>Choose Personal or Business, and confirm where you are</h4><p>Personal is for investing on your own. Business asks one more thing: "I run the business" (owner) or "I get paid by a business" (team member). An owner then registers the business in one more step: its name, a short description, the industry, the team size and a payday rhythm (this needs the SaveEZ database; without it the page says so and payroll still works on chain). A team member sees their SaveEZ ID to give to their employer, and any invitations to accept. You also confirm that you are not a US person and do not live in the United States, Canada, the United Kingdom, Switzerland or one of Robinhood's prohibited countries. If your internet address points to one of those countries, the app shows a notice and Start cannot be finished.</p></div></li>
   </ol>
 
   <figure class="diagram">
@@ -78,7 +78,7 @@
       <tr><td>Business team member</td><td>Portfolio, Payday, Invest, Markets, Borrow, Research, Gifts</td></tr>
     </tbody>
   </table></div>
-  <p>The account menu adds Risk, Docs and Account, plus the Personal and Business switch, copy buttons for your wallet address and SaveEZ ID, the theme and Disconnect. Themes lives as the "My themes" tab inside Research.</p>
+  <p>The account menu adds Risk, Docs and Account, plus the Personal and Business switch, copy buttons for your wallet address and SaveEZ ID, the theme and Disconnect. Themes lives as the "Themes" tab inside Research.</p>
 
   <h2>Local fork tools</h2>
   <p>There is no hosted test network for SaveEZ. Robinhood's own test network has no Chainlink price feeds, no Uniswap v3 pools and no official USDG, so the real buying path cannot run there. Developers run a private local copy (a fork) of Robinhood Chain mainnet instead, which keeps chain id 4663 and every real token, pool, feed and Morpho market:</p>

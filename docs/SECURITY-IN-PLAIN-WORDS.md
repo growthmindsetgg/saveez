@@ -161,12 +161,22 @@ SaveEZ now runs on Robinhood Chain, a blockchain built for Robinhood's tokenized
 
 ---
 
+## Selling, in plain words
+
+- **Only you sell your own stock.** Nobody else can start a sale of your tokens. The cash always goes to your own vault or your own wallet; there is no way to send it anywhere else. SaveEZ takes no fee on sales.
+- **Switching selling on for your vault is a standing permission.** Your first sale from your vault switches the SaveEZ sell contract on for that vault. While it is on, that contract may take free stock out of your vault, but only to sell it right away, when you sell or when one of your own orders fills. Stock locked for a loan, your cash and your earning money are never touched. The app only ever switches on the one SaveEZ sell contract, never an address someone types or sends you. The Sell page shows when it is on, with a one-click Switch off. Never switch on a different address because a message or site asks you to.
+- **Limit orders are a promise, not a lock.** "Sell when the price reaches mine" keeps your tokens where they are until it fills, so keep them there. A fill sells the whole amount or nothing, never below your price, and never far below the official price (at most the price limit you chose, and at most the SaveEZ robot's fixed limit, 1% by default, after the exchange fee). The robot can fill your orders unless you switch it off; this setting is separate from the one for recurring buys.
+- **Selling always works.** Selling is a way out, like withdrawing and repaying. Selling now, placing or filling a limit order, cancelling orders, cleaning up expired ones and switching selling on or off are never blocked by the country check or the confirmation on the start page, wherever you are. Buying, new plans, borrowing, earning and gifts still need them.
+- **Not audited by an outside firm.** The sell contract was reviewed and tested by us (including attacks by a leaked robot key and tricky tokens), like the rest of SaveEZ, not yet by an independent firm.
+
+---
+
 ## Other risks that remain
 
 - **These were not outside audits.** Our own reviews can miss things. An independent firm may find problems we did not.
 - **The interest vault has a manager.** Idle dollars earn interest in an outside vault run by a manager (a "curator") who chooses where the money is lent. It cannot block you from leaving, but withdrawals can fail for a while if all its money is lent out.
 - **Big buys move the price.** Each stock is bought from one trading pool. A large buy can cost a few percent more than the quoted price; your plan stops at the limit you chose.
-- **There is no sell button yet.** You can move your tokens to your own wallet and sell them elsewhere.
+- **Selling needs a fresh price.** You can sell on the Sell page, now or at a price you set. Sales stop while the market is closed (weekends and holidays) or while Robinhood pauses a stock's price, and wait until the price is fresh again. Taking your tokens out to your own wallet always works.
 - **AI can be wrong.** The chat assistant and research can make mistakes or repeat something misleading. That is why you always see and sign every transaction yourself, and why a person approves each weekly report.
 - **Losing your wallet key means losing access.** There is no recovery. Keep your key safe.
 - **Prices can fall.** Stocks and funds can lose a lot of value. SaveEZ gives information, not investment advice.

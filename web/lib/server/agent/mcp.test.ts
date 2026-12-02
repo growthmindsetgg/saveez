@@ -231,7 +231,7 @@ test("a wallet with too little USDG gets the builder's refusal, worded with USDG
   assert.match(String((r as { hint?: string }).hint ?? (r as { error: string }).error), /USDG/);
 });
 
-test("with the real deployment record (SaveEZ not deployed yet): prepare_* and get_portfolio answer not_deployed, market tools work", () => {
+test("with the real deployment record (SaveEZ not deployed yet): prepare_*, get_portfolio and get_progress answer not_deployed, market tools work", () => {
   // A child process without SAVEEZ_TEST_DEPLOYMENT loads lib/deployments/robinhood.json, as production does.
   const script = `
     const { IS_DEPLOYED } = await import("./lib/contracts.ts");
@@ -246,6 +246,8 @@ test("with the real deployment record (SaveEZ not deployed yet): prepare_* and g
     out.sip = await runTool("prepare_sip_plan", { wallet: WALLET, ticker: "AAPL", usdg: "5", every: "weekly", buys: 4 }, deps);
     out.deposit = await runTool("prepare_deposit", { wallet: WALLET, usdg: "5" }, deps);
     out.portfolio = await runTool("get_portfolio", { wallet: WALLET }, deps);
+    out.progress = await runTool("get_progress", { wallet: WALLET }, deps);
+    out.xp = await runTool("explain", { topic: "xp" }, deps);
     out.badInput = await runTool("prepare_buy", { wallet: WALLET, ticker: "NVDA", usdg: "1,000" }, deps);
     out.list = await runTool("list_assets", {}, deps);
     out.quote = await runTool("get_quote", { ticker: "AAPL", usdg: "25" }, deps);
@@ -264,7 +266,10 @@ test("with the real deployment record (SaveEZ not deployed yet): prepare_* and g
   assert.equal(r.list.contractsDeployed, r.IS_DEPLOYED);
   assert.equal(r.quote.ok, true, "get_quote works before launch (market data)");
   if (r.IS_DEPLOYED) return; // After the real deployment the not-deployed branch no longer applies.
-  for (const x of [r.buy, r.sip, r.deposit, r.portfolio]) {
+  // explain works before launch, xp included; get_progress opens at launch like get_portfolio.
+  assert.equal(r.xp.ok, true);
+  assert.equal(r.xp.topic, "xp");
+  for (const x of [r.buy, r.sip, r.deposit, r.portfolio, r.progress]) {
     assert.equal(x.ok, false);
     assert.equal(x.code, "not_deployed");
     assert.match(x.error, /^SaveEZ contracts are not deployed on Robinhood Chain yet; market data tools work\./);

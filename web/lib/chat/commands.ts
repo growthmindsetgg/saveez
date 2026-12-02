@@ -1,7 +1,7 @@
 import { ASSETS, type Asset } from "../contracts.ts";
 import { fmtAsset } from "../format.ts";
 import { CASH, NETWORK_NAME } from "../network.ts";
-import { assetBySymbol, sellUnavailable, type PositionLike } from "./buildCalls.ts";
+import { assetBySymbol, type PositionLike } from "./buildCalls.ts";
 import { commandChip, type Chip } from "./chips.ts";
 import { borrowMaxView, helpView, symbolOfTicker as symbolOf, TICKER_ALIASES, tickerOf as tickerOfSymbol, tickerView, balanceView, positionsView, type InfoContext } from "./info.ts";
 import { CARD_CAP_USDC, parseAction, SEND_CAP_USDC, UID_RE, type Intent } from "./intent.ts";
@@ -23,8 +23,9 @@ import { addressesIn } from "./recipient.ts";
  * reads the address from the person's own text (the result's `text`), as for the model's sends.
  *
  * Assets are the 22 SaveEZ vault assets (Robinhood tickers such as $AAPL); any other ticker is refused
- * with a pointer to the Markets page. Cash is USDG (lib/network.ts CASH). /sell is answered at once:
- * there is no sell route on Robinhood Chain yet, so it says to withdraw and sell from the wallet.
+ * with a pointer to the Markets page. Cash is USDG (lib/network.ts CASH). /sell sells now at market,
+ * /limit-sell places a limit sell order ("at" a USDG price per share) and /cancel-orders cancels open
+ * orders; the cash of a sale only goes to the person's own vault or wallet.
  */
 
 export type { PositionLike };
@@ -58,12 +59,12 @@ export type CommandContext = { held: string[] /* app symbols the person holds */
 
 // ---- Grammar --------------------------------------------------------------------------------------
 
-type Cmd = "buy" | "sell" | "send" | "earn" | "stop_earning" | "borrow" | "repay" | "lock" | "unlock" | "withdraw" | "gift" | "balance" | "positions" | "help";
+type Cmd = "buy" | "sell" | "limit_sell" | "cancel_orders" | "send" | "earn" | "stop_earning" | "borrow" | "repay" | "lock" | "unlock" | "withdraw" | "gift" | "balance" | "positions" | "help";
 type Risk = "low" | "mid" | "high";
 type AmountForm = "usdc" | "percent" | "all";
 type Amount = { kind: "usdc"; value: string } | { kind: "percent"; value: string } | { kind: "all" };
 type Recipient = { kind: "id"; id: string } | { kind: "address"; address: string };
-type Pieces = { cmd: Cmd; asset?: string; amount?: Amount; recipient?: Recipient; from?: "wallet" | "vault"; risk?: Risk };
+type Pieces = { cmd: Cmd; asset?: string; amount?: Amount; recipient?: Recipient; from?: "wallet" | "vault"; risk?: Risk; /** Limit price in USDG per share (/limit-sell). */ price?: string };
 type Slot =
   | { s: "asset"; required: boolean; usdc?: boolean }
   | { s: "amount"; required: boolean; forms: AmountForm[] }
@@ -72,7 +73,9 @@ type Slot =
   /** A bare recipient (gift). */
   | { s: "recipient" }
   | { s: "from" }
-  | { s: "risk" };
+  | { s: "risk" }
+  /** "at <price>" (limit sell): a USDG price per share. */
+  | { s: "at" };
 type Def = { names: string[]; slots: Slot[]; usage: string; description: string; example: string };
 
 const CASH_SYM = CASH.symbol;
@@ -87,10 +90,24 @@ const DEFS: Record<Cmd, Def> = {
   },
   sell: {
     names: ["/sell"],
-    slots: [{ s: "asset", required: true }, { s: "amount", required: true, forms: ["usdc", "percent", "all"] }],
-    usage: "/sell $TICKER amount|percent|all",
-    description: "Not available yet: withdraw the asset to your wallet and sell it from there.",
+    slots: [{ s: "asset", required: true }, { s: "amount", required: true, forms: ["usdc", "percent", "all"] }, { s: "from" }],
+    usage: "/sell $TICKER amount|percent|all [from wallet|vault]",
+    description: `Sell an asset now for ${CASH_SYM} (from your vault unless you say from wallet). The ${CASH_SYM} goes to the same place.`,
     example: "/sell $NVDA 25%",
+  },
+  limit_sell: {
+    names: ["/limit-sell", "/limit"],
+    slots: [{ s: "asset", required: true }, { s: "amount", required: true, forms: ["percent", "all"] }, { s: "at" }, { s: "from" }],
+    usage: "/limit-sell $TICKER percent|all at price [from wallet|vault]",
+    description: `Sell only once the price reaches yours, in ${CASH_SYM} per share. All or nothing; cancel any time.`,
+    example: "/limit-sell $AAPL 50% at 400",
+  },
+  cancel_orders: {
+    names: ["/cancel-orders"],
+    slots: [{ s: "asset", required: false }],
+    usage: "/cancel-orders [$TICKER]",
+    description: "Cancel your open limit sell orders for one asset, or all of them.",
+    example: "/cancel-orders $AAPL",
   },
   send: {
     names: ["/send"],
@@ -161,8 +178,8 @@ const DEFS: Record<Cmd, Def> = {
 };
 const CMDS = Object.keys(DEFS) as Cmd[];
 
-/** Commands that are understood but not offered: /sell only answers how to sell from the wallet. */
-const HIDDEN: ReadonlySet<Cmd> = new Set(["sell"]);
+/** Commands that are understood but not offered in /help and the menu (none at the moment). */
+const HIDDEN: ReadonlySet<Cmd> = new Set<Cmd>([]);
 
 /** Every command offered, for /help and the command menu. `name` and `aliases` include the leading slash. */
 export const COMMANDS: CommandMeta[] = CMDS.filter((c) => !HIDDEN.has(c)).map((c) => ({ name: DEFS[c].names[0], aliases: DEFS[c].names.slice(1), usage: DEFS[c].usage, description: DEFS[c].description, example: DEFS[c].example }));
@@ -181,7 +198,7 @@ const fail = (message: string): never => {
 export const tickerOf = tickerOfSymbol;
 export const symbolOfTicker = symbolOf;
 
-const KEYWORDS = new Set(["to", "from", "low", "mid", "high", "all", "of"]);
+const KEYWORDS = new Set(["to", "from", "low", "mid", "high", "all", "of", "at"]);
 const isKeyword = (t: string) => KEYWORDS.has(t.toLowerCase());
 /** Looks like an amount: a number (with $ before or after), a percent, or "all". */
 const isAmountish = (t: string) => (/^[-+$\d.,]/.test(t) && !/^\$[^\d.,]/.test(t) && !/^0x/i.test(t)) || /%$/.test(t) || t.toLowerCase() === "all";
@@ -195,7 +212,8 @@ export function notVaultAsset(bare: string): string {
 
 /** "USDC" typed where cash is meant: the cash token here is USDG. */
 const NOT_USDC = `There is no USDC on SaveEZ: the cash on ${NETWORK_NAME} is ${CASH_SYM} (${CASH.name}).`;
-const isCashWord = (t: string) => t.toUpperCase() === CASH_SYM;
+// Upper-case on both sides: the testnet cash token is "tUSDG".
+const isCashWord = (t: string) => t.toUpperCase() === CASH_SYM.toUpperCase();
 const isUsdcWord = (t: string) => t.toUpperCase() === "USDC";
 
 function parseAmountToken(t: string, forms: AmountForm[], cmd: Cmd): Amount {
@@ -301,6 +319,14 @@ function readPieces(cmd: Cmd, tokens: string[]): { pieces: Pieces; missing: Need
           i++;
         }
         break;
+      case "at":
+        if (t !== undefined && t.toLowerCase() === "at") {
+          const v = tokens[i + 1];
+          if (v === undefined || !isAmountish(v) || v.toLowerCase() === "all" || v.endsWith("%")) fail(`Add your price per share after "at", like at 400. ${usageLine(cmd)}`);
+          pieces.price = (parseAmountToken(v, ["usdc"], cmd) as Extract<Amount, { kind: "usdc" }>).value;
+          i += 2;
+        }
+        break;
     }
   }
   if (i < tokens.length) fail(`That command has extra words. ${usageLine(cmd)}`);
@@ -321,6 +347,7 @@ function render(p: Pieces): string {
     if (slot.s === "recipient" && p.recipient) out.push(recipientText(p.recipient));
     if (slot.s === "from" && p.from) out.push("from", p.from);
     if (slot.s === "risk" && p.risk) out.push(p.risk);
+    if (slot.s === "at" && p.price) out.push("at", p.price);
   }
   return out.join(" ");
 }
@@ -333,6 +360,9 @@ const FILTER: Partial<Record<Cmd, "all" | "borrowable" | "held" | "send">> = {
   lock: "borrowable",
   unlock: "held",
   withdraw: "held",
+  sell: "held",
+  limit_sell: "held",
+  cancel_orders: "held",
 };
 
 /** Kind of a chip for these pieces: /borrow without an amount only shows information. */
@@ -354,19 +384,27 @@ function ask(p: Pieces, need: Need, ctx: CommandContext): CommandResult {
   const forms = (DEFS[p.cmd].slots.find((s) => s.s === "amount") as Extract<Slot, { s: "amount" }>).forms;
   const a = p.asset && p.asset !== CASH_SYM ? assetBySymbol(p.asset) : undefined;
   const what = a ? `How much ${a.name}` : p.cmd === "repay" ? "How much do you want to repay" : `How much ${CASH_SYM}`;
-  const question =
-    forms.includes("percent") ? `${what}? Type a ${CASH_SYM} amount like 20$, a percent like 25%${forms.includes("all") ? ", or all" : ""}.` : `${what}${a || p.cmd === "repay" ? `, in ${CASH_SYM}` : ""}?${forms.includes("all") ? " Or type all." : ""}`;
-  const chips = [5, 10, 20, 50].map((n) => commandChip(`$${n}`, render({ ...p, amount: { kind: "usdc", value: String(n) } }), chipKind(p)));
+  const question = !forms.includes("usdc")
+    ? `${what}? Type a percent like 25%${forms.includes("all") ? ", or all" : ""}.`
+    : forms.includes("percent") ? `${what}? Type a ${CASH_SYM} amount like 20$, a percent like 25%${forms.includes("all") ? ", or all" : ""}.` : `${what}${a || p.cmd === "repay" ? `, in ${CASH_SYM}` : ""}?${forms.includes("all") ? " Or type all." : ""}`;
+  const chips = forms.includes("usdc")
+    ? [5, 10, 20, 50].map((n) => commandChip(`$${n}`, render({ ...p, amount: { kind: "usdc", value: String(n) } }), chipKind(p)))
+    : [25, 50].map((n) => commandChip(`${n}%`, render({ ...p, amount: { kind: "percent", value: String(n) } }), chipKind(p)));
   if (forms.includes("all")) chips.push(commandChip("All", render({ ...p, amount: { kind: "all" } }), chipKind(p)));
   return { kind: "ask", draft, need, question, chips };
 }
 
 const needInfo = (): CommandResult => ({ kind: "error", message: "Your balances are still loading. Try again in a moment." });
 
-const CAPPED: ReadonlySet<Cmd> = new Set(["buy", "borrow", "gift", "earn"]);
+const CAPPED: ReadonlySet<Cmd> = new Set(["buy", "borrow", "gift", "earn", "sell"]);
 
 /** Pieces to an intent, through parseAction (the same checks as the model's tool calls). */
 function toIntent(p: Pieces): CommandResult {
+  if (p.cmd === "cancel_orders") {
+    const r = parseAction("cancel_order", { asset: p.asset ?? "all" });
+    if (!r.ok) return { kind: "error", message: `I could not prepare that card (${r.error}). ${usageLine(p.cmd)}` };
+    return { kind: "intent", intent: r.intent, text: render(p) };
+  }
   const a = p.asset && p.asset !== CASH_SYM ? assetBySymbol(p.asset) : undefined;
   if (a && !a.borrowable && (p.cmd === "borrow" || p.cmd === "lock" || p.cmd === "unlock" || p.cmd === "repay")) {
     const what = p.cmd === "borrow" ? "borrow against it" : p.cmd === "lock" ? "lock it as collateral" : p.cmd === "unlock" ? "unlock it" : "repay a loan on it";
@@ -384,6 +422,14 @@ function toIntent(p: Pieces): CommandResult {
       [name, params] = ["buy", { asset: p.asset, usdc }];
       break;
     case "sell":
+      [name, params] = ["sell", { asset: p.asset, ...assetAmount(), ...(p.from ? { from: p.from } : {}) }];
+      break;
+    case "limit_sell": {
+      if (!p.price) return { kind: "error", message: `Add your price per share, like at 400. ${usageLine(p.cmd)}` };
+      if (amt.kind === "usdc") return { kind: "error", message: `For a limit sell, say how much as a percent like 50%, or all. ${usageLine(p.cmd)}` };
+      [name, params] = ["limit_sell", { asset: p.asset, amount: amt.kind === "all" ? "100" : amt.value, unit: "percent", price: p.price, ...(p.from ? { from: p.from } : {}) }];
+      break;
+    }
     case "withdraw":
     case "lock":
     case "unlock":
@@ -448,11 +494,6 @@ function run(text: string, ctx: CommandContext): CommandResult {
   if (head === "/") return { kind: "info", view: helpView(COMMANDS) };
   const cmd = cmdByName(head);
   if (!cmd) return { kind: "error", message: "Unknown command. Type /help to see the commands." };
-  // No sell route on Robinhood Chain yet: answer at once (no question, no card), naming the asset if it is one.
-  if (cmd === "sell") {
-    const named = tokens[0] && !nonAscii(tokens[0]) ? symbolOf(tokens[0]) : null;
-    return { kind: "error", message: sellUnavailable(named ? assetBySymbol(named)?.name : undefined) };
-  }
   const problem = addressProblem(text);
   if (problem) return { kind: "error", message: problem };
   try {

@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 /*
-  SaveEZ design system: "Neon Block".
+  SaveEZ design system: "Neon Block", v2 (docs/DESIGN.md, docs/design/DIRECTION-V2.md).
 
-  Chartreuse fields with black ink, heavy black outlines, hard offset shadows that all fall the same
-  way (down and right), chunky display type. Cobalt blue is the second colour: links and the key
-  figure on light, the whole page on dark ("cobalt night"). Every colour is a semantic token that
+  Chartreuse, black edges, hard offset shadows that all fall the same way (down and right), cobalt as
+  the second colour. v2 rations the loud parts: every surface is Poster, Block or Flat (DESIGN.md),
+  and Flat (hairline or no border, no shadow) is the default. Every colour is a semantic token that
   flips between light and dark, so pages never hard-code a theme.
 
   How the theme is chosen:
@@ -15,45 +15,57 @@
   Colour roles (use the role, not the hue):
     canvas        page background
     surface       cards, table containers
-    popover       tooltips, menus, inputs, the active nav pill
-    sunken        segmented tracks, skeletons, small chips
-    ink / ink-soft / muted   text, strongest to quietest (muted passes AA on canvas and surface)
+    popover       tooltips, menus
+    sunken        segmented tracks, skeletons, inner review panels, neutral chips
+    ink / ink-soft / muted   text, strongest to quietest (muted passes AA on canvas, surface, sunken)
     icon-quiet    the (i) glyph and chevrons (3:1, not for text)
-    faint         quiet small text and placeholders (passes AA 4.5:1 on surface, popover, canvas and sunken)
+    faint         quiet small text and placeholders (AA 4.5:1 on surface, popover, canvas and sunken)
     cents         the dimmed cents in big money figures (large text only)
     flame         the hot streak flame tile (same in both themes, black icon on it)
-    line / line-soft  hairlines and row dividers
-    outline       the heavy black edge of cards, buttons and inputs (black in both themes)
-    brand         chartreuse FILL: primary buttons, highlights, the gift box. Text on it is on-brand (black).
-                  Never use brand as a text colour on light surfaces: use brand-ink.
+    line / line-soft  Flat card edges, hairlines and row dividers (decorative)
+    line-strong   functional edges: inputs, selects, unselected chips, checkboxes (3:1 in both themes)
+    rim           the 2px Block edge (black in both themes): primary button, the one hero card
+    outline       hard shadows (black in both themes). `bg-outline` stays black.
+    edge          what the older `border-outline` class draws: black on light, a light cobalt line on
+                  dark (3:1), so legacy outlined markup stays visible in dark mode
+    brand         chartreuse FILL: primary button, selected main option, one data highlight, Poster.
+                  Text on it is on-brand (black). Never a text colour on light surfaces: use brand-ink.
     brand-ink     accent TEXT and links: cobalt on light, chartreuse on dark
-    cobalt        the second colour as a fill (white or chartreuse text on it passes AA)
+    cobalt        the second colour as a fill (white text on it passes AA)
     grow/warn/danger (+ -soft)  status colours. Gains always carry a sign or arrow, never colour alone.
+
+  Contrast (WCAG 2, computed for these values):
+    light  ink 18.3 on canvas; muted 7.2 surface / 6.7 canvas / 6.1 sunken; faint 5.4 / 5.1 / 4.7;
+           line-strong 4.0 surface / 3.7 canvas / 3.4 sunken; brand-ink 6.7 surface
+    dark   ink 17.1 on canvas; muted 7.4 surface / 6.5 popover; faint 6.0 / 5.2;
+           line-strong and edge 3.8 surface / 3.3 popover / 4.3 canvas; brand-ink 14.4 surface
 */
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
-  --canvas: #f4f6ec;
+  --canvas: #f6f7f1;
   --surface: #ffffff;
   --popover: #ffffff;
-  --sunken: #e8ecda;
+  --sunken: #eceee4;
   --ink: #0b0b0b;
   --ink-soft: #2b2c27;
-  --muted: #565a4c;
+  --muted: #56594d;
   --icon-quiet: #7d8170;
-  --faint: #676b5a;
+  --faint: #686b5f;
   --cents: #80846f;
-  --line: rgb(11 11 11 / 0.14);
-  --line-soft: rgb(11 11 11 / 0.08);
-  --line-strong: rgb(11 11 11 / 0.28);
+  --line: rgb(11 11 11 / 0.1);
+  --line-soft: rgb(11 11 11 / 0.06);
+  --line-strong: #7d8074;
   --outline: #0b0b0b;
+  --rim: #0b0b0b;
+  --edge: #0b0b0b;
   --hover: rgb(11 11 11 / 0.045);
   --press: rgb(11 11 11 / 0.075);
 
   --brand: #d4ff1f;
   --brand-strong: #c3f000;
-  --brand-soft: #f1ffc2;
+  --brand-soft: #f4ffd6;
   --on-brand: #0b0b0b;
   --brand-ink: #1f3bff;
   --cobalt: #1f3bff;
@@ -77,57 +89,81 @@
   --split-3: #9fd600;
   --split-4: #c9cdb9;
   --chart-line: #1f3bff;
-  --chart-area: rgb(31 59 255 / 0.09);
+  --chart-area: rgb(31 59 255 / 0.05);
   --chart-grid: rgb(11 11 11 / 0.07);
 
   --logo-ring: rgb(0 0 0 / 0.1);
+  --logo-fg: #ffffff;
   --logo-mono-bg: #0b0b0b;
   --logo-mono-fg: #ffffff;
+  --logo-coin: #f7931a;
   --mark-bg: #e8ecda;
   --mark-fg: #0b0b0b;
 
-  /* Hard offset shadows, one light direction. Pressing a control pushes it into its shadow. */
+  /* Radius: five steps (DESIGN.md). Exposed as rounded-xs / sm / md / lg / xl in @theme below. */
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+
+  /* Responsive type steps (the --text-* theme keys below point at these). */
+  --fs-body: 15px;
+  --fs-display-2: 30px;
+  --fs-display-1: 36px;
+
+  /* Hard offset shadows, one light direction, whole pixels only. Pressing a control pushes it into
+     its shadow. hard-1: Block controls. hard-2: the one hero Block per screen, modals. hard-3: Poster. */
   --hard-1: 2px 2px 0 var(--outline);
   --hard-2: 4px 4px 0 var(--outline);
   --hard-3: 6px 6px 0 var(--outline);
-  /* Card and pop shadows carry a 1px ring too, so with the 1px border they read as a 2px outline. */
-  --shadow-card: 0 0 0 1px var(--outline), 4px 4px 0 1px var(--outline);
-  --shadow-pill: 0 0 0 1.5px var(--outline), 2.5px 2.5px 0 1.5px var(--outline);
-  --shadow-pop: 0 0 0 1px var(--outline), 5px 5px 0 1px var(--outline);
-  /* Older names, kept so every page keeps compiling. */
-  --shadow-xs: var(--shadow-pill);
-  --shadow-sm: var(--shadow-card);
+  /* Older names now mean Flat, so legacy markup calms down by itself. Promote real Blocks by hand
+     with border-2 border-rim shadow-hard-1/2. */
+  --shadow-card: 0 0 transparent;
+  --shadow-pill: 0 0 transparent;
+  --shadow-pop: 4px 4px 0 var(--outline);
+  --shadow-xs: 0 0 transparent;
+  --shadow-sm: 0 0 transparent;
   --shadow-md: var(--shadow-pop);
-  --shadow-lg: 0 0 0 1px var(--outline), 7px 7px 0 1px var(--outline);
-  --shadow-brand: var(--hard-2);
+  --shadow-lg: 6px 6px 0 var(--outline);
+  --shadow-brand: var(--hard-1);
 
-  --glass: rgb(244 246 236 / 0.94);
   color-scheme: light;
 }
 
-/* Dark values ("cobalt night"), written twice: once for "follow the system", once for the override. */
+@media (min-width: 640px) {
+  :root {
+    --fs-body: 14px;
+    --fs-display-2: 36px;
+    --fs-display-1: 48px;
+  }
+}
+
+/* Dark values (ink blue night), written twice: once for "follow the system", once for the override. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --canvas: #08104a;
-    --surface: #0f1a63;
-    --popover: #16237a;
-    --sunken: #0b145a;
-    --ink: #f5f8ff;
-    --ink-soft: #d3dafb;
-    --muted: #a7b1e6;
+    --canvas: #0a0f2e;
+    --surface: #121a45;
+    --popover: #1a2456;
+    --sunken: #0d1338;
+    --ink: #f2f4ff;
+    --ink-soft: #d3d8f0;
+    --muted: #a3abd6;
     --icon-quiet: #8c97d4;
-    --faint: #939ed9;
+    --faint: #8f98c9;
     --cents: #8f9ad6;
-    --line: rgb(255 255 255 / 0.14);
-    --line-soft: rgb(255 255 255 / 0.08);
-    --line-strong: rgb(255 255 255 / 0.26);
+    --line: rgb(255 255 255 / 0.12);
+    --line-soft: rgb(255 255 255 / 0.07);
+    --line-strong: #6a74b3;
     --outline: #000000;
+    --rim: #000000;
+    --edge: #6a74b3;
     --hover: rgb(255 255 255 / 0.05);
     --press: rgb(255 255 255 / 0.09);
 
     --brand: #d4ff1f;
     --brand-strong: #e2ff5c;
-    --brand-soft: #24315f;
+    --brand-soft: #1f2a5c;
     --on-brand: #0b0b0b;
     --brand-ink: #d4ff1f;
     --cobalt: #3b56ff;
@@ -147,44 +183,45 @@
 
     --split-1: #d4ff1f;
     --split-2: #8fa2ff;
-    --split-3: #f5f8ff;
+    --split-3: #f2f4ff;
     --split-4: #2e3b8f;
     --chart-line: #d4ff1f;
-    --chart-area: rgb(212 255 31 / 0.12);
+    --chart-area: rgb(212 255 31 / 0.07);
     --chart-grid: rgb(255 255 255 / 0.07);
 
     --logo-ring: rgb(255 255 255 / 0.14);
     --logo-mono-bg: #d4ff1f;
     --logo-mono-fg: #0b0b0b;
     --mark-bg: #1c2a85;
-    --mark-fg: #f5f8ff;
+    --mark-fg: #f2f4ff;
 
-    --glass: rgb(8 16 74 / 0.92);
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --canvas: #08104a;
-  --surface: #0f1a63;
-  --popover: #16237a;
-  --sunken: #0b145a;
-  --ink: #f5f8ff;
-  --ink-soft: #d3dafb;
-  --muted: #a7b1e6;
+  --canvas: #0a0f2e;
+  --surface: #121a45;
+  --popover: #1a2456;
+  --sunken: #0d1338;
+  --ink: #f2f4ff;
+  --ink-soft: #d3d8f0;
+  --muted: #a3abd6;
   --icon-quiet: #8c97d4;
-  --faint: #939ed9;
+  --faint: #8f98c9;
   --cents: #8f9ad6;
-  --line: rgb(255 255 255 / 0.14);
-  --line-soft: rgb(255 255 255 / 0.08);
-  --line-strong: rgb(255 255 255 / 0.26);
+  --line: rgb(255 255 255 / 0.12);
+  --line-soft: rgb(255 255 255 / 0.07);
+  --line-strong: #6a74b3;
   --outline: #000000;
+  --rim: #000000;
+  --edge: #6a74b3;
   --hover: rgb(255 255 255 / 0.05);
   --press: rgb(255 255 255 / 0.09);
 
   --brand: #d4ff1f;
   --brand-strong: #e2ff5c;
-  --brand-soft: #24315f;
+  --brand-soft: #1f2a5c;
   --on-brand: #0b0b0b;
   --brand-ink: #d4ff1f;
   --cobalt: #3b56ff;
@@ -204,27 +241,61 @@
 
   --split-1: #d4ff1f;
   --split-2: #8fa2ff;
-  --split-3: #f5f8ff;
+  --split-3: #f2f4ff;
   --split-4: #2e3b8f;
   --chart-line: #d4ff1f;
-  --chart-area: rgb(212 255 31 / 0.12);
+  --chart-area: rgb(212 255 31 / 0.07);
   --chart-grid: rgb(255 255 255 / 0.07);
 
   --logo-ring: rgb(255 255 255 / 0.14);
   --logo-mono-bg: #d4ff1f;
   --logo-mono-fg: #0b0b0b;
   --mark-bg: #1c2a85;
-  --mark-fg: #f5f8ff;
+  --mark-fg: #f2f4ff;
 
-  --glass: rgb(8 16 74 / 0.92);
   color-scheme: dark;
 }
 @theme inline {
-  /* Type. Display: Dela Gothic One (chunky block letters, titles and hero figures). UI: Public Sans.
-     Data: Geist Mono (addresses only). */
+  /* Type faces.
+     --font-display is the ONE switch for the heading face. Archivo now; to go back to Dela Gothic
+     One, change this line to: var(--font-dela), var(--font-public), ui-sans-serif, system-ui, sans-serif
+     --font-poster is Dela Gothic One: the SaveEZ wordmark and the single Poster line only.
+     UI: Public Sans. Data: Geist Mono (addresses and IDs only). */
+  --font-display: var(--font-archivo), var(--font-public), ui-sans-serif, system-ui, sans-serif;
+  --font-poster: var(--font-dela), var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-public), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-display: var(--font-dela), var(--font-public), ui-sans-serif, system-ui, sans-serif;
+
+  /* Type scale: nine steps, whole pixels (DESIGN.md). Tailwind's own text-xs..text-3xl stay as they
+     are (INPUT_TEXT relies on text-base being 16px). */
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-small: 13px;
+  --text-small--line-height: 18px;
+  --text-body: var(--fs-body);
+  --text-body--line-height: 1.5;
+  --text-subhead: 16px;
+  --text-subhead--line-height: 22px;
+  --text-heading: 18px;
+  --text-heading--line-height: 24px;
+  --text-title: 24px;
+  --text-title--line-height: 28px;
+  --text-title--letter-spacing: -0.02em;
+  --text-display-2: var(--fs-display-2);
+  --text-display-2--line-height: 1;
+  --text-display-2--letter-spacing: -0.025em;
+  --text-display-1: var(--fs-display-1);
+  --text-display-1--line-height: 1;
+  --text-display-1--letter-spacing: -0.025em;
+  --text-poster: clamp(56px, 12cqi, 140px);
+  --text-poster--line-height: 0.9;
+
+  /* Radius: five steps. rounded-full stays for asset logos and avatars. */
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
 
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
@@ -252,13 +323,21 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  --color-rim: var(--rim);
+  --color-edge: var(--edge);
 
   --color-brand: var(--brand);
   --color-on-brand: var(--on-brand);
   --color-cobalt: var(--cobalt);
   --color-cobalt-strong: var(--cobalt-strong);
   --color-on-cobalt: var(--on-cobalt);
+  /* outline: black in both themes for fills, strokes and shadows (bg-outline stays a black cutout,
+     so chartreuse text on it keeps 17:1). Borders and dividers drawn with the older border-outline /
+     divide-outline classes use --edge instead (Tailwind reads --border-color-* before --color-*), so
+     they reach 3:1 in dark mode. New markup: border-rim for Block edges, border-line-strong for
+     functional edges, border-line for Flat. */
   --color-outline: var(--outline);
+  --border-color-outline: var(--edge);
   --color-chart-line: var(--chart-line);
   --color-brand-strong: var(--brand-strong);
   --color-brand-soft: var(--brand-soft);
@@ -340,9 +419,11 @@
 }
 
 /*
-  Spacing: Tailwind's 4px grid. Page gutters 16px (phone) / 28px (desktop), content 1120px wide.
-  Radius: 9 to 10px for buttons and nav pills, 12px for inputs and notices, 16px for panels inside
-  a card, 18px for cards. Circles only for asset logos and avatars.
+  Spacing: Tailwind's 4px grid, steps 4, 8, 12, 16, 24, 32, 48, 64, 96 only. Page gutters 16px
+  (phone) / 28px (desktop), content 1120px wide. Card padding 16 / 24, section gap 32.
+  Radius: rounded-xs 4 (bars, tracks), sm 8 (badges, chips), md 10 (buttons, inputs, nav items,
+  segmented), lg 14 (cards, panels, notices, menus), xl 20 (sheets, modals, the Poster slab), full
+  (asset logos, avatars). Nested: inner = outer minus the padding between them.
 */
 
 html {
@@ -358,9 +439,10 @@ body {
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 450;
-  line-height: 1.45;
+  /* Body: 15px on phones, 14px from 640px up (--fs-body), regular weight. */
+  font-size: var(--fs-body);
+  font-weight: 400;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -440,12 +522,12 @@ summary {
   top: 0.75rem;
   z-index: 100;
   transform: translateY(-200%);
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: var(--ink);
   color: var(--canvas);
   padding: 0.5rem 1rem;
   font-size: 0.875rem;
-  font-weight: 550;
+  font-weight: 600;
   transition: transform 160ms var(--ease-out);
 }
 .skip-link:focus-visible {
@@ -457,33 +539,33 @@ summary {
   font-variant-numeric: tabular-nums;
 }
 
+/* The figure style for money, prices and quantities: Public Sans, tabular digits, slightly tight. */
+.figure {
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
 /*
-  "Feature" used to be a deep blue hero panel. Precision has no hero panels: it is a plain card now,
-  so older markup that still asks for it stays calm.
+  "Feature" used to be a deep blue hero panel. It is a Flat card now, so older markup that still
+  asks for it stays calm.
 */
 .feature {
   background: var(--surface);
   border: 1px solid var(--line);
-  box-shadow: var(--shadow-card);
   color: var(--ink);
 }
 
-/* Glass bars (sticky top bar, the phone action bar). */
-.glass {
-  background: var(--glass);
-  -webkit-backdrop-filter: saturate(160%) blur(12px);
-  backdrop-filter: saturate(160%) blur(12px);
-}
-
-/* Sections on an app page fade in once, quickly, when the page opens. */
+/* Older class on the app <main>. Routine navigation is instant, so it no longer animates. */
 .stagger > * {
-  animation: var(--animate-fade);
+  animation: none;
 }
 
 /* Loading placeholder: a calm opacity pulse (composite-only), still under reduced motion. Screen
    readers get the loading message from a label next to it (Skeleton's `label`), not from the block. */
 .skeleton {
-  border-radius: 0.375rem;
+  border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--sunken) 88%, var(--ink));
   animation: skeleton-pulse 1.4s ease-in-out infinite;
   color: transparent;
@@ -514,7 +596,7 @@ summary {
   padding: 0 20px;
   text-align: left;
   font-size: 12px;
-  font-weight: 450;
+  font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
   background: var(--surface);
@@ -579,14 +661,14 @@ summary {
   z-index: 60;
   max-width: min(264px, calc(100vw - 16px));
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--edge);
   background: var(--popover);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--hard-1);
   color: var(--ink-soft);
   font-size: 12px;
-  line-height: 17px;
-  font-weight: 450;
+  line-height: 16px;
+  font-weight: 400;
   text-align: left;
   text-transform: none;
   letter-spacing: normal;
@@ -632,12 +714,14 @@ dialog.sheet {
   width: 100%;
   max-width: 32rem;
   max-height: 88dvh;
-  border: 0;
+  /* Phone sheet: a 2px edge on top and sides (light cobalt in dark mode so it stays visible), no shadow. */
+  border: 2px solid var(--edge);
+  border-bottom: 0;
   padding: 0;
-  border-radius: 20px 20px 0 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: var(--shadow-lg);
+  box-shadow: none;
   overscroll-behavior: contain;
   opacity: 1;
   transform: translateY(0);
@@ -684,21 +768,12 @@ dialog.sheet::backdrop {
   }
 }
 
-/* Landing: a faint grid behind the hero. */
-.hero-grid {
-  background-color: var(--surface);
-  background-image:
-    linear-gradient(var(--line-soft) 1px, transparent 1px),
-    linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
-  background-size: 40px 40px;
-}
-
 .faq summary::-webkit-details-marker {
   display: none;
 }
 .faq summary {
-  /* Matches the 16px card (2px border inside), so its focus ring follows the card. */
-  border-radius: 14px;
+  /* Matches the card corner, so its focus ring follows the card. */
+  border-radius: var(--r-lg);
 }
 
 /* Reduced motion: keep fades that explain change, drop movement. Each effect below sets its own
@@ -723,9 +798,11 @@ dialog.sheet::backdrop {
    failed (the box and lid settle back). Small boxes in lists use "still" and get none of this.
 
    Opened timeline: box squash 0 to 560ms, lid pop 110 to 730ms, burst from 170ms (each piece 760
-   to 900ms), cards from 700ms (550ms each, 110ms apart shrinking to 70ms, set inline as
-   --gift-delay), then the transaction link settles as the last card lands. About 1.6s for one
-   card, 2.0s for five.
+   to 900ms). The received cards must not wait for the show (motion never delays a number): the
+   first card starts at 200ms and the rest follow about 50ms apart (320ms each). The page still sets
+   --gift-delay inline from 700ms with 110 to 70ms gaps; the CSS maps that to
+   200ms + (delay - 700ms) / 2, so the first card is at 200ms whatever the page sends. The summary
+   with the transaction link has no delay and no animation.
 ------------------------------------------------------------------------------------------------ */
 .gift-box {
   position: relative;
@@ -914,12 +991,8 @@ dialog.sheet::backdrop {
     animation-delay: calc(220ms + var(--delay, 0ms));
   }
   .gift-stage[data-phase="opened"] .gift-card {
-    animation: gift-card-rise 550ms var(--ease-out) both;
-    animation-delay: var(--gift-delay, 0ms);
-  }
-  .gift-stage[data-phase="opened"] .gift-summary {
-    animation: gift-summary 450ms var(--ease-out) both;
-    animation-delay: var(--gift-delay, 0ms);
+    animation: gift-card-rise 320ms var(--ease-out) both;
+    animation-delay: max(0ms, calc((var(--gift-delay, 700ms) - 700ms) / 2 + 200ms));
   }
   .gift-stage[data-phase="failed"] .gift-box {
     animation: gift-settle 450ms var(--ease-out) both;
@@ -928,14 +1001,11 @@ dialog.sheet::backdrop {
     animation: gift-lid-settle 450ms var(--ease-out) both;
   }
 }
-/* Reduced motion: no bob, wiggle, travel or confetti. The box breathes while pending, the lid fades,
-   the inside light comes on and the cards fade in together. */
+/* Reduced motion: no bob, wiggle, breathing, travel or confetti, and nothing loops. The box is still
+   while pending, the lid fades, the inside light comes on and the cards fade in together at once. */
 @media (prefers-reduced-motion: reduce) {
   .gift-burst {
     display: none;
-  }
-  .gift-stage[data-phase="pending"] .gift-box {
-    animation: gift-breathe 2.4s ease-in-out infinite;
   }
   .gift-stage[data-phase="opened"] .gift-lid {
     animation: gift-fade-out 250ms ease-out both;
@@ -943,9 +1013,8 @@ dialog.sheet::backdrop {
   .gift-stage[data-phase="opened"] .gift-light {
     animation: gift-light-soft 400ms ease-out both;
   }
-  .gift-stage[data-phase="opened"] .gift-card,
-  .gift-stage[data-phase="opened"] .gift-summary {
-    animation: gift-fade 300ms ease-out 150ms both;
+  .gift-stage[data-phase="opened"] .gift-card {
+    animation: gift-fade 200ms ease-out both;
   }
 }
 @keyframes gift-bob {
@@ -1118,16 +1187,6 @@ dialog.sheet::backdrop {
     transform: translateY(0) scale(1);
   }
 }
-@keyframes gift-summary {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 @keyframes gift-settle {
   0% {
     transform: rotate(-1deg) scale(1.02, 0.98);
@@ -1145,15 +1204,6 @@ dialog.sheet::backdrop {
   }
   100% {
     transform: translateY(0);
-  }
-}
-@keyframes gift-breathe {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.8;
   }
 }
 @keyframes gift-fade {
@@ -1204,8 +1254,9 @@ dialog.gift-sheet::backdrop {
     /* fit-content, not auto: a modal dialog is fixed with both insets set, so auto would stretch it. */
     height: fit-content;
     max-height: 90dvh;
-    border-radius: 20px;
-    box-shadow: var(--shadow-lg);
+    border: 2px solid var(--edge);
+    border-radius: var(--r-xl);
+    box-shadow: var(--hard-2);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1233,9 +1284,10 @@ dialog.gift-sheet::backdrop {
 .chat-backdrop {
   background: rgb(0 0 0 / 0.4);
 }
-/* The sheet is a Neon Block panel: black edge all round (the top edge on phones). */
+/* The sheet floats, so it keeps an edge all round (the top edge on phones): black on light, a light
+   cobalt line on dark so it stays visible. */
 .chat-sheet {
-  border-color: var(--outline);
+  border-color: var(--edge);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .chat-backdrop {
@@ -1298,36 +1350,44 @@ dialog.gift-sheet::backdrop {
 /* ------------------------------------------------------------------------------------------------
    Neon Block layer.
 
-   Anything with a hard shadow gets a black edge, whatever border colour its classes ask for, so
-   older markup ("border border-line shadow-card") turns into the outlined block look by itself.
+   A Block gets its edge from explicit classes (border-2 border-rim plus shadow-hard-1/2), never from
+   a side effect. The old rule that forced a black edge onto anything with shadow-card/pop/lg/brand is
+   gone; those shadow names now mean Flat (see the tokens at the top).
 ------------------------------------------------------------------------------------------------ */
-.shadow-card,
-.shadow-pop,
-.shadow-lg,
-.shadow-brand {
-  border-color: var(--outline) !important;
+
+/* The display face (Archivo, --font-display): heavy, a little wide, tight. In the base layer so a
+   utility on the element can still change it. With Dela Gothic One (single weight) the weight and
+   width are ignored and no fake bold is drawn. */
+@layer base {
+  .font-display {
+    font-weight: 800;
+    font-stretch: 115%;
+    letter-spacing: -0.025em;
+    font-synthesis-weight: none;
+  }
+  h1.font-display,
+  h2.font-display,
+  h3.font-display {
+    line-height: 1;
+  }
 }
 
-/* Big money figures keep tabular digits (the display face has none), in a heavy sans. */
+/* Money figures keep tabular digits in Public Sans (the figure style), even inside font-display. */
 .font-display.tabular-nums,
 .font-display .tabular-nums {
   font-family: var(--font-sans);
-  font-weight: 800;
-  letter-spacing: -0.035em;
+  font-weight: 650;
+  font-stretch: normal;
+  letter-spacing: -0.02em;
 }
 
-/* Headings in the display face: never light, tight leading, slightly tight tracking. */
-h1.font-display,
-h2.font-display,
-h3.font-display {
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  line-height: 0.95;
-}
-
-/* Poster lettering: chartreuse block letters with a heavy black edge and a hard drop. */
+/* Poster lettering (one per screen at most, never next to a balance, price, fee or transaction
+   step): chartreuse block letters in Dela Gothic One with a heavy black edge and a hard drop. */
 .block-type {
-  font-family: var(--font-display);
+  font-family: var(--font-poster);
+  font-weight: 400;
+  font-stretch: normal;
+  font-synthesis-weight: none;
   color: var(--brand);
   -webkit-text-stroke: 0.06em var(--outline);
   paint-order: stroke fill;
@@ -1336,7 +1396,10 @@ h3.font-display {
   line-height: 0.9;
 }
 .block-type-ink {
-  font-family: var(--font-display);
+  font-family: var(--font-poster);
+  font-weight: 400;
+  font-stretch: normal;
+  font-synthesis-weight: none;
   color: var(--ink);
   letter-spacing: 0;
   line-height: 0.92;
@@ -1358,8 +1421,18 @@ h3.font-display {
   transform: translate(2px, 2px);
   box-shadow: 0 0 0 0 var(--outline);
 }
+/* Flat controls (secondary, chips, tabs) have no shadow to sink into: they move 1px down. */
+.press-flat {
+  transition-property: transform, background-color, color, border-color;
+  transition-duration: 120ms;
+  transition-timing-function: var(--ease-out);
+}
+.press-flat:active:not(:disabled) {
+  transform: translateY(1px);
+}
 @media (prefers-reduced-motion: reduce) {
-  .press:active:not(:disabled) {
+  .press:active:not(:disabled),
+  .press-flat:active:not(:disabled) {
     transform: none;
   }
 }
@@ -1391,12 +1464,14 @@ h3.font-display {
   }
 }
 
-/* Scroll reveal: driven by the scroll position where the browser supports it, else a plain entrance. */
+/* Scroll reveal: driven by the scroll position where the browser supports it, else static. It is
+   fully opaque once the element is 60% of the way in, so readable text is never left half
+   transparent. Marketing only, never on numbers. */
 @supports (animation-timeline: view()) {
   .fx-reveal {
     animation: fx-rise linear both;
     animation-timeline: view();
-    animation-range: entry 5% cover 28%;
+    animation-range: entry 0% entry 60%;
   }
 }
 
@@ -1433,7 +1508,8 @@ h3.font-display {
 
 /* Endless ticker strip. The track holds the list twice. It stops while the pointer is over it, while
    anything inside has focus, and for good once the pause button is pressed (data-paused on an
-   ancestor, WCAG 2.2.2). Reduced motion removes the movement altogether (see the end of the file). */
+   ancestor, WCAG 2.2.2). Reduced motion removes the movement altogether and hides the scrollbar of
+   the static strip (see the end of the file). */
 .fx-marquee {
   display: flex;
   width: max-content;
@@ -1490,10 +1566,10 @@ h3.font-display {
   }
 }
 
-/* Streak flame breathing. */
+/* Streak flame: plays once when it appears (when the streak grows), never loops. */
 .fx-flame {
   transform-origin: 50% 90%;
-  animation: fx-flame 1.6s ease-in-out infinite;
+  animation: fx-flame 1.6s ease-in-out 1;
 }
 @keyframes fx-flame {
   0%,
@@ -1536,7 +1612,7 @@ h3.font-display {
   top: var(--oy, 40%);
   width: 10px;
   height: 14px;
-  border: 1.5px solid var(--outline);
+  border: 1px solid var(--outline);
   border-radius: 2px;
   opacity: 0;
   animation: fx-confetti 0.95s var(--ease-out) var(--d, 0ms) forwards;
@@ -1577,6 +1653,13 @@ h3.font-display {
     transition-duration: 0s;
   }
   .fx-confetti {
+    display: none;
+  }
+  /* The static strip can still be swiped, but shows no raw scrollbar. */
+  .fx-marquee-wrap {
+    scrollbar-width: none;
+  }
+  .fx-marquee-wrap::-webkit-scrollbar {
     display: none;
   }
   .fx-check-ring,

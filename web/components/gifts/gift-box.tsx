@@ -17,7 +17,7 @@ import { GiftBurst } from "./gift-burst";
 /** The three notices every gift screen carries. */
 export function GiftNotices({ className = "" }: { className?: string }) {
   return (
-    <ul className={cx("flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] leading-4 text-muted", className)}>
+    <ul className={cx("flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted", className)}>
       <li>{`On ${NETWORK_NAME}`}</li>
       <li>Only for people in eligible places outside the US</li>
       <li>Gifts may have tax rules where you live</li>
@@ -51,14 +51,19 @@ export function GiftBoxArt({ small = false, seed }: { small?: boolean; seed?: st
   );
 }
 
-/** When each revealed card starts: as the lid clears, 110ms apart, the gap shrinking to 70ms. The link follows 450ms after the last. */
+/**
+ * When each revealed card starts (GF-1): 200ms after the confirmed open, then 50ms apart, so the
+ * received amounts never wait for the show. Set as an inline animation-delay, which overrides any
+ * delay in globals.css, so no CSS remap is needed. Under reduced motion every card fades in at once.
+ * The transaction link has no delay at all.
+ */
 function cardDelay(i: number): number {
-  let t = 0.7;
-  for (let k = 0; k < i; k++) t += Math.max(0.07, 0.11 - k * 0.01);
-  return Math.round(t * 1000);
+  return 200 + 50 * Math.max(0, i);
 }
 
-const delayStyle = (ms: number) => ({ "--gift-delay": `${ms}ms` }) as CSSProperties;
+const delayStyle = (ms: number, reduced: boolean) => ({ animationDelay: reduced ? "0ms" : `${ms}ms` }) as CSSProperties;
+
+const prefersReducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 type Phase = "idle" | "pending" | "opened" | "failed";
 
@@ -69,7 +74,7 @@ function MixList({ legs, usdc }: { legs: MixLeg[]; usdc?: bigint }) {
       {legs.map((l) => {
         const a = assetByToken(l.token);
         return (
-          <li key={l.token} className="flex items-center justify-between gap-3 text-[13px]">
+          <li key={l.token} className="flex items-center justify-between gap-3 text-small">
             <span className="flex min-w-0 items-center gap-2">
               <AssetIcon asset={a} size={24} />
               <span className="truncate">{a?.name ?? l.token}</span>
@@ -104,6 +109,8 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
   const [peek, setPeek] = useState(false);
   const [declined, setDeclined] = useState(false);
   const [error, setError] = useState<string>();
+  // Read once the receipt is in, right before the cards render.
+  const [reduced, setReduced] = useState(false);
   const research = gift.kind === KIND.Research;
   const [pick, setPick] = useState<{ pick: ResearchPick | null; reason?: string; signIn?: boolean } | null>(null);
 
@@ -153,6 +160,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
     try {
       const receipt = await publicClient.getTransactionReceipt({ hash });
       setParts(boughtParts(GIFT_BOX, gift.id, receipt.logs));
+      setReduced(prefersReducedMotion());
       setPhase("opened");
     } catch {
       setError("The gift was opened, but its receipt could not be read. Check your vault.");
@@ -196,7 +204,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
     >
       <div className="flex min-h-full flex-col sm:min-h-0">
         <div className="flex items-center justify-between px-4 pb-1 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] sm:pt-3">
-          <h2 id="gift-sheet-title" className="text-sm font-bold">
+          <h2 id="gift-sheet-title" className="text-subhead font-semibold">
             A gift from {from}
           </h2>
           <Button variant="ghost" size="sm" onClick={close} disabled={busy}>
@@ -204,30 +212,30 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
           </Button>
         </div>
 
-        <div className="gift-stage flex-1 overflow-y-auto overflow-x-hidden px-5 pb-4 pt-2" data-phase={phase}>
+        <div className="gift-stage flex-1 overflow-y-auto overflow-x-hidden px-5 pb-4 pt-2" data-phase={phase === "idle" ? "still" : phase}>
           <div className="pt-6">
             <GiftBoxArt seed={String(gift.id)} />
           </div>
-          <p className="mt-3 text-center font-display text-[32px] tabular-nums">${fmtUsdc(gift.usdc)}</p>
-          <p className="text-center text-xs text-muted">{boxTypeOf(gift)} · {CASH.symbol}, bought into your own vault when opened</p>
+          <p className="figure mt-3 text-center text-display-2">${fmtUsdc(gift.usdc)}</p>
+          <p className="mt-1 text-center text-caption text-muted">{boxTypeOf(gift)} · {CASH.symbol}, bought into your own vault when opened</p>
           {message && (
-            <blockquote className="mx-auto mt-3 max-w-xs animate-[var(--animate-rise)] rounded-[12px] border-2 border-outline bg-brand-soft px-3.5 py-2.5 text-center text-[13px] italic text-ink">
+            <blockquote className="mx-auto mt-3 max-w-xs rounded-md bg-sunken px-3.5 py-2.5 text-center text-small italic text-ink">
               &ldquo;{message}&rdquo;
             </blockquote>
           )}
 
           {/* Before opening: what is inside. */}
           {phase !== "opened" && !declined && (
-            <div className="mt-5 rounded-[14px] border-2 border-outline bg-popover p-3.5">
+            <div className="mt-5 rounded-lg border border-line bg-surface p-4">
               {research ? (
                 !pick ? (
-                  <p className="flex items-center gap-2 text-[13px] text-muted">
-                    <Spinner /> Reading the latest approved research...
+                  <p className="flex items-center gap-2 text-small text-muted">
+                    <Spinner /> Reading the latest approved research…
                   </p>
                 ) : researchLegs && pick.pick ? (
                   <>
                     <MixList legs={researchLegs} usdc={gift.usdc} />
-                    <p className="mt-3 text-xs leading-relaxed text-muted">
+                    <p className="mt-3 text-caption text-muted">
                       Picked by {BRAND.name} research on {pick.pick.weekOf}, general research, not advice.
                     </p>
                   </>
@@ -241,10 +249,10 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
               ) : peek ? (
                 <>
                   <MixList legs={gift.legs} usdc={gift.usdc} />
-                  <p className="mt-2 text-[11.5px] text-muted">The mix is public on the chain; hiding it is only for the fun of opening.</p>
+                  <p className="mt-2 text-caption text-muted">The mix is public on the chain; hiding it is only for the fun of opening.</p>
                 </>
               ) : (
-                <button type="button" className="w-full text-left text-[13px] text-ink-soft" onClick={() => setPeek(true)}>
+                <button type="button" className="min-h-11 w-full text-left text-small text-ink-soft" onClick={() => setPeek(true)}>
                   What is inside stays hidden until you open it. <span className="font-semibold text-ink underline">Peek anyway</span>
                 </button>
               )}
@@ -259,24 +267,24 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
                 return (
                   <div
                     key={p.asset}
-                    className="gift-card flex items-center justify-between gap-3 rounded-[14px] border-2 border-outline bg-popover p-3.5 shadow-hard-2"
-                    style={delayStyle(cardDelay(i))}
+                    className="gift-card flex items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4"
+                    style={delayStyle(cardDelay(i), reduced)}
                   >
                     <span className="flex min-w-0 items-center gap-3">
                       <AssetIcon asset={a} size={32} />
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-bold">{a?.name ?? p.asset}</span>
-                        <span className="block text-xs text-muted">${fmtUsdc(p.usdcIn)} of {CASH.symbol}</span>
+                        <span className="block truncate text-small font-semibold">{a?.name ?? p.asset}</span>
+                        <span className="block text-caption text-muted">${fmtUsdc(p.usdcIn)} of {CASH.symbol}</span>
                       </span>
                     </span>
-                    <span className="text-right text-sm font-bold tabular-nums">
-                      {fmtAsset(p.assetOut, a?.decimals ?? 18)} <span className="text-xs text-muted">{a?.symbol}</span>
+                    <span className="figure text-right text-subhead">
+                      {fmtAsset(p.assetOut, a?.decimals ?? 18)} <span className="text-caption font-medium text-muted">{a?.symbol}</span>
                     </span>
                   </div>
                 );
               })}
               {tx.state.hash && (
-                <p className="gift-summary pt-1 text-center text-xs" style={delayStyle(cardDelay(Math.max(parts.length - 1, 0)) + 450)}>
+                <p className="gift-summary pt-1 text-center text-small">
                   <a className="font-semibold text-brand-ink underline underline-offset-2" href={`${EXPLORER}/tx/${tx.state.hash}`} target="_blank" rel="noreferrer">
                     View transaction
                   </a>
@@ -286,12 +294,12 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
           )}
 
           {phase === "failed" && reason && (
-            <p className="mt-4 rounded-xl bg-danger-soft px-3.5 py-2.5 text-[13px] text-danger" role="alert">
+            <p className="mt-4 rounded-lg bg-danger-soft px-3.5 py-3 text-small text-danger" role="alert">
               {reason}
               {!error && tx.state.blocked === "attestation" && (
                 <>
                   {" "}
-                  <Link href="/start" className="font-bold underline decoration-2 underline-offset-4">
+                  <Link href="/start" className="font-semibold underline underline-offset-4">
                     Confirm on the start page
                   </Link>
                 </>
@@ -306,7 +314,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
         </div>
 
         {/* Actions in thumb reach. */}
-        <div className="sticky bottom-0 border-t-2 border-outline bg-surface px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-3">
+        <div className="sticky bottom-0 border-t border-line bg-surface px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-3">
           {phase === "opened" ? (
             <div className="grid grid-cols-2 gap-2">
               <Link href="/dashboard" className={buttonClass("secondary", "md")}>
@@ -326,7 +334,7 @@ export function OpenGiftSheet({ gift, from, message, onClose }: { gift: Gift; fr
               <Button onClick={open} disabled={busy || !canOpen}>
                 {busy ? (
                   <>
-                    <Spinner /> Opening into your vault...
+                    <Spinner /> Opening into your vault…
                   </>
                 ) : phase === "failed" ? (
                   "Retry"

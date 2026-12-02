@@ -7,6 +7,11 @@
  *   setKeeperAllowed(false)), or an executor the owner approved. Anyone else reverts NotExecutor
  *   (audit M-01). The bot sends from the keeper key and skips plans whose canExecute(user, keeper) is false.
  * - a due payday (Payroll.runSchedule) and an expired gift refund: anyone.
+ * - a limit sell order (SellRouter.fillOrder): only its owner, the keeper fixed in SellRouter at deployment
+ *   (the same address as SipRouter's, unless the owner switched it off in SellRouter) or an executor the
+ *   owner approved. The bot checks SellRouter.canFill(id) first; a fill always sells the whole order for at
+ *   least the larger of the limit and the oracle floor (capped at keeperMaxSlippageBps), into the owner's
+ *   own vault or wallet. Closing an expired order (expireOrders) is open to anyone and moves nothing.
  * Either way the contracts only ever do what the person or employer set up: that amount, that asset,
  * into that person's own vault, within their price limit (checked on chain by PriceGuard). The bot
  * holds no user funds; its wallet only pays gas.
@@ -16,6 +21,7 @@
  */
 
 import { priceProblem } from "../plan-status.ts";
+import { fillCheckOf, isExpired, ORDER_PAGE, type FillCheck, type OpenOrder } from "../sell.ts";
 
 export type PlanState = {
   usdcPerBuy: bigint;
@@ -183,11 +189,11 @@ export const MAX_TX_PER_RUN = 25;
 // - the scan of schedules and plans starts where the last run stopped (a stored cursor).
 // ---------------------------------------------------------------------------------------------
 
-export type TargetKind = "payday" | "buy" | "gift-refund";
+export type TargetKind = "payday" | "buy" | "gift-refund" | "order-fill";
 
 export type Target = {
   kind: TargetKind;
-  /** Stable id: schedule id, "wallet:asset", or gift id. */
+  /** Stable id: schedule id, "wallet:asset", gift id, or sell order id. */
   id: string;
   /** Who it belongs to (employer or plan wallet), for the per-owner cap. Gift refunds have none. */
   owner?: string;
@@ -196,7 +202,7 @@ export type Target = {
 };
 
 /** Sends allowed per step in one run. Together more than MAX_TX_PER_RUN, so a quiet step leaves room for the others. */
-export const STEP_CAP: Record<TargetKind, number> = { payday: 15, buy: 15, "gift-refund": 10 };
+export const STEP_CAP: Record<TargetKind, number> = { payday: 15, buy: 15, "gift-refund": 10, "order-fill": 10 };
 /** Most attempts for one employer or one wallet in one run. */
 export const MAX_PER_OWNER = 3;
 /**
@@ -374,8 +380,8 @@ export async function executeRun(p: {
 }): Promise<{ sent: RunResult[]; drop: Target[] }> {
   const sent: RunResult[] = [];
   const drop: Target[] = [];
-  const perStep: Record<TargetKind, number> = { payday: 0, buy: 0, "gift-refund": 0 };
-  const failedStep: Record<TargetKind, number> = { payday: 0, buy: 0, "gift-refund": 0 };
+  const perStep: Record<TargetKind, number> = { payday: 0, buy: 0, "gift-refund": 0, "order-fill": 0 };
+  const failedStep: Record<TargetKind, number> = { payday: 0, buy: 0, "gift-refund": 0, "order-fill": 0 };
   const perOwner = new Map<string, number>();
   let ok = 0;
   let failed = 0;
@@ -433,8 +439,242 @@ export async function executeRun(p: {
   return { sent, drop };
 }
 
-/** What the bot remembers between runs (keeper_state table): scan cursors and the failure book. */
-export type KeeperMemory = { scheduleCursor: number; planOffset: number; book: FailureBook };
+// ---------------------------------------------------------------------------------------------
+// Limit sell orders (src/SellRouter.sol). The route reads SellRouter's open-order list in pages at ONE
+// pinned block (count, pages and canFill all at the same block number, so a page never mixes states),
+// queues the orders canFill says are fillable now, and collects the expired ones. Fills go through
+// executeRun like every other target (its own step cap, per-owner cap, simulate first); expired orders
+// are closed with expireOrders in a few batches after the run (anyone may; it moves nothing).
+// ---------------------------------------------------------------------------------------------
+
+/** Most open orders one run reads (pages of ORDER_PAGE); the scan resumes at the stored offset next run. */
+export const MAX_ORDERS_SCANNED_PER_RUN = 1000;
+/**
+ * Smallest order the bot fills, by the minimum the fill must pay (the same idea as MIN_BOT_PLAN_USDC,
+ * audit W-02): dust orders would only spend the bot's gas. Their owner can still fill them on the Sell page.
+ */
+export const MIN_BOT_ORDER_USDC = 1_000_000n;
+/** Expired order ids closed per expireOrders transaction. */
+export const EXPIRE_BATCH = 100;
+/** Most expireOrders transactions per run. */
+export const MAX_EXPIRE_TX_PER_RUN = 2;
+
+/** SellRouter.canFill(id) as viem decodes it. */
+export type FillState = { ok: boolean; reason: number | bigint; minUsdcOut: bigint };
+
+/**
+ * - fill: canFill(id) is Ok for the keeper and the minimum is not dust; simulate, then send fillOrder
+ * - expire: its expiry passed (at the pinned block's time, or canFill says Expired): close it with expireOrders
+ * - not-allowed: the owner switched the keeper off in SellRouter
+ * - price-unavailable: stale weekend price, issuer's feed pause or network pause (selling waits)
+ * - limit-not-reached / no-vault / router-off / no-balance / no-allowance: the order waits; nothing is sent
+ */
+export type OrderDecision =
+  | "fill"
+  | "expire"
+  | "dust"
+  | "closed"
+  | "read-failed"
+  | "not-allowed"
+  | "price-unavailable"
+  | "limit-not-reached"
+  | "no-vault"
+  | "router-off"
+  | "no-balance"
+  | "no-allowance";
+
+/** canFill reasons as the bot's decisions (skip labels are prefixed "order-" in the route's summary). */
+const BY_CHECK: Readonly<Record<FillCheck, OrderDecision>> = {
+  Ok: "fill",
+  NoOrder: "closed",
+  NotOpen: "closed",
+  Expired: "expire",
+  NotAllowed: "not-allowed",
+  PriceUnavailable: "price-unavailable",
+  LimitNotReached: "limit-not-reached",
+  NoVault: "no-vault",
+  RouterNotApproved: "router-off",
+  InsufficientBalance: "no-balance",
+  InsufficientAllowance: "no-allowance",
+};
+
+export function orderDecision(o: Pick<OpenOrder, "status" | "expiresAt">, check: FillState | undefined, blockTime: number): OrderDecision {
+  if (Number(o.status) !== 1) return "closed";
+  if (isExpired({ expiresAt: Number(o.expiresAt) }, blockTime)) return "expire";
+  if (!check) return "read-failed";
+  const d = BY_CHECK[fillCheckOf(check.reason)];
+  if (d !== "fill") return d;
+  if (!check.ok) return "read-failed";
+  if (check.minUsdcOut < MIN_BOT_ORDER_USDC) return "dust";
+  return "fill";
+}
+
+export type OrderScanDeps = {
+  /** The block every read of this scan is pinned to (number and timestamp). */
+  block(): Promise<{ number: bigint; timestamp: number }>;
+  /** SellRouter.openOrderCountAll() at that block. */
+  count(blockNumber: bigint): Promise<bigint>;
+  /** SellRouter.openOrders(offset, limit) at that block, ids zipped in. */
+  page(offset: number, limit: number, blockNumber: bigint): Promise<OpenOrder[]>;
+  /** SellRouter.canFill(id) for each id at that block; undefined for a read that failed. */
+  canFill(ids: bigint[], blockNumber: bigint): Promise<(FillState | undefined)[]>;
+  skip(why: string): void;
+};
+
+export type OrderScan = {
+  /** Fill targets for executeRun (kind "order-fill", id = order id, owner = order owner). */
+  fills: Target[];
+  /** Expired open orders to close with expireOrders. */
+  expired: bigint[];
+  /** Open orders read this run. */
+  checked: number;
+  /** Where the next run's scan starts. */
+  nextOffset: number;
+  /** The pinned block. */
+  blockNumber: bigint;
+};
+
+/**
+ * Reads up to MAX_ORDERS_SCANNED_PER_RUN open orders from `offset` (from 0 when past the end), all at one
+ * pinned block, and sorts them into fills, expired orders and skips. SellRouter's list is unordered (a
+ * closed order's slot takes the last one), so a resumed scan can miss or repeat a few orders; the next
+ * run catches them. Nothing here sends anything.
+ */
+export async function scanSellOrders(deps: OrderScanDeps, offset: number): Promise<OrderScan> {
+  const block = await deps.block();
+  const n = Number(await deps.count(block.number));
+  const start = Number.isInteger(offset) && offset >= 0 && offset < n ? offset : 0;
+  const end = Math.min(n, start + MAX_ORDERS_SCANNED_PER_RUN);
+  const fills: Target[] = [];
+  const expired: bigint[] = [];
+  let checked = 0;
+  for (let at = start; at < end; at += ORDER_PAGE) {
+    const orders = await deps.page(at, Math.min(ORDER_PAGE, end - at), block.number);
+    if (orders.length === 0) break;
+    checked += orders.length;
+    const checks = await deps.canFill(
+      orders.map((o) => o.id),
+      block.number,
+    );
+    orders.forEach((o, i) => {
+      const d = orderDecision(o, checks[i], block.timestamp);
+      if (d === "fill") fills.push({ kind: "order-fill", id: String(o.id), owner: String(o.owner).toLowerCase(), dueAt: Number(o.createdAt) });
+      else if (d === "expire") expired.push(o.id);
+      else deps.skip(`order-${d}`);
+    });
+  }
+  return { fills, expired, checked, nextOffset: end >= n ? 0 : end, blockNumber: block.number };
+}
+
+/**
+ * The sell-order step's gate: before SellRouter is deployed (no address in the deployment record) nothing
+ * is read and the run says why; otherwise scanSellOrders with the reads built for that router.
+ */
+export async function sellOrderStep<A extends string>(
+  router: A | undefined,
+  makeDeps: (router: A) => OrderScanDeps,
+  offset: number,
+  skip: (why: string) => void,
+): Promise<OrderScan | undefined> {
+  if (!router) {
+    skip("orders-not-deployed");
+    return undefined;
+  }
+  return scanSellOrders(makeDeps(router), offset);
+}
+
+/** First line of an error, short, for the run's summary (never a key: the bot's errors come from viem calls). */
+export const shortError = (e: unknown) => (e instanceof Error ? e.message.split(/\r?\n/)[0].slice(0, 160) : "failed");
+
+/**
+ * Simulate first, then send. A reverted simulation is a skip when `skipFor` names one, otherwise a failure;
+ * either way nothing is sent. Used for every keeper transaction (paydays, buys, refunds, order fills).
+ */
+export async function simulateThenSend<R>(p: {
+  simulate: () => Promise<R>;
+  send: (request: R) => Promise<string>;
+  skipFor?: (e: unknown) => SendSkip | undefined;
+}): Promise<{ hash?: string; error?: string; skip?: string; backoff?: boolean }> {
+  let request: R;
+  try {
+    request = await p.simulate();
+  } catch (e) {
+    const s = p.skipFor?.(e);
+    return s ?? { error: shortError(e) };
+  }
+  try {
+    return { hash: await p.send(request) };
+  } catch (e) {
+    return { error: shortError(e) };
+  }
+}
+
+/**
+ * What a reverted simulation of fillOrder means for the bot, by the revert's error name. All of these are
+ * skips with no back-off (a limit order is checked again next run) and never count as a failure:
+ * - the pool pays less than the order's minimum (adapter SlippageExceeded / PartialFill, SellRouter BelowMinimum)
+ * - a price, issuer or network pause that began after canFill was read
+ * - the order was filled, cancelled or expired since (NotOpen, OrderHasExpired), or the keeper was switched off
+ * - the vault switched selling off or no longer holds enough free stock (NotSellRouter, ExceedsFreeBalance)
+ * Anything else is a real failure (undefined).
+ */
+export function fillRevertSkip(errorName: string | undefined): SendSkip | undefined {
+  switch (errorName) {
+    case "SlippageExceeded":
+    case "PartialFill":
+    case "BelowMinimum":
+      return { skip: "refused-by-pool", backoff: false };
+    case "StalePrice":
+      return { skip: "stale-price", backoff: false };
+    case "OraclePaused":
+      return { skip: "oracle-paused", backoff: false };
+    case "SequencerDown":
+    case "SequencerGracePeriod":
+      return { skip: "network-paused", backoff: false };
+    case "NotOpen":
+    case "OrderHasExpired":
+      return { skip: "closed", backoff: false };
+    case "NotExecutor":
+      return { skip: "not-allowed", backoff: false };
+    case "NotSellRouter":
+      return { skip: "router-off", backoff: false };
+    case "ExceedsFreeBalance":
+      return { skip: "no-balance", backoff: false };
+    default:
+      return undefined;
+  }
+}
+
+export type ExpireDeps = {
+  /** Simulates and sends expireOrders(ids); reports its own result. */
+  expire(ids: bigint[]): Promise<{ hash?: string; error?: string }>;
+  shouldStop?: () => boolean;
+  skip(why: string): void;
+};
+
+/** Closes expired orders in batches of EXPIRE_BATCH, at most MAX_EXPIRE_TX_PER_RUN transactions per run. */
+export async function expireSellOrders(deps: ExpireDeps, ids: readonly bigint[]): Promise<{ ids: bigint[]; hash?: string; error?: string }[]> {
+  const out: { ids: bigint[]; hash?: string; error?: string }[] = [];
+  for (let i = 0; i < ids.length; i += EXPIRE_BATCH) {
+    const batch = ids.slice(i, i + EXPIRE_BATCH);
+    if (out.length >= MAX_EXPIRE_TX_PER_RUN) {
+      deps.skip("order-expire-run-limit");
+      continue;
+    }
+    if (deps.shouldStop?.()) {
+      deps.skip("time-limit");
+      continue;
+    }
+    out.push({ ids: batch, ...(await deps.expire(batch)) });
+  }
+  return out;
+}
+
+/**
+ * What the bot remembers between runs (keeper_state table): scan cursors and the failure book.
+ * `orderOffset` (where the SellRouter open-order scan resumes) is optional so older stored values still parse.
+ */
+export type KeeperMemory = { scheduleCursor: number; planOffset: number; book: FailureBook; orderOffset?: number };
 
 export const emptyMemory = (): KeeperMemory => ({ scheduleCursor: 1, planOffset: 0, book: {} });
 
@@ -443,7 +683,8 @@ export function parseMemory(raw: unknown): KeeperMemory {
   const m = (raw ?? {}) as Partial<KeeperMemory>;
   const int = (v: unknown, d: number) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : d);
   const book = m.book && typeof m.book === "object" && !Array.isArray(m.book) ? (m.book as FailureBook) : {};
-  return { scheduleCursor: int(m.scheduleCursor, 1) || 1, planOffset: int(m.planOffset, 0), book };
+  const orderOffset = int(m.orderOffset, -1);
+  return { scheduleCursor: int(m.scheduleCursor, 1) || 1, planOffset: int(m.planOffset, 0), book, ...(orderOffset >= 0 ? { orderOffset } : {}) };
 }
 
 /** The cron call must carry the shared secret Vercel sends (Authorization: Bearer <CRON_SECRET>). */

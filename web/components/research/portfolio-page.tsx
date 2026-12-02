@@ -82,9 +82,7 @@ export function PortfolioPage() {
 
   return (
     <>
-      <div className="fx-enter">
-        <PageHeader title="Portfolio check" lead="Facts about your holdings: allocation, overlap, concentration and loan health, with a link to the general view for each asset." />
-      </div>
+      <PageHeader title="Portfolio check" lead="Facts about your holdings: allocation, overlap, concentration and loan health, with a link to the general view for each asset." />
       <ResearchTabs />
       <BetaBanner />
       <Notice>
@@ -96,7 +94,7 @@ export function PortfolioPage() {
         {!viewer.address ? (
           <Notice>Connect a wallet to include your vault, or add holdings by hand below.</Notice>
         ) : p.loading ? (
-          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-16 w-full rounded-md" label="Loading your vault…" />
         ) : vault.length === 0 ? (
           <Notice>Your vault is empty. Add holdings by hand below.</Notice>
         ) : null}
@@ -108,18 +106,18 @@ export function PortfolioPage() {
                 <span className="flex min-w-0 items-center gap-3">
                   <ResearchAssetIcon assetId={h.assetId} size={24} />
                   <span className="min-w-0">
-                    <span className="flex items-center gap-2 truncate text-[13px] font-medium">
+                    <span className="flex items-center gap-2 truncate text-small font-medium">
                       {assetName(h.assetId)}
                       {!universeAsset(h.assetId) && <NotCoveredBadge />}
                     </span>
-                    <span className="block text-xs text-muted">
+                    <span className="block text-caption text-muted">
                       {h.amount.toLocaleString("en-US", { maximumFractionDigits: 6 })} units · {h.origin === "vault" ? "In your vault" : "Added by hand"}
                       {h.loanUsd ? ` · ${fmtUsd(h.loanUsd)} borrowed` : ""}
                     </span>
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
-                  <span className="text-[13px] tabular-nums">{fmtUsd(h.amount * (priceUsd(h.assetId) ?? 0))}</span>
+                  <span className="text-small tabular-nums">{fmtUsd(h.amount * (priceUsd(h.assetId) ?? 0))}</span>
                   {h.origin === "manual" && (
                     <Button variant="ghost" size="sm" aria-label={`Remove ${assetName(h.assetId)}`} onClick={() => setManual((m) => m.filter((x) => x.assetId !== h.assetId))}>
                       Remove
@@ -153,20 +151,20 @@ export function PortfolioPage() {
             Add
           </Button>
         </form>
-        {!pickCovered && <p className="mt-2 text-xs text-muted">{NOT_COVERED} It counts in allocation and concentration, without a general view or borrowing note.</p>}
+        {!pickCovered && <p className="mt-2 text-caption text-muted">{NOT_COVERED} It counts in allocation and concentration, without a general view or borrowing note.</p>}
 
         <Button className="mt-4" disabled={holdings.length === 0 || busy} onClick={run}>
-          {busy ? "Checking" : "Check these holdings"}
+          {busy ? "Checking…" : "Check these holdings"}
         </Button>
-        {holdings.length === 0 && <p className="mt-2 text-xs text-muted">Add at least one holding first.</p>}
+        {holdings.length === 0 && <p className="mt-2 text-caption text-muted">Add at least one holding first.</p>}
       </Card>
 
       {notCovered.length > 0 && (
         <Card title="Not covered">
-          <p className="mb-3 text-[13px] text-ink-soft">{NOT_COVERED} These holdings count in allocation and concentration, but get no general view or borrowing note.</p>
+          <p className="mb-3 text-small text-ink-soft">{NOT_COVERED} These holdings count in allocation and concentration, but get no general view or borrowing note.</p>
           <ul className="flex flex-wrap gap-2">
             {notCovered.map((h) => (
-              <li key={`${h.origin}-${h.assetId}`} className="inline-flex items-center gap-2 rounded-[10px] border border-line bg-popover px-3 py-1.5 text-[13px]">
+              <li key={`${h.origin}-${h.assetId}`} className="inline-flex items-center gap-2 rounded-sm bg-sunken px-3 py-1.5 text-small">
                 <ResearchAssetIcon assetId={h.assetId} size={20} />
                 {assetName(h.assetId)}
               </li>

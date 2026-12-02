@@ -1,4 +1,5 @@
 import { configured, db, ensureProfile, json, needSignIn, notConfigured, sessionWallet } from "@/lib/server/backend";
+import { businessView, type BusinessRow } from "@/lib/server/team-handlers";
 
 /**
  * Everything about the signed-in wallet's own account: its profile and unique ID, the business
@@ -13,23 +14,31 @@ export async function GET(request: Request) {
   if (!profile) return json({ error: "Could not load your profile." }, 500);
 
   const [business, teams] = await Promise.all([
-    db().from("businesses").select("name, description").eq("owner_wallet", wallet).maybeSingle(),
+    // Falls back to the older columns if the December 2026 migration (website, industry, ...) has not been applied yet.
+    db()
+      .from("businesses")
+      .select("owner_wallet, name, description, website, industry, team_size, pay_rhythm")
+      .eq("owner_wallet", wallet)
+      .maybeSingle()
+      .then((r) => (r.error ? db().from("businesses").select("owner_wallet, name, description").eq("owner_wallet", wallet).maybeSingle() : r)),
     db().from("employees").select("employer_wallet, status, role").eq("employee_wallet", wallet),
   ]);
   if (business.error || teams.error) return json({ error: "Could not load your account." }, 500);
 
   const employers = (teams.data ?? []).map((t) => t.employer_wallet);
   const names = employers.length
-    ? await db().from("businesses").select("owner_wallet, name").in("owner_wallet", employers)
+    ? await db().from("businesses").select("owner_wallet, name, description").in("owner_wallet", employers)
     : { data: [], error: null };
-  const nameOf = Object.fromEntries((names.data ?? []).map((b) => [b.owner_wallet, b.name]));
+  const firmOf = new Map((names.data ?? []).map((b) => [b.owner_wallet as string, b as { name: string; description: string }]));
 
   return json({
     profile,
-    business: business.data ?? null,
+    // The full profile (website, industry, team size, pay rhythm) only for the owner themself.
+    business: business.data ? businessView(business.data as BusinessRow) : null,
     memberships: (teams.data ?? []).map((t) => ({
       employer: t.employer_wallet,
-      businessName: nameOf[t.employer_wallet] ?? null,
+      businessName: firmOf.get(t.employer_wallet)?.name ?? null,
+      businessDescription: firmOf.get(t.employer_wallet)?.description ?? "",
       role: t.role,
       status: t.status,
     })),

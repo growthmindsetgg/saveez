@@ -1,39 +1,25 @@
-import robinhoodDeployment from "./deployments/robinhood.json" with { type: "json" };
-import { CASH } from "./network.ts";
+import { DEPLOYMENT_MATCHES_NETWORK, DEPLOYMENT_RECORD, type DeploymentRecord } from "./deployment.ts";
+import { CASH, IS_TESTNET } from "./network.ts";
 
 export type Address = `0x${string}`;
 
 // Re-exported so pages keep importing them from here. The values come from lib/network.ts
-// (Robinhood Chain, chain id 4663); never hard-code a chain id or explorer.
-export { CHAIN_ID, EXPLORER, CASH } from "./network.ts";
+// (Robinhood Chain mainnet 4663 or testnet 46630); never hard-code a chain id or explorer.
+export { CHAIN_ID, EXPLORER, CASH, IS_TESTNET, IS_MAINNET } from "./network.ts";
 
 export const ZERO: Address = "0x0000000000000000000000000000000000000000";
 export const MAX_UINT = (1n << 256n) - 1n;
 
-type DeploymentRecord = Record<string, string | number | string[] | undefined>;
-
 /**
- * The deployment record: web/lib/deployments/robinhood.json. Token, feed, pool and Morpho market
- * addresses are real (from docs/robinhood-assets.json, verified on chain). SaveEZ contract addresses stay
- * "" until the team deploys them; the contracts engineer's deployments/robinhood.template.json has the
- * same key shape and replaces this file once it exists.
+ * The deployment record of the selected network (lib/deployment.ts):
+ * - mainnet: web/lib/deployments/robinhood.json. Token, feed, pool and Morpho market addresses are real
+ *   (from docs/robinhood-assets.json, verified on chain). SaveEZ contract addresses stay "" until the
+ *   team deploys them.
+ * - testnet: web/lib/deployments/robinhood-testnet.json, a placeholder with every address "" until
+ *   script/DeployRobinhoodTestnet.s.sol writes the real one (replace the whole file).
+ * Unit tests get placeholder records through lib/test-env.ts (never part of an app bundle).
  */
-/**
- * Unit tests only: placeholder SaveEZ contract addresses so "deployed" paths are testable. The test
- * record (lib/deployments/robinhood.test.json) is NOT imported here, so no app bundle can contain it
- * (audit D-W-10): lib/test-env.ts, which only Node's test runner loads (`--import`), puts it on
- * globalThis. It is used only when all of these hold: no browser (`window` undefined), Node's test
- * runner is running this file (NODE_TEST_CONTEXT, set by `node --test`), SAVEEZ_TEST_DEPLOYMENT=1,
- * and NODE_ENV is not "production". `next dev`, `next build` and `next start` never meet them.
- */
-function testDeployment(): DeploymentRecord | undefined {
-  if (typeof window !== "undefined" || typeof process === "undefined") return undefined;
-  const env = process.env;
-  if (!env?.NODE_TEST_CONTEXT || env.SAVEEZ_TEST_DEPLOYMENT !== "1" || env.NODE_ENV === "production") return undefined;
-  const rec = (globalThis as { __SAVEEZ_TEST_DEPLOYMENT__?: unknown }).__SAVEEZ_TEST_DEPLOYMENT__;
-  return rec && typeof rec === "object" ? (rec as DeploymentRecord) : undefined;
-}
-export const DEPLOYMENT: DeploymentRecord = testDeployment() ?? (robinhoodDeployment as unknown as DeploymentRecord);
+export const DEPLOYMENT: DeploymentRecord = DEPLOYMENT_RECORD;
 const d = DEPLOYMENT;
 
 const isAddr = (v: unknown): v is Address => typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -46,13 +32,16 @@ const addr = (v: unknown): Address => (isAddr(v) ? v : ZERO);
  * True once the SaveEZ contracts exist on Robinhood Chain. Before the deployment the addresses are
  * empty: pages should show "Launching soon" instead of reading the chain.
  */
-export const IS_DEPLOYED = isSet(d.payroll) && isSet(d.vaultFactory) && isSet(d.sipRouter);
+export const IS_DEPLOYED = DEPLOYMENT_MATCHES_NETWORK && isSet(d.payroll) && isSet(d.vaultFactory) && isSet(d.sipRouter);
 
-/** The cash token address (USDG): the deployment record's value, or the verified address from lib/network.ts. */
-const cash: Address = isSet(d.usdg) ? d.usdg : isSet(d.usdc) ? d.usdc : (CASH.address as Address);
+/**
+ * The cash token address (USDG on mainnet, tUSDG on testnet): the deployment record's value, or the
+ * address from lib/network.ts (the verified USDG on mainnet; ZERO on testnet before the deployment).
+ */
+const cash: Address = isSet(d.usdg) ? d.usdg : isSet(d.usdc) ? d.usdc : CASH.address;
 
 export const ADDR = {
-  /** The cash token (USDG). */
+  /** The cash token (USDG; tUSDG on testnet, which also has the public `faucet()`). */
   cash,
   /** Same as `cash`. The name is kept so older code compiles; the token is USDG, not USDC. */
   usdc: cash,
@@ -68,7 +57,18 @@ export const ADDR = {
   mockYieldVault: ZERO,
   /** @deprecated No mock sell desk on Robinhood Chain (no sell route yet). Always ZERO. */
   sellDesk: ZERO,
+  /**
+   * SellRouter (market sells and limit sell orders; no owner, no fee). ZERO before the deployment.
+   * The ONLY address the app may ever pass to EmployeeVault.setSellRouter: it is a standing
+   * permission, so it always comes from the deployment record, never from user input.
+   */
+  sellRouter: addr(d.sellRouter),
+  /** PriceGuard (oracle checks and the floor of every guarded buy and sale). ZERO before the deployment. */
+  priceGuard: addr(d.priceGuard),
 };
+
+/** SellRouter; undefined before the deployment (pages then show "Launching soon" for selling). */
+export const SELL_ROUTER: Address | undefined = isSet(d.sellRouter) ? d.sellRouter : undefined;
 
 /**
  * Robinhood's shared stock-token registry (upgrade beacon, blocklist and the global pause for all 205
@@ -96,19 +96,21 @@ export const MIN_SCHEDULE_INTERVAL = Number(d.minScheduleInterval ?? 86400);
  * than offer a transaction that would revert. Per-asset values (`<SYMBOL>MaxPriceAge`) win when set.
  */
 export const MAX_PRICE_AGE = Number(d.maxPriceAge ?? 93600);
-/** Oldest price the contracts accept for one asset, in seconds. */
-export const maxPriceAgeOf = (symbol: string) => Number(d[`${symbol}MaxPriceAge`] ?? MAX_PRICE_AGE);
+/** Oldest price the contracts accept for one asset, in seconds (test tickers on testnet also find plain keys). */
+export const maxPriceAgeOf = (symbol: string) =>
+  Number(d[`${symbol}MaxPriceAge`] ?? (IS_TESTNET ? (d[`${symbol.replace(/^t/, "")}MaxPriceAge`] ?? d[`t${symbol}MaxPriceAge`]) : undefined) ?? MAX_PRICE_AGE);
 
 /** What a SaveEZ asset is: a Robinhood stock token or a Robinhood ETF token. */
 export type AssetKind = "stock" | "fund";
 
 export type Asset = {
-  /** Robinhood ticker, for example "AAPL". */
+  /** Robinhood ticker, for example "AAPL". On testnet the test ticker, for example "tAAPL". */
   symbol: string;
+  /** For example "Apple"; on testnet "Apple (test)". */
   name: string;
-  /** @deprecated Always equals `symbol` (there are no mock tokens). Kept so older code compiles. */
+  /** The real Robinhood ticker the asset stands for: equals `symbol` on mainnet, "AAPL" for tAAPL on testnet. */
   realTicker: string;
-  /** @deprecated Always false (there are no mock tokens). Kept so older code compiles. */
+  /** True for SaveEZ's testnet test tokens (no real value); false on mainnet. */
   mock: boolean;
   /**
    * Every SaveEZ asset is "stock" or "fund". The two older values stay in the type only so code that
@@ -117,10 +119,10 @@ export type Asset = {
   kind: AssetKind | "commodity" | "crypto";
   /** Has a deployed lending adapter: can be locked and borrowed against. */
   borrowable: boolean;
-  /** Token decimals: 18 for every Robinhood stock and ETF token. */
+  /** Token decimals: 18 for every Robinhood stock and ETF token (and every testnet test token). */
   decimals: number;
   token: Address;
-  /** Chainlink price feed (standard proxy, 8 decimals). Prices the token itself, dividend multiplier included. */
+  /** Chainlink price feed (standard proxy, 8 decimals). Prices the token itself, dividend multiplier included. A mock feed on testnet. */
   feed: Address;
   adapter: Address;
   /** Morpho market id, or 32 zero bytes when the asset has no usable market. */
@@ -131,7 +133,7 @@ export type Asset = {
   startPrice: bigint;
   /** Brand colour used for charts and icons. */
   color: string;
-  /** Short label inside the round icon (also the key into lib/asset-logos.ts). */
+  /** Short label inside the round icon (also the key into lib/asset-logos.ts): the real ticker, so test tokens reuse the real logos. */
   icon: string;
 };
 
@@ -167,46 +169,77 @@ const META: Record<string, Meta> = {
   DELL: { name: "Dell", kind: "stock", color: "#007db8" },
 };
 
-/** Tickers SaveEZ knows details for, in display order. */
-export const ASSET_SYMBOLS = Object.keys(META);
+/**
+ * Testnet: the test tokens script/DeployRobinhoodTestnet.s.sol deploys (18 decimals, no real value).
+ * Each one reuses the real ticker's details (name, kind, colour, logo) with "(test)" in the name.
+ */
+export const TESTNET_TICKERS = ["NVDA", "SPY", "SPCX", "QQQ", "META", "GOOGL", "TSLA", "AAPL", "AMZN", "MSFT"] as const;
+/** "AAPL" -> "tAAPL": the ticker a test token is shown with. */
+export const testTicker = (real: string) => `t${real}`;
+
+/** Tickers SaveEZ knows details for, in display order (the test tickers on testnet). */
+export const ASSET_SYMBOLS = IS_TESTNET ? TESTNET_TICKERS.map(testTicker) : Object.keys(META);
 
 const ZERO_ID = `0x${"0".repeat(64)}` as const;
 
 /**
+ * The real ticker a deployment-record symbol stands for, or undefined when SaveEZ has no details for
+ * it. Mainnet: the symbol itself. Testnet: the record's `<symbol>RealTicker` ("tAAPLRealTicker": "AAPL",
+ * written by script/DeployRobinhoodTestnet.s.sol), else the symbol without its "t" ("tAAPL" -> "AAPL"),
+ * else the symbol itself (a record keyed "AAPL").
+ */
+function realTickerOf(recordSymbol: string): string | undefined {
+  if (!IS_TESTNET) return recordSymbol in META ? recordSymbol : undefined;
+  const fromRecord = d[`${recordSymbol}RealTicker`];
+  const real =
+    typeof fromRecord === "string" && fromRecord in META
+      ? fromRecord
+      : recordSymbol.startsWith("t") && recordSymbol.slice(1) in META
+        ? recordSymbol.slice(1)
+        : recordSymbol;
+  return real in META ? real : undefined;
+}
+
+/**
  * Assets of the deployment. An asset the site has no details for is left out, so a newer deployment
- * file cannot break every page.
+ * file cannot break every page. Per-asset keys are read with the record's own symbol (`<symbol>Feed`,
+ * `<symbol>LendingAdapter`, ...).
  */
 export const ASSETS: Asset[] = ((d.assetSymbols as string[] | undefined) ?? [])
-  .filter((symbol) => symbol in META && isSet(d[symbol]))
-  .map((symbol) => {
-    const marketId = (typeof d[`${symbol}MarketId`] === "string" ? d[`${symbol}MarketId`] : ZERO_ID) as `0x${string}`;
-    const adapter = addr(d[`${symbol}LendingAdapter`]);
-    const m = META[symbol];
+  .filter((key) => realTickerOf(key) !== undefined && isSet(d[key]))
+  .map((key) => {
+    const real = realTickerOf(key)!;
+    const marketId = (typeof d[`${key}MarketId`] === "string" ? d[`${key}MarketId`] : ZERO_ID) as `0x${string}`;
+    const adapter = addr(d[`${key}LendingAdapter`]);
+    const m = META[real];
     return {
-      symbol,
-      name: m.name,
-      realTicker: symbol,
-      mock: false,
+      symbol: IS_TESTNET ? testTicker(real) : real,
+      name: IS_TESTNET ? `${m.name} (test)` : m.name,
+      realTicker: real,
+      mock: IS_TESTNET,
       kind: m.kind,
       decimals: 18,
       startPrice: 0n,
       color: m.color,
-      icon: symbol,
-      token: d[symbol] as Address,
-      feed: addr(d[`${symbol}Feed`]),
+      icon: real,
+      token: d[key] as Address,
+      feed: addr(d[`${key}Feed`]),
       adapter,
       // Only with a deployed lending adapter (before the deployment every adapter is "", so nothing is).
       borrowable: adapter !== ZERO,
       marketId,
-      lltv: BigInt((d[`${symbol}Lltv`] as number | string | undefined) ?? 0),
+      lltv: BigInt((d[`${key}Lltv`] as number | string | undefined) ?? 0),
     };
   });
 
 export const assetByToken = (token?: string) =>
   ASSETS.find((a) => a.token.toLowerCase() === (token ?? "").toLowerCase());
 
-export const assetBySymbol = (symbol?: string) =>
-  ASSETS.find((a) => a.symbol.toLowerCase() === (symbol ?? "").toLowerCase());
+/** By ticker in any case. On testnet the real ticker also finds its test token ("AAPL" -> tAAPL). */
+export const assetBySymbol = (symbol?: string) => {
+  const s = (symbol ?? "").toLowerCase();
+  return ASSETS.find((a) => a.symbol.toLowerCase() === s) ?? (IS_TESTNET ? ASSETS.find((a) => a.realTicker.toLowerCase() === s) : undefined);
+};
 
 /** Assets that can be locked and borrowed against right now (a lending adapter is deployed). */
 export const BORROWABLE = ASSETS.filter((a) => a.borrowable);

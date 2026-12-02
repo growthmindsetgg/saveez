@@ -2,9 +2,11 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { TvFrame, type WidgetState } from "@/components/tradingview";
-import { Button, RealBadge, Segmented, Skeleton, cx } from "@/components/ui";
+import { Badge, Button, RealBadge, Segmented, Skeleton, cx } from "@/components/ui";
 import { DEFAULT_TIMEFRAME, NO_PUBLIC_CHART, TIMEFRAMES, tvEmbedUrl, tvSymbol, type ChartStyle } from "@/lib/charts";
 import type { Asset } from "@/lib/contracts";
+import { fmtPrice } from "@/lib/format";
+import { IS_TESTNET } from "@/lib/network";
 
 const SPOKEN: Record<string, string> = {
   "1m": "1 minute",
@@ -36,19 +38,33 @@ function subscribeDark(onChange: () => void) {
   };
 }
 
-/** What the chart actually shows, in words, for the footer. */
+/**
+ * What the chart actually shows, in words, for the footer. On testnet the tokens are SaveEZ's own test
+ * tokens priced by a settable test feed, so the chart (the listed share) can differ from what a buy uses.
+ */
 function marketWords(asset: Asset, symbol: string) {
+  if (IS_TESTNET)
+    return `Market price of ${symbol}, the listed share ${asset.realTicker}. On this test network, buys use a test price feed that can differ from this chart.`;
   return `Live market price of ${symbol}, the listed share ${asset.name} tracks. The Robinhood token is priced on chain by its own Chainlink feed, which pauses when the stock market is closed.`;
 }
 
+/** How the token itself is priced on chain, for the no-chart message. */
+const feedWords = (asset: Asset) =>
+  IS_TESTNET
+    ? `On this test network the ${asset.symbol} token is priced by a test price feed.`
+    : `The ${asset.symbol} token is priced on chain by its own Chainlink feed, which pauses when the stock market is closed.`;
+
 /**
- * Large real-market price chart with the owner's timeframes (Invest page only, per the design
- * spec). Drawn by TradingView inside a sandboxed iframe on TradingView's own origin, so its code
- * never runs in this page (audit W-06).
- * `testnetPrice` is no longer used (there are no test prices on Robinhood Chain); it stays optional so callers compile.
+ * Large market price chart of the listed share with the owner's timeframes (Invest page only, per the
+ * design spec). Drawn by TradingView inside a sandboxed iframe on TradingView's own origin, so its code
+ * never runs in this page (audit W-06). Looked up by the real ticker, so testnet tokens (tAAPL) show
+ * the AAPL chart.
+ *
+ * Testnet honesty (audit BR-1): never a "Real" badge there. It says "Test deployment", that the chart is
+ * the listed share and not the test feed, and shows the test feed price (`testnetPrice`) next to it.
  */
-export function PriceChart({ asset }: { asset: Asset; testnetPrice?: bigint }) {
-  const symbol = tvSymbol(asset.symbol);
+export function PriceChart({ asset, testnetPrice }: { asset: Asset; testnetPrice?: bigint }) {
+  const symbol = tvSymbol(asset.realTicker);
   const [tf, setTf] = useState(DEFAULT_TIMEFRAME);
   const [style, setStyle] = useState<ChartStyle>("area");
   const [state, setState] = useState<WidgetState>("waiting");
@@ -87,24 +103,36 @@ export function PriceChart({ asset }: { asset: Asset; testnetPrice?: bigint }) {
   }
 
   if (!symbol)
-    return NO_PUBLIC_CHART.has(asset.symbol) ? (
-      <p className="mt-5 rounded-[14px] border-2 border-outline bg-popover px-4 py-3 text-[13px] leading-relaxed text-muted">
-        There is no chart for {asset.name} here yet. The {asset.symbol} token is priced on chain by its own Chainlink feed, which pauses when the stock market is closed.
+    return NO_PUBLIC_CHART.has(asset.realTicker) ? (
+      <p className="rounded-lg bg-sunken px-4 py-3 text-small text-muted">
+        There is no chart for {asset.name} here yet. {feedWords(asset)}
       </p>
     ) : null;
   const src = tvEmbedUrl({ symbol, timeframeId: tf, style, dark });
 
   return (
-    <section aria-labelledby="price-chart-title" className="mt-5 sm:rounded-[16px] sm:border-2 sm:border-outline sm:bg-popover sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="price-chart-title">
+      <div className="grid gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 id="price-chart-title" className="text-sm font-bold">
+          <h3 id="price-chart-title" className="text-subhead font-semibold text-ink">
             {asset.name} price
           </h3>
-          <RealBadge>Real market price</RealBadge>
+          {IS_TESTNET ? (
+            <>
+              <Badge tone="warn">Test deployment</Badge>
+              <Badge>Listed share price, not the test feed</Badge>
+            </>
+          ) : (
+            <RealBadge>Real market price</RealBadge>
+          )}
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <div className="w-[9.5rem] shrink-0">
+        {IS_TESTNET && testnetPrice !== undefined && (
+          <p className="text-small text-muted">
+            Test feed price used for buys: <span className="figure text-ink">${fmtPrice(testnetPrice)}</span>
+          </p>
+        )}
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <div className="w-38 shrink-0">
             <Segmented
               value={style}
               onChange={chooseStyle}
@@ -116,7 +144,7 @@ export function PriceChart({ asset }: { asset: Asset; testnetPrice?: bigint }) {
               ]}
             />
           </div>
-          <div className="basis-full sm:basis-auto sm:w-[26rem]">
+          <div className="min-w-0 flex-1 basis-full sm:basis-64">
             <Segmented
               value={tf}
               onChange={choose}
@@ -128,9 +156,9 @@ export function PriceChart({ asset }: { asset: Asset; testnetPrice?: bigint }) {
         </div>
       </div>
 
-      <div className="relative mt-4 h-60 w-full overflow-hidden rounded-xl sm:h-80" style={{ touchAction: "pan-y" }}>
+      <div className="relative mt-4 h-60 w-full overflow-hidden rounded-md sm:h-80" style={{ touchAction: "pan-y" }}>
         {state === "error" ? (
-          <div className="grid h-full place-items-center rounded-[12px] border-2 border-dashed border-line-strong text-center text-[13px] text-muted">
+          <div className="grid h-full place-items-center rounded-md border border-dashed border-line-strong px-4 text-center text-small text-muted">
             <div>
               <p>Chart unavailable right now. Buying still works.</p>
               <Button className="mt-3" size="sm" variant="ghost" onClick={() => setRetry((r) => r + 1)}>
@@ -140,7 +168,7 @@ export function PriceChart({ asset }: { asset: Asset; testnetPrice?: bigint }) {
           </div>
         ) : (
           <>
-            {state !== "ready" && <Skeleton className="absolute inset-0 h-full w-full rounded-xl" />}
+            {state !== "ready" && <Skeleton className="absolute inset-0 h-full w-full rounded-md" />}
             {src && (
               <TvFrame
                 key={`${src}#${retry}`}
@@ -154,7 +182,7 @@ export function PriceChart({ asset }: { asset: Asset; testnetPrice?: bigint }) {
         )}
       </div>
 
-      <p className="mt-3 text-[11.5px] leading-relaxed text-muted">
+      <p className="mt-3 text-caption text-muted">
         {marketWords(asset, symbol)}
         {state === "error" && " Chart by TradingView."}
       </p>

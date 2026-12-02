@@ -120,8 +120,9 @@ contains robots "robots.txt names llms.txt" "/llms.txt"
 contains robots "robots.txt names the sitemap" "Sitemap:"
 get sitemap /sitemap.xml
 contains sitemap "sitemap lists /agents" "/agents"
+contains sitemap "sitemap lists /xp" "/xp"
 get tools /api/agent
-check tools "GET /api/agent lists 9 tools, each with an example" 'd.tools.length === 9 && d.tools.every(t => t.example && t.description.startsWith("Use "))'
+check tools "GET /api/agent lists 14 tools, each with an example" 'd.tools.length === 14 && d.tools.every(t => t.example && t.description.startsWith("Use "))'
 check tools "GET /api/agent is for Robinhood Chain (4663), cash token USDG" "d.network.chainId === $CHAIN && d.network.name === 'Robinhood Chain' && d.network.cashToken === 'USDG'"
 check tools "GET /api/agent states the launch status and who may buy" 'typeof d.contractsDeployed === "boolean" && /^Status: /.test(d.status) && /US persons/.test(d.whoMayBuy.rule)'
 DEPLOYED="$(node -e 'try { console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).contractsDeployed === true ? "true" : "false"); } catch { console.log("false"); }' < "$TMP/tools.body")"
@@ -129,7 +130,7 @@ show tools 'd.network.name + " chain " + d.network.chainId + ", contractsDeploye
 echo "        (SaveEZ contracts deployed: $DEPLOYED; geo block expected: $GEO_BLOCK)"
 get llms /llms.txt
 status_is llms 200
-for s in "/agents" "/mcp" "/api/agent" "/a2a" "claude mcp add --transport http saveez" "list_assets" "get_quote" "prepare_sip_plan" "wallet_sendCalls" "## Safety rules" "## Limits" "## Who may buy" "chain id 4663" "USDG" "I am not a US person"; do
+for s in "/agents" "/mcp" "/api/agent" "/a2a" "claude mcp add --transport http saveez" "list_assets" "get_quote" "prepare_sip_plan" "wallet_sendCalls" "## Safety rules" "## Limits" "## Who may buy" "## XP and levels" "get_progress" "chain id 4663" "USDG" "I am not a US person"; do
   contains llms "llms.txt mentions: $s" "$s"
 done
 for s in "Base mainnet" "Base Sepolia" "chain id 8453" "chain id 84532" "AAPLc" "cbBTC" "MOCK"; do
@@ -140,14 +141,14 @@ get llmsfull /llms-full.txt
 contains llmsfull "llms-full.txt has input schemas" '"additionalProperties": false'
 contains llmsfull "llms-full.txt documents usdg" '"usdg"'
 get openapi /openapi.json
-check openapi "OpenAPI 3.1 with every tool" 'd.openapi === "3.1.0" && ["list_assets","search_markets","get_quote","get_stock_aggregate","get_portfolio","explain","prepare_buy","prepare_sip_plan","prepare_deposit"].every(t => d.paths["/api/agent/" + t])'
+check openapi "OpenAPI 3.1 with every tool" 'd.openapi === "3.1.0" && ["list_assets","search_markets","get_quote","get_stock_aggregate","get_portfolio","get_progress","explain","prepare_buy","prepare_sip_plan","prepare_deposit","get_orders","prepare_sell","prepare_limit_sell","prepare_cancel_order"].every(t => d.paths["/api/agent/" + t])'
 check openapi "OpenAPI: prepare tools are POST only" '!d.paths["/api/agent/prepare_buy"].get && !!d.paths["/api/agent/get_quote"].get'
 check openapi "OpenAPI documents steps and walletSendCalls" '!!d.components.schemas.Step && !!d.components.schemas.WalletSendCalls'
 check openapi "OpenAPI: chain id 4663, 451 and restricted_jurisdiction documented" "d.components.schemas.Network.properties.chainId.const === $CHAIN && !!d.paths['/api/agent/prepare_buy'].post.responses['451'] && d.components.schemas.Error.properties.code.enum.includes('restricted_jurisdiction')"
 get catalog /.well-known/api-catalog
 check catalog "API catalog linkset" 'Array.isArray(d.linkset) && d.linkset.length >= 3'
 get card /.well-known/mcp/server-card.json
-check card "MCP server card points at /mcp and lists 9 tools" 'd.url.endsWith("/mcp") && d.tools.length === 9'
+check card "MCP server card points at /mcp and lists 14 tools" 'd.url.endsWith("/mcp") && d.tools.length === 14'
 check card "MCP server card: network, launch status and who may buy" "d.network.chainId === $CHAIN && typeof d.status.contractsDeployed === 'boolean' && d.whoMayBuy.attestation.startsWith('I am not a US person')"
 get a2acard /.well-known/agent-card.json
 check a2acard "A2A agent card points at /a2a" 'd.url.endsWith("/a2a") && d.skills.length >= 2'
@@ -160,6 +161,14 @@ get aicat /.well-known/ai-catalog.json
 check aicat "ai-catalog entries" 'd.entries.length >= 3'
 get search "/.well-known/search?q=apple"
 contains search "markdown search finds Apple" "AAPL"
+get skillmd "/.well-known/agent-skills/saveez-market-data/SKILL.md"
+contains skillmd "market-data skill explains XP and get_progress" "## XP and levels"
+get xpmd /xp -H "Accept: text/markdown"
+contains xpmd "/xp as markdown (content negotiation)" "# How XP works"
+contains xpmd "/xp markdown has the level table" "| Level | Starts at (total XP) | Title |"
+get xppage /xp
+status_is xppage 200
+contains xppage "/xp page shows the badges" "Badges"
 get homemd / -H "Accept: text/markdown"
 contains homemd "home page as markdown" "# SaveEZ"
 contains homemd "home page markdown names Robinhood Chain" "Robinhood Chain"
@@ -194,6 +203,8 @@ get agg "/api/agent/get_stock_aggregate?ticker=%24aapl"
 check agg "get_stock_aggregate(\$aapl) maps to AAPL with a summary" 'd.ok && d.ticker === "AAPL" && d.summary && typeof d.summary.answer === "string"'
 get explnet "/api/agent/explain?topic=network"
 check explnet "explain(network): Robinhood Chain, USDG, launch status" 'd.ok && /Robinhood Chain \(chain id 4663\)/.test(d.text) && /USDG/.test(d.text) && /Status: /.test(d.text)'
+get explxp "/api/agent/explain?topic=levels"
+check explxp "explain(levels -> xp): XP rules as text and data (rules, level table, titles, streak, badges)" 'd.ok && d.topic === "xp" && d.xp.rules.length === 5 && d.xp.levels.table[1].startsAt === 100 && d.xp.titles[0].title === "Starter" && d.xp.streak.graceDays === 3 && d.xp.badges.length >= 9 && /XP/.test(d.text)'
 
 echo
 echo "c. \$25 weekly SIP into Apple for $WALLET"
@@ -229,6 +240,17 @@ post dep /api/agent/prepare_deposit "{\"wallet\":\"$WALLET\",\"usdg\":50}"
 prepared dep "deposit prepared, ends with earn" 'd.steps[d.steps.length - 1].method === "earn"'
 
 echo
+echo "e2. Selling: open orders; selling and cancelling are exits (never 451)"
+get ords "/api/agent/get_orders?wallet=$SAMPLE"
+check ords "get_orders: a list of open orders, or not_deployed before selling launches" 'd.ok ? Array.isArray(d.orders) && typeof d.keeperAllowed === "boolean" : d.code === "not_deployed"'
+post cancel /api/agent/prepare_cancel_order "{\"wallet\":\"$WALLET\",\"all\":true}"
+check cancel "prepare_cancel_order is never refused for the country (exit)" 'd.code !== "restricted_jurisdiction" && d.code !== "geo_not_configured"'
+show cancel 'd.ok ? d.summary : d.error'
+post sale /api/agent/prepare_sell "{\"wallet\":\"$WALLET\",\"ticker\":\"NVDA\",\"amount\":\"1\",\"attested\":false}"
+check sale "prepare_sell is never refused for the country or attested:false (selling is an exit)" 'd.code !== "restricted_jurisdiction" && d.code !== "geo_not_configured" && !(d.code === "refused" && /not confirmed/i.test(d.error || ""))'
+show sale 'd.ok ? d.summary : d.error'
+
+echo
 echo "f. Portfolio of $SAMPLE"
 get port "/api/agent/get_portfolio?wallet=$SAMPLE"
 if [ "$DEPLOYED" = "true" ]; then
@@ -238,6 +260,14 @@ else
   check port "portfolio before launch: not_deployed with the clear message" "d.ok === false && d.code === 'not_deployed' && d.error.startsWith('$NOT_DEPLOYED_MSG')"
 fi
 show port 'd.ok ? d.summary : d.error'
+get prog "/api/agent/get_progress?wallet=$SAMPLE"
+if [ "$DEPLOYED" = "true" ]; then
+  check prog "get_progress: level, XP, next level, streak and badges" 'd.ok && d.level >= 1 && typeof d.xp === "number" && d.nextLevel.startsAt > d.xp - 1 && typeof d.streak.buysInARow === "number" && Array.isArray(d.badges.earned) && Array.isArray(d.badges.locked) && Array.isArray(d.notRead)'
+else
+  status_is prog 422
+  check prog "get_progress before launch: not_deployed with the clear message" "d.ok === false && d.code === 'not_deployed' && d.error.startsWith('$NOT_DEPLOYED_MSG')"
+fi
+show prog 'd.ok ? d.summary : d.error'
 get portbad "/api/agent/get_portfolio?wallet=0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"
 check portbad "bad checksum is refused and explained" 'd.ok === false && d.issues.some(i => /checksum/.test(i))'
 
@@ -284,11 +314,13 @@ check m_init "initialize: server info and instructions (network, status, who may
 mcp m_note '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 status_is m_note 202
 mcp m_list '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-check m_list "tools/list: 9 tools, strict schemas, descriptions say when to use them" 'd.result.tools.length === 9 && d.result.tools.every(t => t.inputSchema.additionalProperties === false && /^Use /.test(t.description))'
-check m_list "MCP and REST tool names match" 'JSON.stringify(d.result.tools.map(t => t.name)) === JSON.stringify(["list_assets","search_markets","get_quote","get_stock_aggregate","get_portfolio","explain","prepare_buy","prepare_sip_plan","prepare_deposit"])'
-check m_list "prepare tools take usdg (usdc only as a deprecated alias)" 'd.result.tools.filter(t => t.name.startsWith("prepare_")).every(t => t.inputSchema.properties.usdg && t.inputSchema.properties.usdc.deprecated === true)'
+check m_list "tools/list: 14 tools, strict schemas, descriptions say when to use them" 'd.result.tools.length === 14 && d.result.tools.every(t => t.inputSchema.additionalProperties === false && /^Use /.test(t.description))'
+check m_list "MCP and REST tool names match" 'JSON.stringify(d.result.tools.map(t => t.name)) === JSON.stringify(["list_assets","search_markets","get_quote","get_stock_aggregate","get_portfolio","get_progress","explain","prepare_buy","prepare_sip_plan","prepare_deposit","get_orders","prepare_sell","prepare_limit_sell","prepare_cancel_order"])'
+check m_list "buy, plan and deposit tools take usdg (usdc only as a deprecated alias)" 'd.result.tools.filter(t => ["prepare_buy","prepare_sip_plan","prepare_deposit"].includes(t.name)).every(t => t.inputSchema.properties.usdg && t.inputSchema.properties.usdc.deprecated === true)'
 mcp m_quote '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_quote","arguments":{"ticker":"NVDA","usdg":10}}}'
 check m_quote "tools/call get_quote: structured result" 'd.result.isError === false && d.result.structuredContent.ticker === "NVDA" && d.result.structuredContent.network.chainId === 4663'
+mcp m_xp '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"explain","arguments":{"topic":"xp"}}}'
+check m_xp "tools/call explain(xp): structured XP rules" 'd.result.isError === false && d.result.structuredContent.topic === "xp" && d.result.structuredContent.xp.rules.length === 5'
 mcp m_bad '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"prepare_buy","arguments":{"wallet":"vitalik.eth","ticker":"NVDA","usdg":"10"}}}'
 if [ "$GEO_BLOCK" = "1" ]; then
   check m_bad "tools/call prepare_buy from a blocked country: isError restricted_jurisdiction" 'd.result.isError === true && d.result.structuredContent.code === "restricted_jurisdiction"'
@@ -301,6 +333,8 @@ get m_get /mcp
 status_is m_get 405
 post a_text /a2a '{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"role":"user","messageId":"1","parts":[{"kind":"text","text":"What is the best price for Apple stock?"}]}}}'
 check a_text "A2A text about Apple gets a quote" 'd.result.parts[1].data.tool === "get_quote" && d.result.parts[1].data.ticker === "AAPL"'
+post a_xp /a2a '{"jsonrpc":"2.0","id":4,"method":"message/send","params":{"message":{"role":"user","messageId":"4","parts":[{"kind":"text","text":"How does XP work?"}]}}}'
+check a_xp "A2A text about XP gets the xp topic" 'd.result.parts[1].data.tool === "explain" && d.result.parts[1].data.topic === "xp"'
 post a_sip /a2a "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"message/send\",\"params\":{\"message\":{\"role\":\"user\",\"messageId\":\"2\",\"parts\":[{\"kind\":\"text\",\"text\":\"Set up a \$25 weekly SIP into Apple for $WALLET\"}]}}}"
 if [ "$GEO_BLOCK" = "1" ]; then
   check a_sip "A2A SIP request from a blocked country: no pre-filled call, the reason instead" 'const x = d.result.parts[1].data; return !x.suggestedCall && x.restricted && x.restricted.code === "restricted_jurisdiction"'

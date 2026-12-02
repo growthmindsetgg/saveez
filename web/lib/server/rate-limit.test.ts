@@ -15,6 +15,11 @@ test("sign-in and name claims have the strictest limits", () => {
   assert.equal(ruleFor("POST", "/api/session/nonce")?.limit, 20);
   assert.equal(ruleFor("POST", "/api/profile")?.limit, 5);
   assert.equal(ruleFor("DELETE", "/api/employees")?.name, "team-write");
+  assert.equal(ruleFor("PATCH", "/api/employees")?.name, "team-write");
+  assert.equal(ruleFor("PUT", "/api/business")?.limit, 10);
+  assert.equal(ruleFor("POST", "/api/business")?.name, "business-write");
+  assert.equal(ruleFor("POST", "/api/memberships")?.name, "invite-answer");
+  assert.equal(ruleFor("GET", "/api/memberships")?.name, "read");
   assert.equal(ruleFor("GET", "/api/profile")?.name, "read");
   assert.equal(ruleFor("POST", "/api/something-new")?.name, "write");
   assert.equal(ruleFor("POST", "/api/session/")?.name, "sign-in", "trailing slash does not dodge the rule");

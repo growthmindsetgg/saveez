@@ -1,6 +1,10 @@
-// Creates the SaveEZ tables in the Supabase database.
-// Reads the database address from the environment (never prints it):
+// Creates or updates the SaveEZ tables in the Supabase database. Safe to run again: every
+// statement in supabase/schema.sql checks before it changes anything.
+// Reads the database address from the environment (never prints it). With Vercel's Supabase
+// integration, pull the variables first (run in the web folder, in PowerShell):
+//   npx vercel env pull .env.local
 //   node --env-file=.env.local scripts/apply-schema.mjs
+// Delete .env.local afterwards if you do not need it for local development.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -24,6 +28,13 @@ try {
   const names = new Set(rows.map((r) => r.table));
   const missing = ["profiles", "employees", "attendance", "businesses", "sign_in_nonces"].filter((t) => !names.has(t));
   if (missing.length || rows.some((r) => !r.rls)) throw new Error(`schema check failed${missing.length ? `: missing ${missing.join(", ")}` : ""}`);
+  // Business registration columns (added December 1, 2026).
+  const cols = await client.query(
+    "select column_name from information_schema.columns where table_schema = 'public' and table_name = 'businesses'",
+  );
+  const have = new Set(cols.rows.map((r) => r.column_name));
+  const missingCols = ["website", "industry", "team_size", "pay_rhythm"].filter((c) => !have.has(c));
+  if (missingCols.length) throw new Error(`schema check failed: businesses is missing ${missingCols.join(", ")}`);
   console.log("Schema applied.");
 } catch (e) {
   console.error("Could not apply the schema:", e.message);

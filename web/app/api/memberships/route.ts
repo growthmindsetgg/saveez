@@ -1,25 +1,26 @@
-import { configured, db, isWallet, json, needSignIn, notConfigured, sessionWallet } from "@/lib/server/backend";
+import { json, sessionWallet } from "@/lib/server/backend";
+import { handleAnswerInvite, handleListMemberships, type Deps } from "@/lib/server/team-handlers";
+import { logError, teamStore } from "@/lib/server/team-store";
 
 /**
- * A person answers a team invitation.
- * Accepting lets that business see the person's attendance. Declining removes them from the list.
- * Neither changes anything on-chain: being paid never needs an invitation.
+ * A person's invitations and teams.
+ * - GET: invitations and teams of the signed-in wallet, with each business's name and description.
+ * - POST { employer, action: "accept" | "decline" }: accepting lets that business see your
+ *   attendance; declining (or leaving) removes you from its list. Neither changes anything on chain:
+ *   being paid never needs an invitation.
  */
-export async function POST(request: Request) {
-  if (!configured()) return notConfigured();
-  const wallet = await sessionWallet(request);
-  if (!wallet) return needSignIn();
-  const body = ((await request.json().catch(() => null)) ?? {}) as { employer?: string; action?: string };
-  if (!isWallet(body.employer) || (body.action !== "accept" && body.action !== "decline"))
-    return json({ error: "Bad request." }, 400);
-  const employer = body.employer.toLowerCase();
+async function deps(request: Request): Promise<Deps> {
+  const store = teamStore();
+  return { store, wallet: store ? await sessionWallet(request) : null, onError: logError };
+}
 
-  const scope = db().from("employees");
-  const result =
-    body.action === "accept"
-      ? await scope.update({ status: "accepted" }).eq("employer_wallet", employer).eq("employee_wallet", wallet).select("status")
-      : await scope.delete().eq("employer_wallet", employer).eq("employee_wallet", wallet).select("status");
-  if (result.error) return json({ error: "Could not save your answer." }, 500);
-  if ((result.data ?? []).length === 0) return json({ error: "That invitation no longer exists." }, 404);
-  return json({ ok: true, status: body.action === "accept" ? "accepted" : "declined" });
+const send = (r: { status: number; body: unknown }) => json(r.body, r.status);
+
+export async function GET(request: Request) {
+  return send(await handleListMemberships(await deps(request)));
+}
+
+export async function POST(request: Request) {
+  const body = await request.json().catch(() => null);
+  return send(await handleAnswerInvite(await deps(request), body));
 }

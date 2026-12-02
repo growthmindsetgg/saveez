@@ -22,8 +22,11 @@ export function leadIn(intent: Intent): string {
     case "cancel_plan":
       return `Here is a card to stop your ${nameOf(intent.params.asset)} plan. ${CHECK}`;
     case "sell":
-      // Every sell card is a refusal (no sell route on Robinhood Chain yet): say what to do instead.
-      return `Selling ${nameOf(intent.params.asset)} from SaveEZ is not available yet. You can withdraw it to your wallet and sell it from there.`;
+      return `Here is a card to sell ${nameOf(intent.params.asset)} now. ${CHECK}`;
+    case "limit_sell":
+      return `Here is a card for a limit sell order on ${nameOf(intent.params.asset)}: it sells only once the price reaches yours. ${CHECK}`;
+    case "cancel_order":
+      return `Here is a card to cancel ${intent.params.asset === "all" ? "your open sell orders" : `your open ${nameOf(intent.params.asset)} sell orders`}. ${CHECK}`;
     case "withdraw":
       return `Here is a card to take ${nameOf(intent.params.asset)} out of your vault to your wallet. ${CHECK}`;
     case "borrow":

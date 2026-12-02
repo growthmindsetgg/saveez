@@ -239,6 +239,7 @@
   "priceAdapter": "0x973e0ebf2aabd5baf09672f631dd435e4a87990c",
   "priceGuard": "0xf70fdb18252f97f08786904e0b08897d1223ba17",
   "quoterV2": "0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7",
+  "sellRouter": "0x10912cc2c3166c2f6bc206cc60e66e2dae5d9a54",
   "sequencerUptimeFeed": "0x0000000000000000000000000000000000000000",
   "sipFeeBps": 15,
   "sipRouter": "0x9b6296489089469aeab70238ad0fe62b79861e35",

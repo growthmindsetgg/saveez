@@ -34,7 +34,7 @@ export function needsPrecheck(r: BuildResult | null | undefined): r is Plan {
 }
 
 /** Actions where the amount is what the person can change if the check fails. */
-const AMOUNT_ACTIONS: ReadonlySet<Plan["action"]> = new Set(["buy", "sell", "borrow", "withdraw", "repay", "recurring_buy", "lock", "unlock", "earn", "stop_earning", "send", "gift"]);
+const AMOUNT_ACTIONS: ReadonlySet<Plan["action"]> = new Set(["buy", "sell", "limit_sell", "borrow", "withdraw", "repay", "recurring_buy", "lock", "unlock", "earn", "stop_earning", "send", "gift"]);
 /** Contract errors that a smaller amount does not fix. */
 const NOT_ABOUT_AMOUNT = new Set([
   "StalePrice",
@@ -54,6 +54,15 @@ const NOT_ABOUT_AMOUNT = new Set([
   "SelfGift",
   "BadMix",
   "BadExpiry",
+  // Selling (SellRouter and the vault's sell switch): settings and order state, not the amount.
+  "RouterNotApproved",
+  "NotSellRouter",
+  "NoVault",
+  "TooManyOpenOrders",
+  "NotOrderOwner",
+  "NotOpen",
+  "OrderHasExpired",
+  "BadSlippage",
 ]);
 
 const UNREADABLE = "The contract would refuse it as it stands.";

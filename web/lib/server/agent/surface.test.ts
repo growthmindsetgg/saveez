@@ -9,7 +9,7 @@ import { INSTRUCTIONS, handleRpc, mcpInstructions, toolList, type RpcResponse } 
 import { homeMarkdown, docsMarkdown, investMarkdown, marketsMarkdown, searchMarkdown, startMarkdown } from "./markdown.ts";
 import { skillMarkdown, skillsIndex } from "./skills.ts";
 import { hexQuantity, walletSendCalls, type Step } from "./steps.ts";
-import { TOOL_META, TOOL_NAMES, networkExplanation, runTool, type AgentDeps } from "./tools.ts";
+import { TOOL_META, TOOL_NAMES, TOOL_SCHEMAS, isExitTool, networkExplanation, runTool, type AgentDeps } from "./tools.ts";
 import { PREDICTED, VAULT, WALLET, expectedAllowlist, fakeChain, fakeMarkets, fakeState } from "./test-fakes.ts";
 
 const SITE = "https://saveez.example";
@@ -308,9 +308,13 @@ test("every tool name appears in MCP instructions, tools/list, OpenAPI, llms.txt
     assert.match(TOOL_META[t].description, /^Use /);
     assert.ok(TOOL_META[t].example);
   }
-  // Prepare tools say who may use them; amounts are documented as usdg, with usdc only as the old name.
+  // Prepare tools say who may use them, except exits (cancelling orders), which say they are never blocked.
   for (const t of TOOL_NAMES.filter((n) => !TOOL_META[n].readOnly)) {
-    assert.match(TOOL_META[t].description, /not US persons and not in a restricted country/);
+    if (isExitTool(t)) assert.match(TOOL_META[t].description, /never blocked by the country check or the attestation/);
+    else assert.match(TOOL_META[t].description, /not US persons and not in a restricted country/);
+  }
+  // Cash amounts are documented as usdg, with usdc only as the old name (selling tools take token amounts).
+  for (const t of TOOL_NAMES.filter((n) => !TOOL_META[n].readOnly && "usdg" in TOOL_SCHEMAS[n].shape)) {
     assert.ok("usdg" in TOOL_META[t].example);
     const schema = JSON.stringify(toolList().find((x) => x.name === t)!.inputSchema);
     assert.match(schema, /"usdg"/);

@@ -1,5 +1,5 @@
 import { ADDR, ASSETS, type Address } from "../../contracts.ts";
-import type { AgentPosition, ChainReader, WalletState } from "./chain.ts";
+import type { AgentPosition, ChainReader, SellState, WalletState } from "./chain.ts";
 import type { MarketsProvider } from "./markets.ts";
 
 /** Test doubles for the agent tools: a chain with a funded wallet, and a canned market list. */
@@ -42,7 +42,12 @@ export function fakeState(over: Partial<WalletState> = {}): WalletState {
   };
 }
 
-export function fakeChain(state: WalletState = fakeState(), opts: { fail?: boolean } = {}): ChainReader & { calls: string[] } {
+/** A SellRouter read for the fake chain: selling off, keeper allowed, no orders, no allowances. */
+export function fakeSell(over: Partial<SellState> = {}): SellState {
+  return { vaultSellOn: false, keeperAllowed: true, allowances: {}, orders: [], checks: {}, ...over };
+}
+
+export function fakeChain(state: WalletState = fakeState(), opts: { fail?: boolean; sell?: SellState; marketClosed?: boolean } = {}): ChainReader & { calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
@@ -57,6 +62,20 @@ export function fakeChain(state: WalletState = fakeState(), opts: { fail?: boole
       if (!a) return undefined;
       // cash (6 dp) / price (8 dp) in token units
       return (usdc * 10n ** BigInt(a.decimals + 2)) / fakePrice(a.symbol);
+    },
+    async sellState(w, vault, tokens) {
+      calls.push(`sellState:${w}:${vault ?? "none"}:${tokens.length}`);
+      if (opts.fail) throw new Error("rpc down");
+      return opts.sell ?? fakeSell();
+    },
+    async sellMinimum(token, amount, slippageBps) {
+      calls.push(`sellMinimum:${token}:${amount}:${slippageBps}`);
+      if (opts.marketClosed) return undefined;
+      const a = ASSETS.find((x) => x.token.toLowerCase() === token.toLowerCase());
+      if (!a) return undefined;
+      // oracle value (6 dp) minus a 0.3% pool fee minus the slippage
+      const value = (amount * fakePrice(a.symbol)) / 10n ** BigInt(a.decimals + 2);
+      return (value * 997n * BigInt(10_000 - slippageBps)) / 10_000_000n;
     },
   };
 }

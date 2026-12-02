@@ -118,6 +118,22 @@ contract PriceGuard {
         return Math.mulDiv(_quote(asset, usdcAmount, price, decimals), keep, 1e10);
     }
 
+    /// @notice Sell direction: least USDC a guarded sale of `assetAmount` of `asset` must receive: the oracle value,
+    /// minus the asset's pool fee, minus `slippageBps`. Same refusals as minOut (stale, oracle paused, sequencer).
+    /// Used by SellRouter for market sells and limit-order fills.
+    function minUsdcOut(address asset, uint256 assetAmount, uint16 slippageBps) external view returns (uint256) {
+        (uint256 price, uint8 decimals) = checkedPrice(asset);
+        uint256 keep = uint256(1e6 - poolFeeOf[asset]) * (10_000 - slippageBps); // 1e10 = 100%
+        return Math.mulDiv(_value(asset, assetAmount, price, decimals), keep, 1e10);
+    }
+
+    /// @notice USDC that `assetAmount` of `asset` is worth at exactly the oracle price. Unchecked (no age, pause or
+    /// sequencer check, no pool fee): for display only.
+    function quoteUsdc(address asset, uint256 assetAmount) external view returns (uint256) {
+        (uint256 price, uint8 decimals,) = priceAdapter.getPrice(asset);
+        return _value(asset, assetAmount, price, decimals);
+    }
+
     /// @notice True while `asset` reports `oraclePaused()` (corporate action), or, for an asset that had the flag
     /// at deployment, when the call now reverts or answers malformed. Always false for an asset without the flag.
     function isOraclePaused(address asset) public view returns (bool) {
@@ -168,5 +184,11 @@ contract PriceGuard {
     function _quote(address asset, uint256 usdcAmount, uint256 price, uint8 decimals) internal view returns (uint256) {
         uint256 assetUnit = 10 ** IERC20Metadata(asset).decimals();
         return Math.mulDiv(usdcAmount, assetUnit * 10 ** decimals, price * usdcUnit);
+    }
+
+    /// @dev USDC value of `assetAmount` at `price` (rounded down).
+    function _value(address asset, uint256 assetAmount, uint256 price, uint8 decimals) internal view returns (uint256) {
+        uint256 assetUnit = 10 ** IERC20Metadata(asset).decimals();
+        return Math.mulDiv(assetAmount, price * usdcUnit, assetUnit * 10 ** decimals);
     }
 }

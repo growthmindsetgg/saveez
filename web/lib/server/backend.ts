@@ -6,7 +6,10 @@ import { SESSION_HOURS, cookieName, readCookie, sessionSecretFrom, signSession, 
  * Server-only helpers for the account database (Supabase) and the signed-in session.
  *
  * Secrets live in environment variables and never reach the browser:
- *   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and SESSION_SECRET (SUPABASE_JWT_SECRET only outside production)
+ *   the project URL (SUPABASE_URL, or NEXT_PUBLIC_SUPABASE_URL as set by Vercel's Supabase integration),
+ *   the server key (SUPABASE_SERVICE_ROLE_KEY, or SUPABASE_SECRET_KEY as set by Vercel's Supabase integration),
+ *   and SESSION_SECRET (SUPABASE_JWT_SECRET only outside production). The integration does NOT set
+ *   SESSION_SECRET: add it by hand (32 characters or more), or the account features stay off.
  * The database tables have row level security switched on with no public policies, so the
  * only way in is through these API routes, which check a wallet signature first.
  */
@@ -23,14 +26,37 @@ export function sessionSecret() {
   return sessionSecretFrom(process.env);
 }
 
+/**
+ * The database address and server key, from our own names or the ones Vercel's Supabase integration
+ * creates. Never the public (anon or publishable) key: every table has row level security with no
+ * public policies, so that key could read and write nothing and the features would fail silently.
+ */
+export function supabaseEnv(env: Record<string, string | undefined>): { url: string; key: string } | null {
+  const url = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  const key = (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || "").trim();
+  return url && key ? { url, key } : null;
+}
+
+let warnedNoSecret = false;
 export function configured() {
-  return !!(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY && sessionSecret());
+  const database = !!supabaseEnv(process.env);
+  const secret = !!sessionSecret();
+  // Connecting Supabase through Vercel does not set SESSION_SECRET. Say so once in the server log,
+  // so "database connected but every account feature is off" is not a mystery. The browser still
+  // only sees "not connected"; which setting is missing is not shown to visitors.
+  if (database && !secret && !warnedNoSecret) {
+    warnedNoSecret = true;
+    console.warn("SaveEZ account database found, but SESSION_SECRET is missing or shorter than 32 characters, so account features stay off.");
+  }
+  return database && secret;
 }
 
 let client: SupabaseClient | undefined;
 export function db(): SupabaseClient {
   if (!client) {
-    client = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    const env = supabaseEnv(process.env);
+    if (!env) throw new Error("account database not configured");
+    client = createClient(env.url, env.key, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
   }
@@ -88,9 +114,9 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 
 export const notConfigured = () =>
-  json({ configured: false, error: "The account database is not connected yet." }, 503);
+  json({ configured: false, code: "backend_not_configured", error: "The account database is not connected yet." }, 503);
 
-export const needSignIn = () => json({ error: "Sign in with your wallet first." }, 401);
+export const needSignIn = () => json({ code: "sign_in_required", error: "Sign in with your wallet first." }, 401);
 
 export const isWallet = (s: unknown): s is string => typeof s === "string" && /^0x[0-9a-fA-F]{40}$/.test(s);
 

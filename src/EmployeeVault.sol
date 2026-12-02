@@ -21,7 +21,11 @@ interface IVaultFactory {
 /// @notice One vault per employee. It holds that employee's stock tokens and is the borrower
 /// at the lending market. Only the employee (owner) can borrow, withdraw collateral or
 /// take anything out. There is no admin, no upgrade path and no pooled money.
-/// Anyone may put value IN (deposit stock, repay debt), nobody but the owner can take value OUT.
+/// Anyone may put value IN (deposit stock, repay debt), nobody but the owner can take value OUT, with one
+/// owner-controlled exception for selling: a sell router the owner approved here (setSellRouter, off by default,
+/// revocable at any time) may take FREE stock (never loan collateral, never USDC, never the earning position)
+/// for a sale the owner set up there. SaveEZ's SellRouter takes it only to sell it in the same transaction for at
+/// least the owner's limit and an oracle-checked minimum, with the USDC going to this vault or the owner.
 /// @dev Multicall (OpenZeppelin) lets the owner do several actions in one transaction, for example
 /// lock four assets and borrow against them with one signature. Every inner call keeps its own checks
 /// (owner only, borrow cap, reentrancy guard) and the whole batch is undone if any part fails.
@@ -52,6 +56,9 @@ contract EmployeeVault is ReentrancyGuardTransient, Multicall {
     /// That USDC sits in this vault but is NOT the owner's: withdraw() and earn() leave it untouched, and
     /// only the fixed fee recipient can collect it with claimFees(), only to itself.
     mapping(address token => uint256) public unpaidFees;
+    /// @notice Sell routers the owner allowed to take free stock for sales the owner set up there (market sells and
+    /// limit orders). Off by default; only the owner can switch it, and can switch it off at any time.
+    mapping(address router => bool) public isSellRouter;
 
     error NotOwner();
     error NotFactory();
@@ -66,6 +73,7 @@ contract EmployeeVault is ReentrancyGuardTransient, Multicall {
     error UseStopEarning();
     error ExceedsFreeBalance(uint256 free);
     error NotFeeRecipient();
+    error NotSellRouter();
 
     event StockDeposited(address indexed stock, address indexed from, uint256 amount, bool addedAsCollateral);
     event CollateralAdded(address indexed stock, uint256 amount);
@@ -80,6 +88,9 @@ contract EmployeeVault is ReentrancyGuardTransient, Multicall {
     /// The fee transfer failed; the fee is kept aside in this vault for claimFees().
     event FeeDeferred(string kind, uint256 usdcAmount);
     event FeesClaimed(address indexed token, address indexed to, uint256 amount);
+    event SellRouterSet(address indexed router, bool allowed);
+    /// Free stock handed to an approved sell router for a sale (it is swapped for USDC in the same transaction).
+    event ReleasedForSale(address indexed stock, address indexed router, uint256 amount);
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -270,6 +281,28 @@ contract EmployeeVault is ReentrancyGuardTransient, Multicall {
         unpaidFees[token] = 0;
         IERC20(token).safeTransfer(recipient, amount);
         emit FeesClaimed(token, recipient, amount);
+    }
+
+    /// @notice Allow (or stop) a sell router to take free stock from this vault for sales you set up there. Use
+    /// only SaveEZ's SellRouter address from the app. Switching it off makes every open vault sell order there
+    /// unfillable until you switch it on again; nothing else changes.
+    function setSellRouter(address router, bool allowed) external onlyOwner {
+        if (router == address(0)) revert ZeroAddress();
+        isSellRouter[router] = allowed;
+        emit SellRouterSet(router, allowed);
+    }
+
+    /// @notice Called by an approved sell router during a sale the owner set up: sends `amount` of free `stock` to
+    /// the router, which must swap it in the same transaction. Only listed assets, only the free balance: stock
+    /// locked as loan collateral is never released (unlock it first), and USDC or the earning position never.
+    function releaseForSale(address stock, uint256 amount) external nonReentrant {
+        if (!isSellRouter[msg.sender]) revert NotSellRouter();
+        if (amount == 0) revert ZeroAmount();
+        if (!factory.isSupported(stock)) revert UnsupportedStock(stock);
+        uint256 idle = idleOf(stock);
+        if (amount > idle) revert ExceedsFreeBalance(idle);
+        IERC20(stock).safeTransfer(msg.sender, amount);
+        emit ReleasedForSale(stock, msg.sender, amount);
     }
 
     /// @notice Choose how much of the liquidation limit you allow yourself to borrow (default 50%).

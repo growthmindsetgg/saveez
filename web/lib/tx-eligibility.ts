@@ -1,6 +1,7 @@
 import { decodeFunctionData, encodeFunctionData, erc20Abi, toFunctionSelector, toFunctionSignature, type Abi, type AbiFunction, type Hex } from "viem";
-import { factoryAbi, giftBoxAbi, lendingAdapterAbi, payrollAbi, priceGuardAbi, routerAbi, vaultAbi } from "./abis.ts";
+import { factoryAbi, giftBoxAbi, lendingAdapterAbi, payrollAbi, priceGuardAbi, routerAbi, sellRouterAbi, vaultAbi } from "./abis.ts";
 import { ADDR, ASSETS, GIFT_BOX } from "./contracts.ts";
+import { testUsdgFaucetAbi } from "./testnet-faucet.ts";
 import type { Call } from "./useTx.ts";
 
 /**
@@ -12,9 +13,12 @@ import type { Call } from "./useTx.ts";
  * it came from:
  * - "exit": takes money out, closes or switches something off (withdraw to your own wallet, repay,
  *   unlock, stop earning, cancel a plan, take a gift back, lower an approval, keeper opt-out, salary as
- *   cash). Never blocked, whatever the attestation or the country says (CLAUDE.md, Safety rules).
+ *   cash). Selling is an exit too: a sale now, a limit sell order, filling one, cancelling or cleaning
+ *   up orders, switching selling on or off for the vault (deployed SellRouter only) and the exact stock
+ *   approval to SellRouter for a sale from the wallet. Never blocked, whatever the attestation or the
+ *   country says (CLAUDE.md, Safety rules: "never block exits").
  * - "neutral": adds no stock exposure for the person signing (fee payouts, releasing a salary that is
- *   already funded and scheduled). Never blocked.
+ *   already funded and scheduled, the testnet tUSDG faucet). Never blocked.
  * - "entry": adds exposure or opens use of SaveEZ (buys, plans, approvals for them, deposits, earning,
  *   locking, borrowing, gifts sent or opened, sends to someone else, employer funding). Needs the
  *   self-attestation for the connected wallet (lib/attestation.ts) and a non-blocked /api/geo answer.
@@ -28,6 +32,11 @@ import type { Call } from "./useTx.ts";
  * cash the employer already deposited for a schedule already set up, the keeper runs it anyway, and
  * employees press it on the Payday page to get paid.
  *
+ * Selling (decision by the lead): a sale only reduces stock exposure, and SellRouter has no owner and
+ * pays the cash only to the person's own vault or wallet, so selling is treated like withdraw and repay.
+ * Switching the SellRouter keeper back on or approving a sell executor shares its selector with the
+ * SipRouter (setKeeperAllowed(true), setExecutor(address,true)), so it stays an "entry".
+ *
  * Salary claims: a claim with no SIP lines (or every line at 0) is an exit, so pay can always be taken
  * as cash. If the person's own emergency rule is active, Payroll still buys its share into loan
  * collateral; that rule was set while eligible, it only protects an existing loan, and switching it
@@ -35,6 +44,10 @@ import type { Call } from "./useTx.ts";
  *
  * Pure and free of React, so the rules are unit tested (lib/tx-eligibility.test.ts). It is a
  * safeguard, not proof: the attestation is a self-declaration and the country check reads an IP.
+ *
+ * Testnet (lib/network.ts JURISDICTION_ENFORCED false): Robinhood Chain testnet runs SaveEZ's own test
+ * tokens, which are not securities, so the gate is kept but passes everything (`enforced: false`).
+ * Mainnet is unchanged.
  */
 
 export type TxKind = "exit" | "neutral" | "entry";
@@ -62,6 +75,11 @@ const exit = (why: string): Verdict => ({ kind: "exit", why });
 const neutral = (why: string): Verdict => ({ kind: "neutral", why });
 const entry = (why: string): Verdict => ({ kind: "entry", why });
 
+/** The deployed SaveEZ SellRouter (never matches before it is deployed: the zero address is not a router). */
+const isDeployedSellRouter = (a: unknown) => !/^0x0{40}$/i.test(ADDR.sellRouter) &&same(a, ADDR.sellRouter);
+/** A listed stock token (the only tokens SellRouter sells). */
+const isStockToken = (a: unknown) => ASSETS.some((x) => same(x.token, a));
+
 /** Exit when `to` is the connected wallet; anything going to someone else is treated like a gift. */
 const toSelf = (to: unknown, ctx: ClassifyContext, what: string): Verdict =>
   ctx.account && same(to, ctx.account) ? exit(`${what} to your own wallet`) : entry(`${what} to someone else (treated like a gift)`);
@@ -76,9 +94,10 @@ const allZero = (bps: unknown) => Array.isArray(bps) && bps.every((b) => Number(
 export const RULES: Readonly<Record<string, Rule>> = {
   // ---- ERC-20 (USDG and the stock tokens)
   // Special: amount 0 or not above the current allowance is an exit, and so is an approval that only
-  // pays for repayments later in the same batch (amount <= what those repays take). Otherwise it is an
-  // approval for a buy, deposit or gift. (classifyRaw applies the allowance rule and classifyCalls the
-  // repay rule: they know the token address.)
+  // pays for repayments later in the same batch (amount <= what those repays take), and so is a stock
+  // token approved to the deployed SellRouter (it only sells into the owner's own vault or wallet, and a
+  // sale is an exit). Otherwise it is an approval for a buy, deposit or gift. (classifyRaw applies the
+  // allowance and SellRouter rules and classifyCalls the repay rule: they know the token address.)
   "approve(address,uint256)": (args) => (args[1] === 0n ? exit("removes an approval") : entry("approval for a buy, deposit or gift")),
   "transfer(address,uint256)": entry("sends tokens to someone else (treated like a gift)"),
   "transferFrom(address,address,uint256)": entry("moves tokens to someone else"),
@@ -91,8 +110,9 @@ export const RULES: Readonly<Record<string, Rule>> = {
   "setPlan(address,uint96,uint32,uint16,uint40,uint16)": entry("starts or changes a recurring plan"),
   "executePlan(address,address)": entry("runs a due recurring buy"),
   "cancelPlan(address)": exit("cancels a recurring plan"),
-  "setKeeperAllowed(bool)": (a) => (a[0] === false ? exit("switches the keeper off (keeper opt-out)") : entry("lets the keeper run buys again")),
-  "setExecutor(address,bool)": (a) => (a[1] === false ? exit("removes an executor") : entry("approves an executor to run buys")),
+  // Same signatures on SellRouter (who may fill sell orders): switching off is an exit on both.
+  "setKeeperAllowed(bool)": (a) => (a[0] === false ? exit("switches the keeper off (keeper opt-out)") : entry("lets the keeper run buys or fill orders again")),
+  "setExecutor(address,bool)": (a) => (a[1] === false ? exit("removes an executor") : entry("approves an executor to run buys or fill orders")),
   "claimFees()": neutral("pays out fees already owed to the fee recipient"),
 
   // ---- EmployeeVault
@@ -108,6 +128,32 @@ export const RULES: Readonly<Record<string, Rule>> = {
   "setBorrowCapBps(uint16)": entry("changes how much can be borrowed"),
   "initialize(address)": entry("sets up a vault (factory only)"),
   "claimFees(address)": neutral("pays out fees already owed to the fee recipient"),
+  // Selling: a standing permission for a sell router. Switching it off is always an exit. Switching it on is
+  // an exit only for the deployed SaveEZ SellRouter, which can take free vault stock only for a sale the
+  // owner set up and pays the cash only into the owner's own vault or wallet. Any other address could take
+  // vault stock anywhere, so it is treated like a gift (entry).
+  "setSellRouter(address,bool)": (a) =>
+    a[1] === false
+      ? exit("switches selling off for the vault")
+      : isDeployedSellRouter(a[0])
+        ? exit("switches selling on for the vault (the deployed SellRouter only: a sale is an exit)")
+        : entry("lets another contract take vault stock (treated like a gift)"),
+  // Called by the sell router itself in the middle of the person's own sale; the browser never sends it.
+  "releaseForSale(address,uint256)": exit("releases free vault stock for the person's own sale (sell router only)"),
+
+  // ---- SellRouter (no owner, no fee). Selling is an exit (decision by the lead): a sale reduces stock
+  // exposure and the cash only ever goes to the person's own vault or wallet, like withdraw and repay.
+  "sell(address,uint256,uint16,uint256,uint8,uint8)": exit("sells a stock token now (a sale is an exit; the cash goes only to your own vault or wallet)"),
+  "placeOrder(address,uint128,uint128,uint16,uint40,uint8,uint8)": exit("places a limit sell order (a sale is an exit)"),
+  // Sent by the person, the keeper or an executor they approved, to complete the person's own sale.
+  "fillOrder(uint256)": exit("fills a limit sell order (the person's own sale, an exit)"),
+  "cancelOrder(uint256)": exit("cancels a sell order"),
+  "cancelOrders(uint256[])": exit("cancels sell orders"),
+  "expireOrder(uint256)": exit("closes an expired sell order (moves nothing)"),
+  "expireOrders(uint256[])": exit("closes expired sell orders (moves nothing)"),
+
+  // ---- Test USDG (testnet only; TestnetUSDG in src/mocks/TestnetMocks.sol, ABI in lib/testnet-faucet.ts)
+  "faucet()": neutral("mints free test cash to your own wallet; buys nothing and has no real value"),
   // Special: classified by its inner calls (classifyRaw).
   "multicall(bytes[])": entry("vault batch"),
 
@@ -159,6 +205,9 @@ export const PRODUCTION_ABIS: Readonly<Record<string, Abi>> = {
   giftBox: giftBoxAbi as Abi,
   lendingAdapter: lendingAdapterAbi as Abi,
   priceGuard: priceGuardAbi as Abi,
+  // Testnet only: the tUSDG faucet. No mainnet contract has it; listed so the faucet button is "neutral".
+  testUsdgFaucet: testUsdgFaucetAbi as Abi,
+  sellRouter: sellRouterAbi as Abi,
 };
 
 /** Every state-changing function of an ABI. */
@@ -203,6 +252,9 @@ export function classifyRaw(call: RawCall, ctx: ClassifyContext = {}): Classifie
   const verdict = typeof rule === "function" ? rule(args, ctx) : rule;
   if (hit.sig === "approve(address,uint256)") {
     const approval = { token: call.to, spender: String(args[0]), amount: args[1] as bigint };
+    if (verdict.kind === "entry" && isDeployedSellRouter(approval.spender) && isStockToken(approval.token)) {
+      return { kind: "exit", why: "approves a stock token to SellRouter for your own sale (a sale is an exit)", fn: hit.sig, approval };
+    }
     if (verdict.kind === "entry") {
       const current = ctx.allowances?.get(allowanceKey(approval.token, approval.spender));
       if (current !== undefined && approval.amount <= current) return { kind: "exit", why: "lowers an approval", fn: hit.sig, approval };
@@ -230,7 +282,7 @@ const REPAY_AMOUNT_ARG: Readonly<Record<string, number>> = { "repay(address,uint
  * it would already be granted on a wallet that sends steps one by one (audit D-W-04).
  */
 const NOT_A_VAULT: ReadonlySet<string> = new Set(
-  [ADDR.cash, ADDR.router, ADDR.payroll, ADDR.factory, ADDR.morpho, ADDR.swap, GIFT_BOX, ...ASSETS.flatMap((a) => [a.token, a.adapter, a.feed])]
+  [ADDR.cash, ADDR.router, ADDR.payroll, ADDR.factory, ADDR.morpho, ADDR.swap, ADDR.sellRouter, ADDR.priceGuard, GIFT_BOX, ...ASSETS.flatMap((a) => [a.token, a.adapter, a.feed])]
     .filter((a): a is `0x${string}` => typeof a === "string" && !/^0x0{40}$/i.test(a))
     .map((a) => a.toLowerCase()),
 );
@@ -301,15 +353,15 @@ export type EligibilityBlock = { reason: BlockReason; message: string };
 
 export const ELIGIBILITY_MESSAGES: Readonly<Record<BlockReason, string>> = {
   attestation:
-    "Before you buy, start a plan, borrow, earn or send a gift, confirm you are not a US person and not in a restricted country. It takes a few seconds on the start page. Nothing was sent.",
+    "Before you buy, start a plan, borrow, earn or send a gift, confirm you are not a US person and not in a restricted country. It takes a few seconds on the start page. Nothing was sent. Selling, withdrawing and repaying never need it.",
   country:
-    "Buying, new plans, borrowing, earning and gifts are off in your country. Nothing was sent. You can still withdraw, repay, unlock, stop earning, cancel plans and claim salary as cash.",
+    "Buying, new plans, borrowing, earning and gifts are off in your country. Nothing was sent. You can still sell, withdraw, repay, unlock, stop earning, cancel plans and orders, and claim salary as cash.",
   "country-unknown":
-    "We could not check your country just now, so nothing was sent. Try again in a moment. Withdrawing, repaying and cancelling plans still work.",
+    "We could not check your country just now, so nothing was sent. Try again in a moment. Selling, withdrawing, repaying and cancelling plans still work.",
   "country-undetermined":
-    "SaveEZ could not tell which country you are in (a VPN, proxy or Tor hides it), so buying, new plans, borrowing, earning and gifts are off for now. Nothing was sent. You can still withdraw, repay, unlock, stop earning, cancel plans and claim salary as cash.",
+    "SaveEZ could not tell which country you are in (a VPN, proxy or Tor hides it), so buying, new plans, borrowing, earning and gifts are off for now. Nothing was sent. You can still sell, withdraw, repay, unlock, stop earning, cancel plans and orders, and claim salary as cash.",
   "site-config":
-    "This SaveEZ site is not set up to check visitors' country yet, so buying, new plans, borrowing, earning and gifts are off. Nothing was sent. Withdrawing, repaying and cancelling plans still work.",
+    "This SaveEZ site is not set up to check visitors' country yet, so buying, new plans, borrowing, earning and gifts are off. Nothing was sent. Selling, withdrawing, repaying and cancelling plans still work.",
   "approval-unknown":
     "We could not read your current approval to confirm this only lowers it, so nothing was sent. Try again in a moment.",
 };
@@ -325,6 +377,12 @@ export type EligibilityDeps = {
   geo: () => Promise<GeoResult>;
   /** Reads an ERC-20 allowance of `account`, so a lowered approval can pass as an exit. Optional. */
   allowance?: (token: string, spender: string) => Promise<bigint>;
+  /**
+   * Whether the gate may block at all. useTxEligibility passes lib/network.ts JURISDICTION_ENFORCED:
+   * false only on the Robinhood Chain testnet (test tokens are not securities), true on mainnet.
+   * Missing means true (fail closed), so a caller that forgets it keeps the mainnet rules.
+   */
+  enforced?: boolean;
 };
 
 /**
@@ -332,6 +390,8 @@ export type EligibilityDeps = {
  * a batch of only those returns null before storage or the network is touched.
  */
 export async function checkTxEligibility(calls: readonly RawCall[], deps: EligibilityDeps): Promise<EligibilityBlock | null> {
+  // Testnet: the rules stay in place but block nothing (deps.enforced === false, see EligibilityDeps).
+  if (deps.enforced === false) return null;
   const ctx: ClassifyContext = { account: deps.account };
   let classified = classifyCalls(calls, ctx);
   if (!classified.some((c) => c.kind === "entry")) return null;

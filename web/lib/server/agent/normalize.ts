@@ -52,7 +52,8 @@ export function own<V>(map: Readonly<Record<string, V>>, key: string): V | undef
 
 /** The ticker of an asset: its plain Robinhood symbol (AAPL, NVDA, SPY). */
 export function baseTicker(a: Asset): string {
-  return a.symbol.toUpperCase();
+  // Testnet test tokens keep their lower-case "t" prefix ("tAAPL"), so they never read as the real stock.
+  return a.mock ? a.symbol : a.symbol.toUpperCase();
 }
 
 /** Extra names people use, keyed by ticker. Only used when exactly one asset matches. */
@@ -83,7 +84,11 @@ const key = (s: string) => s.replace(/^\$/, "").toUpperCase().replace(/[^A-Z0-9]
 /** Every lookup key of an asset: ticker, name, aliases. */
 function keysOf(a: Asset): string[] {
   const t = baseTicker(a);
-  return [...new Set([t, a.symbol, a.name, ...(own(EXTRA_ALIASES, t) ?? [])].map(key).filter((k) => k.length > 0))];
+  // realTicker equals the symbol on mainnet; on testnet "AAPL" (and Apple's aliases) also find tAAPL.
+  const real = a.realTicker.toUpperCase();
+  // Testnet names end in " (test)"; "Apple" should still find tAAPL.
+  const plainName = a.name.replace(/\s*\(test\)$/i, "");
+  return [...new Set([t, a.symbol, real, a.name, plainName, ...(own(EXTRA_ALIASES, real) ?? [])].map(key).filter((k) => k.length > 0))];
 }
 
 /** key -> asset, ambiguous keys removed. Built once per process (ASSETS is fixed per deployment). */
@@ -342,7 +347,11 @@ export function walletProblem(v: unknown): string | null {
  * Topics `explain` answers: the chat assistant's topics, except its old "testnet" one (there is no test
  * network), plus "network" (Robinhood Chain, USDG, launch status), which the agent tools answer.
  */
-export const AGENT_TOPICS = [...new Set<string>([...EXPLAIN_TOPICS.filter((t) => t !== "testnet"), "network"])] as [string, ...string[]];
+/**
+ * The chat assistant's topics, plus "network", "xp" (XP, levels, streaks and badges, written from
+ * lib/game.ts) and "business" (account types, business registration, team lists and payroll).
+ */
+export const AGENT_TOPICS = [...new Set<string>([...EXPLAIN_TOPICS.filter((t) => t !== "testnet"), "network", "xp", "business"])] as [string, ...string[]];
 export type Topic = string;
 const TOPIC_SYNONYMS: Record<string, Topic> = {
   fee: "fees",
@@ -375,6 +384,35 @@ const TOPIC_SYNONYMS: Record<string, Topic> = {
   status: "network",
   jurisdiction: "network",
   countries: "network",
+  level: "xp",
+  levels: "xp",
+  badge: "xp",
+  badges: "xp",
+  streak: "xp",
+  streaks: "xp",
+  experience: "xp",
+  experience_points: "xp",
+  gamification: "xp",
+  achievements: "xp",
+  titles: "xp",
+  businesses: "business",
+  company: "business",
+  employer: "business",
+  employers: "business",
+  employee: "business",
+  employees: "business",
+  payroll: "business",
+  team: "business",
+  teams: "business",
+  invitation: "business",
+  invitations: "business",
+  invite: "business",
+  account_type: "business",
+  account_types: "business",
+  registration: "business",
+  business_registration: "business",
+  register_business: "business",
+  saveez_id: "business",
 };
 
 export function normalizeTopic(v: unknown): Norm<Topic> {

@@ -13,8 +13,12 @@ import { cx } from "./styles";
  */
 export type ThemeChoice = "system" | "light" | "dark";
 const KEY = "theme";
-/** Phone status bar colours: the canvas token values (--canvas in globals.css, light and "cobalt night"). */
-const COLORS = { light: "#f4f6ec", dark: "#08104a" };
+/**
+ * Phone status bar colours: the canvas token values (--canvas in globals.css, light and dark). Hex on
+ * purpose: a <meta name="theme-color"> cannot read a CSS variable. Keep in step with globals.css and
+ * themeColor in app/layout.tsx.
+ */
+const COLORS = { light: "#f6f7f1", dark: "#0a0f2e" };
 
 function read(): ThemeChoice {
   try {
@@ -81,13 +85,14 @@ const ICONS: Record<ThemeChoice, string> = {
 const LABELS: Record<ThemeChoice, string> = { system: "Match system", light: "Light", dark: "Dark" };
 
 /**
- * Three chunky segments: system, light, dark. The chosen one is a chartreuse block with a black edge.
+ * Three segments: system, light, dark. Flat: a sunken track, the chosen one a surface segment with a
+ * hairline (no chartreuse). 44px touch targets on phones, 32px from the sm breakpoint up.
  * `withLabels` adds the words next to the icons.
  */
 export function ThemeToggle({ className = "", withLabels = false }: { className?: string; withLabels?: boolean }) {
   const { choice, set } = useTheme();
   return (
-    <div role="radiogroup" aria-label="Colour theme" className={cx("inline-flex gap-[3px] rounded-[12px] border-2 border-outline bg-sunken p-[3px]", className)}>
+    <div role="radiogroup" aria-label="Colour theme" className={cx("inline-flex gap-1 rounded-md bg-sunken p-1", className)}>
       {(Object.keys(ICONS) as ThemeChoice[]).map((c) => (
         <button
           key={c}
@@ -98,12 +103,12 @@ export function ThemeToggle({ className = "", withLabels = false }: { className?
           title={LABELS[c]}
           onClick={() => set(c)}
           className={cx(
-            "hit inline-flex h-8 items-center justify-center gap-1.5 rounded-[9px] border-2 text-[12px] font-bold transition-colors duration-150",
-            withLabels ? "flex-1 px-2.5" : "w-8",
-            choice === c ? "border-outline bg-brand text-on-brand" : "border-transparent text-muted hover:text-ink",
+            "hit press-flat inline-flex h-11 items-center justify-center gap-1.5 rounded-sm border text-caption transition-colors duration-150 sm:h-8",
+            withLabels ? "flex-1 px-2.5" : "w-11 sm:w-8",
+            choice === c ? "border-line bg-surface font-semibold text-ink" : "border-transparent font-medium text-muted hover:text-ink",
           )}
         >
-          <svg viewBox="0 0 24 24" className="h-[15px] w-[15px]" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter" aria-hidden>
+          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={ICONS[c]} />
           </svg>
           {withLabels && (c === "system" ? "System" : LABELS[c])}

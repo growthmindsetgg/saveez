@@ -1,6 +1,6 @@
 import { ASSETS, BORROW_FEE_BPS, EARN_FEE_BPS, SIP_FEE_BPS } from "../contracts.ts";
 import { fmtPct } from "../format.ts";
-import { CASH, NETWORK_NAME } from "../network.ts";
+import { CASH, NETWORK_NAME, IS_TESTNET } from "../network.ts";
 import { ASSET_SYMBOLS, CARD_CAP_USDC, CASH_SYMBOL, GIFT_BOXES, SEND_CAP_USDC, type ActionName } from "./intent.ts";
 
 /**
@@ -30,6 +30,9 @@ const assetAmountProps = {
   unit: { type: "string", enum: ["percent", "tokens", "usdc"], description: `"usdc" means a ${C} value.` },
 };
 const assetAmount = obj(assetAmountProps);
+const sellAccount = (what: string) => ({ type: "string", enum: ["vault", "wallet"], description: what });
+const sellFrom = sellAccount("Where the tokens are: \"vault\" (the default) or \"wallet\". Use what the person said.");
+const sellCashTo = sellAccount(`Where the ${C} goes: the person's own "vault" or "wallet". Leave it out to use the same place as from.`);
 
 export const READ_TOOL_NAMES = ["get_portfolio", "get_loan", "get_prices", "get_weekly_view", "explain"] as const;
 export type ReadToolName = (typeof READ_TOOL_NAMES)[number];
@@ -81,9 +84,32 @@ export const ACTION_TOOLS: (ToolDef & { name: ActionName })[] = [
   { name: "cancel_plan", description: "Prepare cancelling the person's recurring plan for one asset.", strict: true, input_schema: obj({ asset }) },
   {
     name: "sell",
-    description: `Selling from SaveEZ is not available on ${NETWORK_NAME} yet. Call this only when the person asks to sell: the app answers that they can withdraw the asset to their wallet and sell it from there. Offer withdraw instead when that is what they want.`,
+    description: `Prepare selling a SaveEZ vault asset now at market for ${C}. Amount is a percent of what is free where the tokens are ("50" percent = half), a number of tokens (unit tokens, for example "2" for 2 shares), or a ${C} value. The ${C} only goes to the person's own vault or wallet. No SaveEZ fee. Selling pauses while the market is closed. ${PREPARE}`,
     strict: true,
-    input_schema: assetAmount,
+    input_schema: obj({ ...assetAmountProps, from: sellFrom, cash_to: sellCashTo }, ["from", "cash_to"]),
+  },
+  {
+    name: "limit_sell",
+    description: `Prepare a limit sell order: sell all of the amount once the price reaches at least price ${C} per share (all or nothing). Amount is a percent of what is free where the tokens are, or a number of tokens. expires_days 1 to 365, or leave it out for no expiry. The tokens stay where they are until it fills. No SaveEZ fee. ${PREPARE}`,
+    strict: true,
+    input_schema: obj(
+      {
+        asset,
+        amount: { type: "string", description: 'A plain decimal: "50" with unit percent means half, "2" with unit tokens means 2 shares.' },
+        unit: { type: "string", enum: ["percent", "tokens"] },
+        price: { type: "string", description: `The lowest ${C} per share the person accepts, as a plain decimal, for example "400".` },
+        from: sellFrom,
+        cash_to: sellCashTo,
+        expires_days: { type: "integer", description: "Days until the order expires, 1 to 365. Leave it out for no expiry." },
+      },
+      ["from", "cash_to", "expires_days"],
+    ),
+  },
+  {
+    name: "cancel_order",
+    description: `Prepare cancelling the person's open limit sell orders for one asset, or asset "all" for every open order.`,
+    strict: true,
+    input_schema: obj({ asset: { type: "string", enum: [...ASSET_SYMBOLS, "all"] } }),
   },
   {
     name: "withdraw",
@@ -169,18 +195,27 @@ export const EXPLANATIONS: Record<ExplainTopic, string> = {
     "SaveEZ never charges salary paid out and never takes money from a vault or from collateral. The lending market charges its own variable interest on loans. Network gas is paid in ETH by your wallet.",
   ].join("\n"),
   borrowing: [
-    `You borrow ${C} against assets in your own vault through an existing Morpho market on ${NETWORK_NAME}; SaveEZ is not a lender. Only assets with a lending market with real money in it can back a loan.`,
+    `You borrow ${C} against assets in your own vault through an existing Morpho market on ${NETWORK_NAME}; SaveEZ is not a lender. Only assets with a lending market with ${IS_TESTNET ? "test money" : "real money"} in it can back a loan.`,
     "You lock some of an asset as collateral, then borrow. Health is the liquidation limit divided by what you owe: 1.00 is the liquidation line, higher is safer.",
     "Risk levels: low borrows up to 30% of the liquidation limit (survives about a 70% price fall), mid up to 50%, high up to 65%. Your vault's own safety cap is 50% unless you raise it.",
     "If prices fall far enough, part of the collateral can be sold to repay the loan. Repaying is manual and there is no forced repayment.",
     "Stock prices only update while the market is open, so a borrow can wait for the market to reopen. The market can only lend what lenders have put in, so a large loan may not be possible right now.",
     "Borrowing instead of selling keeps your position. Every payday share can add more collateral, so a loan can get safer over time.",
   ].join("\n"),
-  selling: `Selling from SaveEZ is not available on ${NETWORK_NAME} yet. To sell, withdraw the asset from your vault to your own wallet, then sell it from there. You could also borrow ${C} against an asset that can back a loan, and keep the position.`,
+  selling: [
+    `You can sell a vault asset for ${C} on the Sell page or with a card from the assistant. There is no SaveEZ fee; the exchange's own pool fee is part of the price.`,
+    `Sell now sells at the market price, with a guaranteed minimum: the reference price minus the pool fee minus a 1% price limit. The ${C} goes to your own vault or wallet, nothing else.`,
+    "A limit sell order sells everything in the order once the price reaches yours (all or nothing). Your tokens stay where they are until it fills, so keep them there. The SaveEZ keeper fills it for you, unless you switch the keeper off; you can cancel it any time, and it can expire after up to 365 days.",
+    "Your first sale from your vault switches selling on for your vault. It lets the SaveEZ sell contract take free stock out of your vault only to sell it, when you sell or an order fills. Stock locked for a loan is never sold. You can switch it off on the Sell page at any time.",
+    "Selling pauses while the market is closed (weekends and holidays) or while the issuer pauses the price. Withdrawing always works.",
+    `You could also borrow ${C} against an asset that can back a loan, and keep the position.`,
+  ].join("\n"),
   recurring_buys: `A recurring buy takes the same amount from your wallet on a schedule (weekly, every 2 or 4 weeks, at 11:00 New York time) and buys into your vault. ${fee(SIP_FEE_BPS)} fee on each buy. You choose how many buys it runs (1 to 520); after the last one the plan stops by itself, and you can cancel it any time. Your wallet approves exactly what your plans still need: each plan's amount times its buys left. The SaveEZ keeper runs each buy when it is due; it can only buy what the plan says, into your own vault. You can switch the keeper off on the Invest page and run buys yourself or let an executor you approve run them. If a stock's reference price is too old (its market is closed) or the network is paused, the buy waits and runs later; nothing is lost.`,
   vault: "Every person has one vault contract that only they control. No admin can move money out of it. Buys land there as free (not locked) assets; you lock them yourself if you want to borrow.",
   testnet: [
-    `SaveEZ runs on ${NETWORK_NAME} (an Ethereum layer 2 network) with real money: ${C} (${CASH.name}) is the cash, and the assets are real Robinhood stock and ETF tokens. There is no test network: every transaction is real.`,
+    IS_TESTNET
+      ? `SaveEZ runs on ${NETWORK_NAME} (an Ethereum layer 2 test network) with test money: ${C} (${CASH.name}) is the cash, and the assets are SaveEZ test tokens (tAAPL and others) that stand in for Robinhood stock and ETF tokens. None of it has real value. Get free ${C} from the faucet on Home or Invest, and free test ETH for gas from Robinhood's testnet faucet.`
+      : `SaveEZ runs on ${NETWORK_NAME} (an Ethereum layer 2 network) with real money: ${C} (${CASH.name}) is the cash, and the assets are real Robinhood stock and ETF tokens. There is no test network: every transaction is real.`,
     `SaveEZ's vaults offer ${ASSETS.length} of those tokens. Other Robinhood tokens are listed on the Markets page.`,
     "Network gas is paid in ETH. Prices come from Chainlink feeds, which hold their last price while the stock market is closed.",
   ].join("\n"),

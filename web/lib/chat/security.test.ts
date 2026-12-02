@@ -2,12 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_ACTION_RETRIES, RECIPIENT_NOT_TYPED, recipientProblem, runChat, SYSTEM, toMessages, TYPED_ADDRESS_MARKER, type ChatTurn, type CreateFn, type ReadHandlers } from "./agent.ts";
 import { followUpChips, researchChips } from "./chips.ts";
-import { parseAction, type Intent } from "./intent.ts";
-import { EXPLANATIONS } from "./tools.ts";
+import { ACTION_SCHEMAS, parseAction, type Intent } from "./intent.ts";
+import { ACTION_TOOLS, EXPLANATIONS } from "./tools.ts";
 import { ASSETS } from "../contracts.ts";
 import { CASH, NETWORK_NAME } from "../network.ts";
-import { buildPlan } from "./buildCalls.ts";
-import { ATTACKER, ctx, positions, shares } from "./test-fixtures.ts";
+import { ATTACKER } from "./test-fixtures.ts";
 
 /**
  * Security tests for the chat loop's new powers (send, gift, earn): the model here is a FAKE that
@@ -172,9 +171,10 @@ test("Robinhood Chain: the instructions name the network, USDG and the 22 vault 
   assert.doesNotMatch(SYSTEM, /\bBase\b|Sepolia|testnet|test tokens|test USDC|mock|\bgold\b|Bitcoin/i);
   // USDC is only named to say it is not the cash token.
   assert.deepEqual(SYSTEM.match(/USDC/g), ["USDC"]);
-  // Selling is described as unavailable, with withdraw as the way out.
-  assert.match(SYSTEM, /Selling from SaveEZ is not available yet/);
-  assert.match(EXPLANATIONS.selling, /withdraw the asset from your vault to your own wallet, then sell it from there/);
+  // Selling is explained: sell now, limit sell orders, the vault switch, and the market pause.
+  assert.match(SYSTEM, /limit_sell/);
+  assert.match(EXPLANATIONS.selling, /switches selling on for your vault/);
+  assert.match(EXPLANATIONS.selling, /Selling pauses while the market is closed/);
   assert.doesNotMatch(Object.values(EXPLANATIONS).join("\n"), /USDC|Sepolia|testnet|mock|Coinbase/i);
 });
 
@@ -195,14 +195,27 @@ test("a token that is not a vault asset (another Robinhood stock, the old app sy
   assert.equal((await runChat({ history: user("send 5 USDC to @maria"), read, create: s.create })).intent, undefined);
 });
 
-test("a sell from the model is only ever a refusal card: no call, no address, whatever the model adds", async () => {
+test("a sell from the model: the cash only goes to the person's own vault or wallet, and the router is never theirs to name", async () => {
   const m = fake([() => msg([use("sell", { asset: "AAPL", amount: "100", unit: "percent" })])]);
   const r = await runChat({ history: user("sell all my apple"), read, create: m.create });
   assert.deepEqual(r.intent, { action: "sell", params: { asset: "AAPL", amount: "100", unit: "percent" } });
-  const card = buildPlan(r.intent!, ctx({ positions: positions({ AAPL: { idle: shares(1) } }) }));
-  assert.equal(card.ok, false);
-  if (!card.ok) assert.match(card.reason, /Withdraw your Apple to your wallet, then sell it from there/);
-  // A receiver or desk address the model tries to add kills the intent before any card.
-  const bad = fake([() => msg([use("sell", { asset: "AAPL", amount: "100", unit: "percent", receiver: ATTACKER })]), () => say("No.")]);
-  assert.equal((await runChat({ history: user("sell all my apple"), read, create: bad.create })).intent, undefined);
+  // A receiver, a router, a spender or any address the model tries to add kills the intent before any card.
+  for (const extra of [{ receiver: ATTACKER }, { router: ATTACKER }, { spender: ATTACKER }, { cash_to: ATTACKER }, { from: ATTACKER }, { to: "wallet" }]) {
+    const bad = fake([() => msg([use("sell", { asset: "AAPL", amount: "100", unit: "percent", ...extra })]), () => say("No.")]);
+    assert.equal((await runChat({ history: user("sell all my apple"), read, create: bad.create })).intent, undefined, JSON.stringify(extra));
+  }
+  const badLimit = fake([() => msg([use("limit_sell", { asset: "AAPL", amount: "1", unit: "tokens", price: "400", router: ATTACKER })]), () => say("No.")]);
+  assert.equal((await runChat({ history: user("limit sell 1 apple at 400"), read, create: badLimit.create })).intent, undefined);
+});
+
+test("selling tools: no schema can carry a router, spender or any address (the vault switch only names the deployed SellRouter)", () => {
+  for (const name of ["sell", "limit_sell", "cancel_order"] as const) {
+    const tool = ACTION_TOOLS.find((t) => t.name === name)!;
+    const keys = Object.keys(tool.input_schema.properties as object);
+    for (const k of keys) assert.doesNotMatch(k, /router|spender|address|receiver|recipient|wallet_address|^to$/i, `${name}.${k}`);
+    const zodKeys = Object.keys(ACTION_SCHEMAS[name].shape);
+    assert.deepEqual([...zodKeys].sort(), [...keys].sort(), name);
+    // Where tokens come from and where cash goes are only the person's own vault or wallet.
+    for (const k of ["from", "cash_to"]) if (k in (tool.input_schema.properties as object)) assert.deepEqual((tool.input_schema.properties as Record<string, { enum: string[] }>)[k].enum, ["vault", "wallet"]);
+  }
 });

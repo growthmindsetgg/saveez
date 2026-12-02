@@ -27,6 +27,8 @@ export type CardReads = {
   yieldAdapter?: Address;
   recipient?: BuildContext["recipient"];
   gift?: BuildContext["gift"];
+  /** Sell, limit sell and cancel cards: SellRouter and PriceGuard reads (lib/chat/usePlan.ts). */
+  sell?: BuildContext["sell"];
 };
 
 /**
@@ -52,5 +54,6 @@ export function makeCard(intent: Intent, p: PortfolioForCard, me: Address, reads
     yieldAdapter: reads.yieldAdapter,
     recipient: reads.recipient,
     gift: reads.gift,
+    sell: reads.sell,
   });
 }

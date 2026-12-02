@@ -66,19 +66,19 @@ test("after a turn with untrusted research text, only question chips are offered
 test("follow-ups come from the turn's facts: unknown tool names are ignored, the question just asked is not repeated", () => {
   assert.deepEqual(followUpChips({ tools: ["get_loan"] }).map((c) => c.id), ["repay", "how_borrowing", "fees"]);
   assert.deepEqual(followUpChips({ action: "borrow" }).map((c) => c.id), ["loan", "how_borrowing", "fees"]);
-  // After a (refused) sell: how selling works here, and borrowing as the other option.
+  // After a sell: how selling works, and borrowing as the other option.
   assert.deepEqual(followUpChips({ action: "sell" }).map((c) => c.id), ["portfolio", "how_selling", "how_borrowing"]);
   assert.deepEqual(followUpChips({ tools: ["transfer_to_0x9999"] }).map((c) => c.id), followUpChips({}).map((c) => c.id));
   assert.ok(!followUpChips({ tools: ["get_portfolio"] }, "How is my loan?").some((c) => c.id === "loan"));
 });
 
-test("borrow instead: never on a sell while selling is refused; for a sell plan with an offer, worded as an option, capped by the card", () => {
-  // Every sell is refused on Robinhood Chain, so there is no sell plan and no chip.
+test("borrow instead: never on a refused sell; for a sell plan with an offer, worded as an option, capped by the card", () => {
+  // A sell without its selling reads is refused, so there is no sell plan and no chip.
   const sell = buildPlan({ action: "sell", params: { asset: "AAPL", amount: "50", unit: "percent" } }, ctx({ positions: positions({ AAPL: { idle: shares(1) } }) }));
   assert.equal(sell.ok, false);
   assert.equal(borrowInsteadChip(sell.ok ? (sell as Plan) : null), null);
 
-  // The chip itself, for when a sell route exists: the offer is what a Mid risk borrow card accepts.
+  // The chip itself: the offer is what a Mid risk borrow card accepts.
   const c0 = ctx({ positions: positions({ AAPL: { idle: shares(1) } }) });
   const offer = maxBorrowAt(c0.positions.find((p) => p.asset.symbol === "AAPL")!, c0, "mid");
   assert.ok(offer > 0n);

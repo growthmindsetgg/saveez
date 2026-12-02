@@ -12,6 +12,8 @@ import {
   IS_LOCAL_FORK,
   IS_MAINNET,
   IS_TESTNET,
+  JURISDICTION_ENFORCED,
+  MONEY_WORDS,
   NETWORK,
   NETWORK_NAME,
   RPC_URL,
@@ -42,8 +44,13 @@ const source = (assets as unknown as { assets: SourceAsset[]; infra: { usdg: { a
 const SIP = source.assets.filter((a) => a.tier === "sip" || a.tier === "borrow");
 const isAddr = (v: unknown) => typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) && !/^0x0{40}$/.test(v);
 
-test("Robinhood Chain is the only network", () => {
+// The suite runs as mainnet (lib/test-env.ts pins NEXT_PUBLIC_NETWORK=robinhood when unset); testnet
+// and the unset default are checked in lib/network-modes.test.ts.
+test("the mainnet build (NEXT_PUBLIC_NETWORK=robinhood) is Robinhood Chain, chain id 4663", () => {
+  assert.equal(process.env.NEXT_PUBLIC_NETWORK, "robinhood", "lib/test-env.ts pins the suite to mainnet");
   assert.equal(NETWORK, "robinhood");
+  assert.equal(JURISDICTION_ENFORCED, true, "mainnet keeps every jurisdiction safeguard");
+  assert.equal(MONEY_WORDS, "real money");
   assert.equal(IS_MAINNET, true);
   assert.equal(IS_TESTNET, false);
   assert.equal(CHAIN_ID, 4663);

@@ -32,8 +32,8 @@ import { dbRateLimitStore, dbSpendStore } from "@/lib/server/rate-limit-store";
  * Choice: read-only Q&A (balances, prices, how things work, research) keeps working for everyone, and
  * only a turn that would PREPARE a transaction (one that returns an intent for a card) is refused with
  * the standard 451 response when the visitor's country is blocked. Exits are never refused (geo.ts:
- * "it never blocks exits"): withdraw, repay, unlock, stop earning and cancel plan cards still come back
- * (lib/chat/intent.ts EXIT_ACTIONS). Which turns prepare a transaction is only known after the model
+ * "it never blocks exits"): withdraw, repay, unlock, stop earning, cancel plan, sell, limit sell and
+ * cancel order cards still come back (lib/chat/intent.ts EXIT_ACTIONS; selling is an exit). Which turns prepare a transaction is only known after the model
  * answers, so the country is read before the turn (headers only) and applied after it. In production
  * this fails closed like every transaction route (audit D-W-01): an unknown country (Tor, pseudo
  * codes) gets the 451 unless GEO_ALLOW_UNKNOWN=1, and a deployment off Vercel without

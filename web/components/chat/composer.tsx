@@ -31,7 +31,7 @@ function commandOf(value: string): string | undefined {
 function filterFor(value: string): Filter {
   const cmd = commandOf(value);
   if (cmd === "borrow" || cmd === "lock") return "borrowable";
-  if (cmd === "sell" || cmd === "unlock") return "held";
+  if (cmd === "sell" || cmd === "limit-sell" || cmd === "cancel-orders" || cmd === "unlock") return "held";
   if (cmd === "send" || cmd === "withdraw") return "send";
   return "all";
 }

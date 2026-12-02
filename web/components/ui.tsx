@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -11,6 +13,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
   type Ref,
+  type TextareaHTMLAttributes,
 } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
@@ -208,8 +211,10 @@ export function InfoTip({
 export function LabelTip({ label, tip, className = "" }: { label: string; tip?: ReactNode; className?: string }) {
   if (!tip) return <span className={className}>{label}</span>;
   return (
-    <span className={cx("inline-flex items-center gap-1 whitespace-nowrap", className)}>
+    // Long labels (section headings) may wrap; the (i) stays glued to the last word.
+    <span className={className}>
       {label}
+      {" "}
       <InfoTip label={label}>{tip}</InfoTip>
     </span>
   );
@@ -235,21 +240,31 @@ export function PageHeader({
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pt-1 sm:pt-3">
       <div className="min-w-0">
-        {crumb && <div className="mb-3 flex items-center gap-2 text-xs text-muted">{crumb}</div>}
-        <h1 className="font-display text-[34px] leading-[0.95] tracking-[-0.01em] text-ink sm:text-[46px]">{title}</h1>
-        {lead && <p className="mt-2.5 max-w-xl text-sm text-muted">{lead}</p>}
+        {crumb && <div className="mb-3 flex items-center gap-2 text-caption text-muted">{crumb}</div>}
+        <h1 className="font-display text-display-2 text-ink">{title}</h1>
+        {lead && <p className="mt-2 max-w-[60ch] text-body text-muted">{lead}</p>}
       </div>
       {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
     </header>
   );
 }
 
+export type CardVariant = "flat" | "block" | "sunken" | "feature";
+
+/**
+ * A card. Loudness (docs/DESIGN.md):
+ * - `flat` (default): white surface, 1px hairline, no shadow. Almost every card.
+ * - `block`: 2px black rim and a 4px hard shadow. The ONE hero card per screen (portfolio total,
+ *   the active onboarding step). `feature` is the same thing under the audit's name.
+ * - `sunken`: no border, sunken ground, for grouped secondary information.
+ */
 export function Card({
   title,
   badge,
   action,
   children,
   className = "",
+  variant,
   tone = "surface",
   tip,
   flush = false,
@@ -259,19 +274,28 @@ export function Card({
   action?: ReactNode;
   children: ReactNode;
   className?: string;
-  /** Kept for older pages: "feature" and "ink" render as a normal card in this design. */
+  /** Loudness level. Default "flat". "feature" is an alias of "block". */
+  variant?: CardVariant;
+  /** Older prop, kept so existing pages compile. "surface" and "ink" render flat, "feature" renders as variant="block". `variant` wins when both are set. */
   tone?: "surface" | "ink" | "feature";
   /** A short explanation behind an (i) after the title. */
   tip?: ReactNode;
   /** No inner padding, for a table that runs edge to edge. */
   flush?: boolean;
 }) {
+  const v = variant ?? (tone === "feature" ? "block" : "flat");
+  const level = v === "feature" ? "block" : v;
   return (
     <section
-      data-tone={tone === "surface" ? undefined : tone}
+      data-variant={level === "flat" ? undefined : level}
       className={cx(
-        "min-w-0 rounded-[18px] border border-outline bg-surface shadow-card",
-        flush ? "overflow-hidden" : "p-4 sm:p-5",
+        "min-w-0 rounded-lg",
+        level === "block"
+          ? "border-2 border-rim bg-surface shadow-hard-2"
+          : level === "sunken"
+            ? "bg-sunken"
+            : "border border-line bg-surface",
+        flush ? "overflow-hidden" : "p-4 sm:p-6",
         className,
       )}
     >
@@ -279,7 +303,7 @@ export function Card({
         <div className={cx("flex flex-wrap items-center justify-between gap-2", flush ? "px-4 pt-4 sm:px-5" : "mb-4")}>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {title && (
-              <h2 className="text-[15px] font-extrabold tracking-[-0.01em] text-ink">
+              <h2 className={cx("font-semibold text-ink", level === "block" ? "text-heading" : "text-subhead")}>
                 <LabelTip label={title} tip={tip} />
               </h2>
             )}
@@ -296,7 +320,7 @@ export function Card({
 /** The quiet text link used in card headers and table bars ("Edit plan", "Repay"). */
 export function TextLink({ children, className = "" }: { children: ReactNode; className?: string }) {
   // `hit` gives the small link text a 44px touch area on phones without changing its look.
-  return <span className={cx("hit text-xs font-semibold text-ink hover:text-brand-ink", className)}>{children}</span>;
+  return <span className={cx("hit text-caption font-semibold text-ink hover:text-brand-ink", className)}>{children}</span>;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -312,17 +336,20 @@ export function RealBadge({ children = "Real" }: { children?: ReactNode }) {
   return <Badge tone="grow">{children}</Badge>;
 }
 
-/** A small status label. Sentence case, never all caps. */
+/**
+ * A small status label. Sentence case, never all caps. Count badges use the default neutral tone;
+ * "brand" (chartreuse) is only for a status that asks the person to act, never for a count.
+ */
 export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "brand" | "grow" | "warn" | "danger"; children: ReactNode }) {
   const styles = {
-    neutral: "bg-press text-ink-soft",
-    brand: "bg-brand text-on-brand",
-    grow: "bg-grow-soft text-grow",
-    warn: "bg-warn-soft text-warn",
-    danger: "bg-danger-soft text-danger",
+    neutral: "border-line bg-sunken text-ink-soft",
+    brand: "border-rim bg-brand text-on-brand",
+    grow: "border-current/20 bg-grow-soft text-grow",
+    warn: "border-current/20 bg-warn-soft text-warn",
+    danger: "border-current/20 bg-danger-soft text-danger",
   }[tone];
   return (
-    <span className={cx("inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-[6px] border border-current/25 px-[7px] text-[11px] font-bold", styles)}>
+    <span className={cx("inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-sm border px-2 text-caption font-medium", styles)}>
       {children}
     </span>
   );
@@ -344,40 +371,85 @@ export function DimCents({ text }: { text: string }) {
   );
 }
 
-/** A money figure that counts up to its value the first time it appears and when it changes. */
+/** Inside a ReviewPanel every Money renders static: numbers on a review or confirm step never animate. */
+const StaticFigures = createContext(false);
+
+const COUNT_MS = 400;
+
+/**
+ * A money figure. By default it counts up (400ms) the first time it appears and when it changes:
+ * keep that for the one hero figure (the portfolio total). Pass `static` everywhere else: tables,
+ * review and confirm steps, transaction results. Inside a ReviewPanel it is always static. With
+ * reduced motion it never counts.
+ *
+ * The true value is always what React renders (and what assistive tech reads). The count-up only
+ * rewrites the text of those same DOM nodes from requestAnimationFrame, with no React state per frame.
+ */
 export function Money({
   value,
   decimals = 2,
   prefix = "$",
   dimCents = false,
+  static: isStatic = false,
 }: {
   value: bigint | undefined;
   decimals?: number;
   prefix?: string;
   /** Show the cents in a quieter grey (big figures only). */
   dimCents?: boolean;
+  /** Render the value at once, no count-up. Use on review, confirm and result screens and in tables. */
+  static?: boolean;
 }) {
+  const inReview = useContext(StaticFigures);
   const target = value === undefined ? undefined : Number(value) / 1e6;
-  const [shown, setShown] = useState(target ?? 0);
-  const from = useRef(0);
+  const ref = useRef<HTMLSpanElement>(null);
+  const shown = useRef(0);
+  const noCount = isStatic || inReview;
 
-  useEffect(() => {
+  const format = useCallback(
+    (n: number) => `${prefix}${n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`,
+    [prefix, decimals],
+  );
+
+  useLayoutEffect(() => {
     if (target === undefined) return;
-    // With reduced motion the figure jumps straight to its value (a 0 ms count).
-    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600;
-    const start = from.current;
+    const el = ref.current;
+    const start = shown.current;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!el || noCount || reduce || start === target) {
+      shown.current = target;
+      return;
+    }
+    // The text nodes React rendered for the final value. Only their nodeValue changes, so React keeps
+    // owning them and its next render lands on the same nodes.
+    const write = (n: number) => {
+      const text = format(n);
+      const first = el.firstChild;
+      const cents = el.lastElementChild?.firstChild;
+      const dot = text.lastIndexOf(".");
+      if (dimCents && dot >= 0 && first && first.nodeType === Node.TEXT_NODE && cents && cents.nodeType === Node.TEXT_NODE) {
+        first.nodeValue = text.slice(0, dot);
+        cents.nodeValue = text.slice(dot);
+      } else if (!dimCents && first && first.nodeType === Node.TEXT_NODE && el.childNodes.length === 1) {
+        first.nodeValue = text;
+      }
+    };
     const t0 = performance.now();
     let raf = 0;
     const step = (t: number) => {
-      const k = duration === 0 ? 1 : Math.min(1, (t - t0) / duration);
+      const k = Math.min(1, (t - t0) / COUNT_MS);
       const eased = 1 - Math.pow(1 - k, 4);
-      setShown(start + (target - start) * eased);
+      const n = start + (target - start) * eased;
+      shown.current = n;
+      write(n);
       if (k < 1) raf = requestAnimationFrame(step);
-      else from.current = target;
+      else shown.current = target;
     };
+    write(start);
     raf = requestAnimationFrame(step);
+    // Interrupted by a new value: the next run starts from the number on screen (shown.current).
     return () => cancelAnimationFrame(raf);
-  }, [target]);
+  }, [target, noCount, dimCents, format]);
 
   if (target === undefined)
     return (
@@ -388,8 +460,12 @@ export function Money({
         <span className="sr-only">Loading</span>
       </>
     );
-  const text = `${prefix}${shown.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
-  return <span className="tabular-nums">{dimCents ? <DimCents text={text} /> : text}</span>;
+  const text = format(target);
+  return (
+    <span ref={ref} className="tabular-nums">
+      {dimCents ? <DimCents text={text} /> : text}
+    </span>
+  );
 }
 
 /**
@@ -415,19 +491,12 @@ export function Stat({
   const color = tone === "brand" ? "text-brand-ink" : tone === "grow" ? "text-grow" : tone === "warn" ? "text-warn" : tone === "danger" ? "text-danger" : "text-ink";
   return (
     <div className="min-w-0">
-      <div className="text-[13px] text-muted">
+      <div className="text-caption font-medium text-muted">
         <LabelTip label={label} tip={tip} />
       </div>
-      <div
-        className={cx(
-          "truncate font-display font-normal tabular-nums tracking-[-0.02em]",
-          color,
-          big ? "mt-2 text-[30px] leading-[1.1] sm:text-[34px]" : "mt-1.5 text-[22px] leading-[1.15] sm:text-2xl",
-        )}
-      >
-        {value}
-      </div>
-      {hint && <div className="mt-1.5 text-xs text-muted">{hint}</div>}
+      {/* Never truncated: a long balance wraps to a second line instead of losing digits. */}
+      <div className={cx("figure break-words", color, big ? "mt-2 text-display-2" : "mt-1 text-title")}>{value}</div>
+      {hint && <div className="mt-1 text-caption text-muted">{hint}</div>}
     </div>
   );
 }
@@ -464,14 +533,17 @@ export function FillAmount({ onFill, children, label }: { onFill: () => void; ch
   );
 }
 
-/** Outlined input block. Focus shows the 2px focus ring around the whole field (suffix included). */
+/**
+ * Input block (Flat): a 1px functional edge (line-strong, 3:1 in both themes). Focus darkens the
+ * edge to ink and shows the 2px focus ring around the whole field (suffix included). No shadow.
+ */
 const INPUT_SHELL =
-  "flex items-center rounded-[12px] border-2 border-outline bg-popover transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--popover)_92%,var(--brand))] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus";
+  "flex items-center rounded-md border border-line-strong bg-surface transition-colors duration-150 hover:border-ink-soft focus-within:border-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus";
 
 /** Label row for a form control: the <label> names the control, the (i) sits beside it, outside the label. */
 export function FieldLabel({ htmlFor, label, tip, className = "" }: { htmlFor: string; label: string; tip?: ReactNode; className?: string }) {
   return (
-    <span className={cx("inline-flex items-center gap-1 text-[13px] font-bold", className || "text-ink-soft")}>
+    <span className={cx("inline-flex items-center gap-1 text-small font-medium", className || "text-ink-soft")}>
       <label htmlFor={htmlFor}>{label}</label>
       {tip && <InfoTip label={label}>{tip}</InfoTip>}
     </span>
@@ -507,12 +579,45 @@ export function Field({
           {...props}
           id={inputId}
           aria-describedby={hint ? hintId : props["aria-describedby"]}
-          className={cx("min-h-11 w-full min-w-0 rounded-[10px] bg-transparent px-3.5 font-semibold tabular-nums text-ink outline-none placeholder:font-normal placeholder:text-muted", INPUT_TEXT)}
+          className={cx("min-h-12 w-full min-w-0 rounded-md bg-transparent px-3.5 font-medium tabular-nums text-ink outline-none placeholder:font-normal placeholder:text-faint", INPUT_TEXT)}
         />
-        {suffix && <span className="whitespace-nowrap pr-3.5 text-[13px] font-bold text-muted">{suffix}</span>}
+        {suffix && <span className="whitespace-nowrap pr-3.5 text-small font-medium text-muted">{suffix}</span>}
       </span>
       {hint && (
-        <span id={hintId} className="mt-1.5 block text-xs leading-relaxed text-muted">
+        <span id={hintId} className="mt-1.5 block text-caption text-muted">
+          {hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Multi-line text in the same outlined block as Field. */
+export function TextArea({
+  label,
+  hint,
+  tip,
+  id,
+  rows = 3,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: ReactNode; tip?: ReactNode }) {
+  const autoId = useId();
+  const inputId = id ?? autoId;
+  const hintId = `${inputId}-hint`;
+  return (
+    <div className="block min-w-0">
+      <FieldLabel htmlFor={inputId} label={label} tip={tip} />
+      <span className={cx("mt-1.5", INPUT_SHELL)}>
+        <textarea
+          {...props}
+          id={inputId}
+          rows={rows}
+          aria-describedby={hint ? hintId : props["aria-describedby"]}
+          className={cx("w-full min-w-0 resize-y rounded-md bg-transparent px-3.5 py-3 text-ink outline-none placeholder:text-faint", INPUT_TEXT)}
+        />
+      </span>
+      {hint && (
+        <span id={hintId} className="mt-1.5 block text-caption text-muted">
           {hint}
         </span>
       )}
@@ -543,7 +648,7 @@ export function Select({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className={cx(
-            "min-h-11 w-full min-w-0 cursor-pointer appearance-none truncate rounded-[12px] border-2 border-outline bg-popover pl-3 pr-9 font-semibold text-ink transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--popover)_92%,var(--brand))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+            "min-h-12 w-full min-w-0 cursor-pointer appearance-none truncate rounded-md border border-line-strong bg-surface pl-3.5 pr-9 font-medium text-ink transition-colors duration-150 hover:border-ink-soft focus-visible:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
             INPUT_TEXT,
           )}
         >
@@ -554,12 +659,26 @@ export function Select({
           ))}
         </select>
         <svg aria-hidden viewBox="0 0 20 20" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink">
-          <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
+          <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
         </svg>
       </span>
     </div>
   );
 }
+
+/**
+ * Selected-state tone for Segmented, PillTabs and Chip (docs/DESIGN.md "Chartreuse means act here").
+ * - "ink" (default): ink fill, canvas text. Every ordinary choice: amounts, days, timeframes, filters.
+ * - "brand": chartreuse fill with a black rim. Only the main mode switch of a screen.
+ * - "quiet": surface fill with a hairline on the sunken track, ink text. Navigation-like switches.
+ */
+export type SelectTone = "ink" | "brand" | "quiet";
+
+const SELECTED: Record<SelectTone, string> = {
+  ink: "border-ink bg-ink text-canvas [&_.text-muted]:text-canvas/75 [&_.text-faint]:text-canvas/75 [&_.text-ink-soft]:text-canvas [&_.text-ink]:text-canvas [&_.text-brand-ink]:text-canvas",
+  brand: "border-rim bg-brand text-on-brand [&_.text-muted]:text-on-brand/70 [&_.text-brand-ink]:text-on-brand",
+  quiet: "border-line-strong bg-surface text-ink",
+};
 
 /** A row of mutually exclusive choices with a sliding highlight. */
 export function Segmented<T extends string>({
@@ -569,6 +688,7 @@ export function Segmented<T extends string>({
   label,
   ariaLabel,
   compact = false,
+  tone = "ink",
 }: {
   value: T;
   onChange: (v: T) => void;
@@ -579,21 +699,27 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
   /** Tighter segments for many short options (chart timeframes) so labels never truncate on phones. */
   compact?: boolean;
+  /** Selected-state tone. Default "ink"; "brand" only for the main mode switch of a screen. */
+  tone?: SelectTone;
 }) {
   const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const selectedText = tone === "ink" ? "text-canvas" : tone === "brand" ? "text-on-brand" : "text-ink";
   return (
     <div>
-      {label && <span className="mb-1.5 block text-[13px] font-bold text-ink-soft">{label}</span>}
+      {label && <span className="mb-1.5 block text-small font-medium text-ink-soft">{label}</span>}
       <div
         role="radiogroup"
         aria-label={ariaLabel ?? label}
-        className="relative grid rounded-[12px] border-2 border-outline bg-sunken p-[3px]"
+        className="relative grid rounded-md border border-line-strong bg-sunken p-[3px]"
         style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       >
-        {/* The chartreuse block slides under the chosen option (transform only). */}
+        {/* The highlight slides under the chosen option (transform only). */}
         <span
           aria-hidden
-          className="absolute inset-y-[3px] rounded-[9px] border-2 border-outline bg-brand transition-transform duration-200 ease-[var(--ease-in-out)] motion-reduce:transition-none"
+          className={cx(
+            "absolute inset-y-[3px] rounded-sm border transition-transform duration-200 ease-[var(--ease-in-out)] motion-reduce:transition-none",
+            SELECTED[tone],
+          )}
           style={{
             width: `calc((100% - 6px) / ${options.length})`,
             left: "3px",
@@ -609,9 +735,9 @@ export function Segmented<T extends string>({
             aria-label={o.ariaLabel}
             onClick={() => onChange(o.value)}
             className={cx(
-              "relative z-10 min-h-11 rounded-[9px] text-[13px] font-bold transition-colors duration-200 sm:min-h-[34px]",
+              "relative z-10 min-h-11 rounded-sm text-small font-semibold transition-colors duration-200 sm:min-h-9",
               compact ? "px-0.5 sm:px-3" : "truncate px-3",
-              o.value === value ? "text-on-brand" : "text-muted hover:text-ink",
+              o.value === value ? selectedText : "text-muted hover:text-ink",
             )}
           >
             {o.label}
@@ -622,17 +748,20 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Pill tabs like the top navigation: the active one is a card-coloured pill with a hairline. */
+/** Pill tabs. The active tab follows `tone` (default ink); inactive tabs are plain text. */
 export function PillTabs<T extends string>({
   value,
   onChange,
   options,
   ariaLabel,
+  tone = "ink",
 }: {
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
   ariaLabel: string;
+  /** Selected-state tone. Default "ink"; "brand" only for the main mode switch of a screen. */
+  tone?: SelectTone;
 }) {
   return (
     <div role="tablist" aria-label={ariaLabel} className="inline-flex gap-1">
@@ -644,10 +773,8 @@ export function PillTabs<T extends string>({
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "min-h-11 rounded-[10px] border-2 px-3.5 text-[13px] font-bold transition-colors duration-150 sm:min-h-9",
-            o.value === value
-              ? "border-outline bg-brand text-on-brand shadow-hard-1 [&_.text-muted]:text-on-brand/70"
-              : "border-transparent text-ink-soft hover:bg-hover hover:text-ink",
+            "press-flat min-h-11 rounded-md border px-3.5 text-small font-semibold transition-colors duration-150 sm:min-h-9",
+            o.value === value ? SELECTED[tone] : "border-transparent text-ink-soft hover:bg-hover hover:text-ink",
           )}
         >
           {o.label}
@@ -657,25 +784,31 @@ export function PillTabs<T extends string>({
   );
 }
 
+/** A toggle chip (amount presets, day pickers, filters). Selected follows `tone` (default ink). */
 export function Chip({
   active,
   size = "md",
+  tone = "ink",
   className = "",
   children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean; size?: "sm" | "md" }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  active?: boolean;
+  size?: "sm" | "md";
+  /** Selected-state tone. Default "ink"; "brand" only for the main choice of a screen. */
+  tone?: SelectTone;
+}) {
   return (
     <button
       type="button"
       aria-pressed={active}
       {...props}
       className={cx(
-        // `press` sinks the chip into its shadow; nested muted or accent text turns to on-brand ink when active.
-        "press inline-flex items-center gap-1.5 rounded-[10px] border-2 font-bold disabled:cursor-not-allowed disabled:opacity-60",
-        size === "sm" ? "min-h-11 px-2.5 text-[12.5px] sm:min-h-8" : "min-h-11 px-3 text-[13px] sm:min-h-9",
-        active
-          ? "border-outline bg-brand text-on-brand shadow-hard-1 [&_.text-brand-ink]:text-on-brand [&_.text-muted]:text-on-brand/70"
-          : "border-outline bg-popover text-ink hover:bg-brand-soft disabled:hover:bg-popover",
+        // Flat: no shadow, 1px edge in every state so selecting never shifts the layout. Nested muted or
+        // accent text follows the selected colours.
+        "press-flat inline-flex items-center gap-1.5 rounded-sm border font-semibold disabled:cursor-not-allowed disabled:opacity-60",
+        size === "sm" ? "min-h-11 px-2.5 text-caption sm:min-h-8" : "min-h-11 px-3 text-small sm:min-h-9",
+        active ? SELECTED[tone] : "border-line-strong bg-surface text-ink hover:bg-hover disabled:hover:bg-surface",
         className,
       )}
     >
@@ -700,18 +833,18 @@ export function AssetIcon({ asset, icon, size = 32 }: { asset?: Asset; icon?: st
   const path = LOGO_MODE === "brand" ? ASSET_LOGOS[key] : undefined;
   const disc = ASSET_DISC[key] ?? { style: "mark" as const, mark: (asset?.name ?? key).slice(0, 1).toUpperCase() };
   const style = path ? disc.style : "mark";
-  // Neon Block: logos sit in a crisp black outline (thinner on the smallest sizes so the glyph survives).
-  const ring = `inset 0 0 0 ${px <= 20 ? 1 : 1.5}px var(--outline)`;
+  // Logos sit in a crisp 1px edge (whole pixels only).
+  const ring = "inset 0 0 0 1px var(--outline)";
 
   if (style === "coin" && path)
     return (
-      <svg aria-hidden viewBox="0 0 24 24" width={px} height={px} className="shrink-0" style={{ color: "#F7931A" }}>
+      <svg aria-hidden viewBox="0 0 24 24" width={px} height={px} className="shrink-0" style={{ color: "var(--logo-coin)" }}>
         <path d={path} fill="currentColor" />
       </svg>
     );
 
   const bg = style === "brand" ? disc.bg : style === "mono" ? "var(--logo-mono-bg)" : "var(--mark-bg)";
-  const fg = style === "brand" ? "#ffffff" : style === "mono" ? "var(--logo-mono-fg)" : "var(--mark-fg)";
+  const fg = style === "brand" ? "var(--logo-fg)" : style === "mono" ? "var(--logo-mono-fg)" : "var(--mark-fg)";
   const mark = disc.mark ?? key.slice(0, 1);
   const letters = px <= 16 ? mark.slice(0, mark.length > 2 ? 1 : 2) : mark;
   const g = Math.round(px * (disc.scale ?? GLYPH(px)));
@@ -760,7 +893,7 @@ export function AssetStack({ assets, size = 20 }: { assets: Asset[]; size?: 16 |
       ))}
       {extra > 0 && (
         <span
-          className="inline-grid place-items-center rounded-full bg-mark text-[9px] font-semibold text-mark-fg"
+          className="inline-grid place-items-center rounded-full bg-mark text-[10px] font-semibold text-mark-fg"
           style={{ width: size, height: size, marginLeft: -overlap, boxShadow: "0 0 0 2px var(--surface), inset 0 0 0 1px var(--logo-ring)" }}
         >
           +{extra}
@@ -779,8 +912,9 @@ export function SplitBar({ parts, height = 8 }: { parts: { key: string; value: n
   const total = parts.reduce((a, p) => a + p.value, 0);
   return (
     <div
-      // Outlined bar; the 2px gaps between parts show the outline colour, like the block edges.
-      className="box-content flex w-full gap-[2px] overflow-hidden rounded-[6px] border-2 border-outline bg-outline"
+      // Flat bar: a 1px functional edge (3:1) so the lightest part keeps a visible boundary, and 2px
+      // gaps on a sunken track keep the parts apart. No black outline.
+      className="box-content flex w-full gap-[2px] overflow-hidden rounded-xs border border-line-strong bg-sunken"
       style={{ height }}
       role="img"
       aria-label={parts
@@ -824,7 +958,7 @@ export function HealthMeter({ health, compact = false }: { health: number | unde
   return (
     <div>
       <div
-        className="relative box-content h-2 rounded-full border-2 border-outline bg-sunken"
+        className="relative box-content h-2 rounded-full border border-line-strong bg-sunken"
         role="meter"
         aria-label="Loan health"
         aria-valuemin={H_MIN}
@@ -843,13 +977,13 @@ export function HealthMeter({ health, compact = false }: { health: number | unde
         <span className="absolute -top-[5px] h-[18px] w-0.5 bg-danger" style={{ left: `${liq}%` }} />
         {has && (
           <span
-            className="absolute -top-[7px] h-[22px] w-[6px] rounded-[2px] border-2 border-outline bg-popover"
+            className="absolute -top-[7px] h-[22px] w-[6px] rounded-xs border-2 border-ink bg-surface"
             style={{ left: `calc(${pct}% - 3px)` }}
           />
         )}
       </div>
       {!compact && (
-        <div className="mt-2.5 flex justify-between text-[11.5px] font-semibold text-muted">
+        <div className="mt-2 flex justify-between text-caption font-medium text-muted">
           <span>Liquidation 1.00</span>
           <span>
             {has && <span className="tabular-nums">Health {health!.toFixed(2)} · </span>}
@@ -874,7 +1008,8 @@ export function Spinner() {
   );
 }
 
-const STATUS_BOX = "mt-3 rounded-[12px] border-2 border-outline px-3.5 py-2.5 text-[13px] font-semibold";
+/** Flat status box: a soft tinted ground with a faint edge in its own colour. Never animated in. */
+const STATUS_BOX = "mt-3 rounded-lg border border-current/20 px-3.5 py-2.5 text-small font-medium";
 
 /**
  * Transaction progress. `done` is only set by useTx after every receipt came back successful, so the
@@ -903,19 +1038,19 @@ export function TxStatus({ state }: { state: TxState }) {
   let box: ReactNode = null;
   if (state.busy)
     box = (
-      <p className={cx(STATUS_BOX, "flex animate-pop items-center gap-2 bg-brand-soft text-ink")}>
+      <p className={cx(STATUS_BOX, "flex items-center gap-2 bg-sunken text-ink")}>
         <Spinner /> {state.step}. Confirm in your wallet.
       </p>
     );
   else if (state.error)
     box = (
-      <p className={cx(STATUS_BOX, "animate-pop break-words bg-danger-soft text-danger")}>
+      <p className={cx(STATUS_BOX, "break-words bg-danger-soft text-danger")}>
         {state.error}
         {/* The jurisdiction gate (lib/tx-eligibility.ts) stopped it for a missing attestation: show the way forward. */}
         {state.blocked === "attestation" && (
           <>
             {" "}
-            <Link href="/start" className="font-bold underline decoration-2 underline-offset-4">
+            <Link href="/start" className="font-semibold underline decoration-2 underline-offset-4">
               Confirm on the start page
             </Link>
           </>
@@ -924,14 +1059,14 @@ export function TxStatus({ state }: { state: TxState }) {
     );
   else if (state.done)
     box = (
-      <p className={cx(STATUS_BOX, "flex animate-pop items-center gap-2.5 bg-grow-soft text-grow")}>
+      <p className={cx(STATUS_BOX, "flex items-center gap-2.5 bg-grow-soft text-grow")}>
         <span className="shrink-0">
           <SuccessCheck size={24} />
         </span>
         <span className="min-w-0">
           {state.done}{" "}
           {state.hash && (
-            <a className="font-bold underline underline-offset-2" href={`${EXPLORER}/tx/${state.hash}`} target="_blank" rel="noreferrer">
+            <a className="font-semibold underline underline-offset-2" href={`${EXPLORER}/tx/${state.hash}`} target="_blank" rel="noreferrer">
               View transaction
             </a>
           )}
@@ -946,38 +1081,152 @@ export function TxStatus({ state }: { state: TxState }) {
   );
 }
 
-export function Notice({ tone = "info", children }: { tone?: "info" | "warn" | "danger" | "grow"; children: ReactNode }) {
+function NoticeIcon({ tone }: { tone: "info" | "warn" | "danger" | "grow" }) {
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" width="16" height="16" className="mt-px shrink-0" focusable="false">
+      {tone === "grow" ? (
+        <>
+          <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M5 8.2l2 2 4-4.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+        </>
+      ) : tone === "info" ? (
+        <>
+          <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <circle cx="8" cy="5" r="1" fill="currentColor" />
+          <path d="M8 7.3v4.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        </>
+      ) : (
+        <>
+          <path d="M8 1.8l6.6 12H1.4z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M8 6.2v3.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <circle cx="8" cy="11.8" r="0.95" fill="currentColor" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * An in-page notice (Flat): a soft tinted ground, a faint edge in its own colour, a 16px status icon.
+ * Legal and safety notices may be restyled, never removed or hidden.
+ */
+export function Notice({
+  tone = "info",
+  icon = true,
+  children,
+}: {
+  tone?: "info" | "warn" | "danger" | "grow";
+  /** Show the 16px status icon. Default true. */
+  icon?: boolean;
+  children: ReactNode;
+}) {
   const styles = {
-    info: "bg-brand-soft text-ink",
-    warn: "bg-warn-soft text-warn",
-    danger: "bg-danger-soft text-danger",
-    grow: "bg-grow-soft text-grow",
+    info: "border-line bg-sunken text-ink",
+    warn: "border-current/20 bg-warn-soft text-warn",
+    danger: "border-current/20 bg-danger-soft text-danger",
+    grow: "border-current/20 bg-grow-soft text-grow",
   }[tone];
-  return <div className={cx("rounded-[12px] border-2 border-outline px-3.5 py-2.5 text-[13px] font-medium leading-relaxed", styles)}>{children}</div>;
+  return (
+    <div className={cx("flex gap-2.5 rounded-lg border px-3.5 py-3 text-small", styles)}>
+      {icon && <NoticeIcon tone={tone} />}
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
 }
 
 /** The loan risk line. Always visible wherever someone can borrow. */
 export function RiskNote({ compact = false }: { compact?: boolean }) {
   if (compact)
     return (
-      <p className="text-center text-[11.5px] leading-relaxed text-muted">
+      <p className="text-center text-caption text-muted">
         If prices fall far, part of your collateral can be sold to repay your loan. Not investment advice.
       </p>
     );
   return (
-    <p className="text-xs leading-relaxed text-muted">
+    <p className="text-caption text-muted">
       <span className="font-medium text-warn">Liquidation risk:</span> if prices fall far enough, part of your collateral can be sold to repay
       your loan. Not investment advice. <LearnMore href="/docs#borrowing">How borrowing works</LearnMore>
     </p>
   );
 }
 
+/** A label and value line (summaries, details). Inside a ReviewPanel use ReviewRow or the `items` prop. */
 export function Row({ label, children, tip }: { label: ReactNode; children: ReactNode; tip?: ReactNode }) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4 border-b border-line-soft py-2 text-[13px] last:border-0">
+    <div className="flex min-h-9 items-center justify-between gap-4 border-b border-line-soft py-2 text-small last:border-0">
       <span className="shrink-0 text-muted">{typeof label === "string" ? <LabelTip label={label} tip={tip} /> : label}</span>
       <span className="min-w-0 break-words text-right tabular-nums text-ink">{children}</span>
     </div>
+  );
+}
+
+/** One line of a ReviewPanel. */
+export type ReviewItem = {
+  /** What it is: "You pay", "You get at least", "Fee", "Network". */
+  label: ReactNode;
+  /** The figure or fact, always shown in full. */
+  value: ReactNode;
+  /** Explanation behind an (i) after a string label. */
+  tip?: ReactNode;
+  /** A short muted line under the value ("0.15% of each buy"). */
+  hint?: ReactNode;
+  /** The line that matters most (usually what you pay or get): bold and slightly larger. */
+  emphasis?: boolean;
+  tone?: "grow" | "warn" | "danger";
+};
+
+/** A ReviewPanel line as a component, for panels built from children. */
+export function ReviewRow({ label, value, tip, hint, emphasis = false, tone }: ReviewItem) {
+  const color = tone === "grow" ? "text-grow" : tone === "warn" ? "text-warn" : tone === "danger" ? "text-danger" : "text-ink";
+  return (
+    <div className="flex min-h-10 items-baseline justify-between gap-4 border-b border-line py-2.5 last:border-0">
+      <dt className={cx("shrink-0 text-small", emphasis ? "font-medium text-ink" : "text-muted")}>
+        {typeof label === "string" ? <LabelTip label={label} tip={tip} /> : label}
+      </dt>
+      <dd className="min-w-0 text-right">
+        <span className={cx("break-words tabular-nums", color, emphasis ? "figure text-subhead" : "text-small font-medium")}>{value}</span>
+        {hint && <span className="mt-0.5 block text-caption text-muted">{hint}</span>}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * The commit pattern for every money action (docs/design/DECISIONS.md 3): an inline summary of what
+ * you pay, what you get, fees and network, placed directly above ONE primary button. No extra confirm
+ * screen. Flat: a sunken panel with no border (it sits inside a card, so it never gets an outline).
+ *
+ * Values are never hidden, truncated or animated in: every Money inside renders static, and the
+ * panel itself has no entrance animation.
+ */
+export function ReviewPanel({
+  title,
+  items,
+  children,
+  note,
+  className = "",
+}: {
+  /** Optional heading, for example "Review". */
+  title?: ReactNode;
+  /** The lines, in reading order. */
+  items?: ReviewItem[];
+  /** Extra ReviewRow elements after `items`. */
+  children?: ReactNode;
+  /** A muted line under the rows (price guard, risk line). */
+  note?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <StaticFigures.Provider value={true}>
+      <section className={cx("rounded-md bg-sunken px-4 py-1", className)}>
+        {title && <h3 className="pb-1 pt-3 text-small font-semibold text-ink">{title}</h3>}
+        <dl>
+          {items?.map((it, i) => <ReviewRow key={i} {...it} />)}
+          {children}
+        </dl>
+        {note && <p className="border-t border-line py-2.5 text-caption text-muted">{note}</p>}
+      </section>
+    </StaticFigures.Provider>
   );
 }
 
@@ -988,7 +1237,7 @@ export function BeforeAfter({ from, to, tone }: { from: ReactNode; to?: ReactNod
   return (
     <span className="inline-flex items-center gap-2 tabular-nums">
       <span className="text-muted">{from}</span>
-      <span className="text-xs text-muted" aria-hidden>
+      <span className="text-caption text-muted" aria-hidden>
         →
       </span>
       <span className="sr-only">to</span>
@@ -1000,7 +1249,7 @@ export function BeforeAfter({ from, to, tone }: { from: ReactNode; to?: ReactNod
 export function AddressLink({ address, label }: { address: string; label?: string }) {
   return (
     <a
-      className="hit font-mono text-xs text-brand-ink underline decoration-brand-ink/30 underline-offset-2 transition-colors hover:decoration-brand-ink"
+      className="hit font-mono text-caption text-brand-ink underline decoration-brand-ink/30 underline-offset-2 transition-colors hover:decoration-brand-ink"
       href={`${EXPLORER}/address/${address}`}
       target="_blank"
       rel="noreferrer"
@@ -1010,10 +1259,34 @@ export function AddressLink({ address, label }: { address: string; label?: strin
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
+/**
+ * An empty state (Flat): what goes here, how it gets filled, and at most one action. A dashed
+ * hairline, no halftone, no decoration. Left aligned in the app; `align="center"` for marketing.
+ */
+export function Empty({
+  children,
+  title,
+  action,
+  align = "start",
+}: {
+  /** One or two plain sentences. */
+  children: ReactNode;
+  /** Optional headline (18px). */
+  title?: ReactNode;
+  /** Optional single action, usually one Button or a buttonClass() link. */
+  action?: ReactNode;
+  align?: "start" | "center";
+}) {
   return (
-    <div className="dots rounded-[14px] border-2 border-dashed border-line-strong px-4 py-7 text-center text-[13px] font-semibold text-muted">
-      {children}
+    <div
+      className={cx(
+        "rounded-lg border border-dashed border-line-strong px-4 py-6 sm:px-6",
+        align === "center" ? "text-center" : "text-left",
+      )}
+    >
+      {title && <p className="mb-1 text-heading font-semibold text-ink">{title}</p>}
+      <div className="text-small text-muted">{children}</div>
+      {action && <div className={cx("mt-4 flex", align === "center" && "justify-center")}>{action}</div>}
     </div>
   );
 }

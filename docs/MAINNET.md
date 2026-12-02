@@ -11,11 +11,12 @@ There is no hosted test network for SaveEZ: Robinhood's testnet (46630) has no C
 | Piece | On Robinhood Chain |
 |---|---|
 | Cash token | USDG (Global Dollar, Paxos) `0x5fc5...d168`, 6 decimals |
-| Buying | `UniswapV3SwapAdapter`: buys straight from the Uniswap v3 TOKEN/USDG pool of each asset. Every pool is looked up in the canonical Uniswap v3 factory `0x1f7d...2EfA` (`getPool(token, USDG, fee)`), so no other pool can ever be used. |
+| Buying and selling | `UniswapV3SwapAdapter`: buys from, and sells into, the Uniswap v3 TOKEN/USDG pool of each asset. Every pool is looked up in the canonical Uniswap v3 factory `0x1f7d...2EfA` (`getPool(token, USDG, fee)`), so no other pool can ever be used. |
 | Prices | `ChainlinkPriceAdapter`: the Chainlink feed of each token (standard proxy, 8 decimals). It prices one token, dividend multiplier included. |
 | Borrowing | `MorphoLendingAdapter` per borrowable asset, on Morpho Blue `0x9D53...1010` markets that already exist. The script never creates or funds a market. |
 | Idle cash | `ERC4626YieldAdapter` on the Steakhouse USDG vault `0xBeEf...09dd` (a Morpho Vault V2) |
-| Core | VaultFactory, Payroll, SipRouter, GiftBox, PriceGuard. None of them has an owner. |
+| Core | VaultFactory, Payroll, SipRouter, GiftBox, PriceGuard, SellRouter. None of them has an owner. |
+| Selling | `SellRouter`: sell now at market, or place a limit sell order ("sell X if I get at least P USDG per token", optional expiry) that the person, the keeper (unless switched off) or an executor the person approved fills later. Tokens can be in the vault (the person switches SellRouter on once in their vault with `setSellRouter`; stock locked as loan collateral is never sold) or in the wallet (exact allowance, pulled only at the fill). USDG goes to the person's vault or wallet, nowhere else. Free: no fee. Every sale needs a fresh, not oracle-paused price, and gets at least the larger of the limit and the oracle value minus the pool fee minus the slippage (at most 10%; at most `KEEPER_MAX_SLIPPAGE_BPS` when the keeper fills). Same keeper and keeper cap as SipRouter; no new setting. |
 | Price guard | `PriceGuard`: the price floor for recurring buys, the payroll emergency rule and gift boxes. Oldest price allowed: 26 hours for every asset. It refuses to price a token while the token's `oraclePaused()` flag is on (Robinhood raises it around corporate actions such as splits). The floor is measured after the pool's own fee (0.05%, 0.3% or 1%). There is no sequencer uptime feed on Robinhood Chain, so that check is off (see "Honest limits"). |
 | Keeper | The address of the SaveEZ keeper bot (`KEEPER_ADDRESS`) is fixed in SipRouter forever. Only the person, that keeper (unless the person switches it off) or an executor the person approved can run a recurring buy. A buy the keeper runs may fill at most `KEEPER_MAX_SLIPPAGE_BPS` (default 1%) below the oracle after the pool fee, even if the plan allows more. The person and their own executors keep the plan's limit. |
 | Settings | Fees from your `.env`, capped at 20 bps (0.2%) in the script and in the contracts. Prices older than 26 hours are refused (the script refuses a longer limit). Shortest payroll schedule: 1 day. |
@@ -36,6 +37,7 @@ What the script checks on chain before it deploys anything:
 - every pool is the factory's `getPool(token, USDG, fee)` pool, is TOKEN/USDG and has that fee. It holds at least 10,000 USDG and has enough liquidity in range that 1,000 USDG moves its price by at most about 2%. The swap adapter derives the same pool from the factory itself, and PriceGuard allows for exactly that pool's fee;
 - every feed is a Chainlink proxy run by Chainlink: the exact proxy code and the same owner as the USDG / USD feed. It has the exact expected description (for example `Robinhood AAPL / USD`, `RHNVDA / USD`), 8 decimals, a price, and an update within the last 4 days. Every token has the expected symbol and 18 decimals, and no token or feed is listed twice;
 - every token answers `oraclePaused()`, so PriceGuard honours the corporate-action flag;
+- SellRouter sells through the same swap adapter (same checked pools) under the same PriceGuard, with the same keeper and keeper slippage cap as SipRouter;
 - every borrowable market lends USDG against that token at the expected LLTV and interest rate model, has at least 10,000 USDG supplied, and its oracle agrees with SaveEZ's feed within 0.5%:
   - NVDA and SPY: the oracle was created by Morpho's oracle factory `0xB7c1...cdF2`, has the plain shape and reads the token's feed (through its SVR proxy, which reads the same Chainlink aggregator);
   - SPCX, GOOGL and AAPL: these big markets use a custom oracle that Morpho's factory did not create. It is a small contract with no owner and no storage that reads the token's feed and USDG / USD. The script pins its exact code (code hash) and checks it prices this token from this feed;
@@ -164,10 +166,12 @@ cast code 0xSipRouterAddress --rpc-url robinhood
 cast code 0xVaultFactoryAddress --rpc-url robinhood
 cast code 0xGiftBoxAddress --rpc-url robinhood
 cast code 0xPriceGuardAddress --rpc-url robinhood
+cast code 0xSellRouterAddress --rpc-url robinhood
+cast call 0xSellRouterAddress "keeper()(address)" --rpc-url robinhood
 cast call 0xSipRouterAddress "keeper()(address)" --rpc-url robinhood
 ```
 
-The last line must print your keeper bot address. If one prints `0x`, run the step 4 command again with `--resume` and check again. Then:
+The two `keeper()` lines must print your keeper bot address. If one prints `0x`, run the step 4 command again with `--resume` and check again. Then:
 
 ```powershell
 Copy-Item deployments\robinhood.json web\lib\deployments\robinhood.json
@@ -175,7 +179,7 @@ python web/scripts/gen-abis.py
 cd web; npm test
 ```
 
-Look at `web\lib\deployments\robinhood.json`: `payroll`, `sipRouter`, `vaultFactory`, `swapAdapter`, `giftBox` and the five `...LendingAdapter` entries of NVDA, SPY, SPCX, GOOGL and AAPL now hold addresses instead of `""`. That is what turns "Launching soon" into the live app. The key shape is the same as `deployments/robinhood.template.json` (the pre-deployment version the website already uses).
+Look at `web\lib\deployments\robinhood.json`: `payroll`, `sipRouter`, `sellRouter`, `vaultFactory`, `swapAdapter`, `giftBox` and the five `...LendingAdapter` entries of NVDA, SPY, SPCX, GOOGL and AAPL now hold addresses instead of `""`. That is what turns "Launching soon" into the live app. The key shape is the same as `deployments/robinhood.template.json` (the pre-deployment version the website already uses).
 
 ## If the keeper key leaks
 
@@ -189,12 +193,14 @@ The keeper is a hot key: it sits on a server and signs around the clock, and its
 
 They cannot change a plan's amount, asset or destination, cannot run a buy that is not due, cannot run a slot more than half an interval late, and cannot touch any vault. Buys refused on price simply wait for the next slot.
 
+The same key can fill open limit sell orders in SellRouter of everyone who left the keeper on there, at a moment of its choosing. Per order the loss is bounded the same way: the fill is never below the person's limit and never more than `keeperMaxSlippageBps` (plus the pool fee and any oracle/pool gap) below the Chainlink value, whatever the order allows. It cannot change an order, place or cancel one, sell collateral, or send the USDG anywhere but the person's vault or wallet.
+
 **Playbook.**
 
 1. Stop the keeper bot (in the website's keeper setting) so the leaked key is not also being used by you.
-2. Tell people at once (app banner, email, social): "Switch off the SaveEZ keeper on your plans page". That calls `setKeeperAllowed(false)`. From then on only they and the executors they approved can run their buys, with their own limits. People can also cancel plans or lower their USDG approval to SipRouter.
+2. Tell people at once (app banner, email, social): "Switch off the SaveEZ keeper on your plans page and your sell orders page". That calls `setKeeperAllowed(false)` on SipRouter and on SellRouter (two separate switches). From then on only they and the executors they approved can run their buys, with their own limits. People can also cancel plans or lower their USDG approval to SipRouter.
 3. If keeper-run buys must continue, deploy a new SipRouter (and the rest of the set, with a new keeper key) and move people over: in the new app, each person approves the new router and sets their plans again. The old router keeps working for anyone who stays, with the keeper switched off.
-4. Watch `PlanExecuted` events where `executor` is the old keeper and compare fills with the Chainlink price to size the loss.
+4. Watch `PlanExecuted` (SipRouter) and `OrderFilled` (SellRouter) events where `executor` is the old keeper and compare fills with the Chainlink price to size the loss.
 
 Prevention: a fresh key used only for the keeper, never the deployer or fee wallet (the script refuses both), stored in the hosting provider's secret store, with a small ETH balance topped up as needed.
 
@@ -202,10 +208,10 @@ Prevention: a fresh key used only for the keeper, never the deployer or fee wall
 
 Do not accept real deposits until every line is done or consciously accepted in writing.
 
-- [ ] **Independent audit** of the contracts (Payroll, SipRouter, EmployeeVault, VaultFactory, GiftBox, PriceGuard and the adapters, including the new `UniswapV3SwapAdapter`). Until then cap exposure (small amounts, invite only).
+- [ ] **Independent audit** of the contracts (Payroll, SipRouter, SellRouter, EmployeeVault, VaultFactory, GiftBox, PriceGuard and the adapters, including the new `UniswapV3SwapAdapter` and its sell direction). Until then cap exposure (small amounts, invite only).
 - [ ] **Keeper load** (SECURITY-CHECKLIST item A), **uncapped portfolio reads** (item B), **dependency audit** (item D). The chat assistant now has daily spending caps (`CHAT_DAILY_BUDGET_USD` and the per-wallet and per-address caps).
 - [ ] **Who may buy.** Robinhood stock tokens may not be offered or sold to US persons, and are restricted in Canada, the UK, Switzerland and the "Prohibited Investor" countries Robinhood lists. Geo-gating and terms are reviewed by a lawyer.
-- [ ] There is no sell route yet. People can withdraw their tokens to their own wallet and sell elsewhere. Say so in the app.
+- [ ] Selling (SellRouter) is wired into the app: the vault switch (`setSellRouter`), market sell and limit orders. The keeper bot side is in place (`web/app/api/keeper/route.ts`: `canFill` at a pinned block, then a simulated `fillOrder`, and `expireOrders` for expired ones; docs/LAUNCH.md 7.1). After deploying, check `cast call 0xSellRouterAddress "keeper()(address)"` prints the same keeper as SipRouter and run the bot once by hand (LAUNCH.md 7.3).
 - [ ] Fee recipient is a wallet you control safely (hardware wallet or Safe). The deployer wallet is emptied afterwards.
 
 ## Honest limits
@@ -218,6 +224,7 @@ Do not accept real deposits until every line is done or consciously accepted in 
 - **Thin lending markets.** The five usable Morpho markets are 88 to 90% borrowed, so only about 10% of their supply can be borrowed at a time. A loan larger than what is available simply fails. The custom oracle of SPCX, GOOGL and AAPL refuses to price (borrowing and liquidations stop) when the token's feed is older than 97 hours, when the USDG / USD feed is older than 25 hours, or while the token's `oraclePaused()` is on.
 - **The SPCX, GOOGL and AAPL market oracle counts the dividend multiplier twice (delta audit D-C-10).** The feed already includes the multiplier and the custom oracle multiplies by `uiMultiplier()` again. These markets value collateral 0.02% to 0.11% above SaveEZ's price (29 November 2026), and the gap grows with every reinvested dividend (roughly 0.4% a year for AAPL). It is third-party code SaveEZ cannot change. **Decision:** keep borrowing on all three, with no on-chain limit. The vault's own borrow cap stops at 50% of the liquidation limit by default and 85% at most, far more headroom than the gap. The script refuses to deploy if any market oracle is more than 0.5% off the feed. The app should show the health factor of these three markets divided by the token's `uiMultiplier()` (a website change). Re-check the gap before deploying and every quarter.
 - **Corporate actions.** While a token's `oraclePaused()` is on, recurring buys, the payroll emergency rule and gift openings of that token wait (the emergency share is paid in USDG). One-time buys still work, protected by the minimum the person accepts. PriceGuard fails closed: if Robinhood ever upgrades its shared token logic so that `oraclePaused()` no longer answers, guarded buys of every affected token stay refused until SaveEZ is redeployed. People can still make one-time buys, withdraw, borrow and repay.
+- **Selling waits for a good price.** Market sells and limit fills use the same price checks as recurring buys: no sale while the price is older than 26 hours (weekends and holidays) or the token's `oraclePaused()` is on. Withdraw and cancel always work, so a person can still take the tokens to their wallet and sell elsewhere. Limit orders are all or nothing (no partial fills) and reserve nothing: if the free balance or the wallet allowance is too small when the price is reached, the fill fails and the order stays open.
 - **Keeper-run buys and wide plan limits.** A buy the keeper runs never fills more than 1% (after the pool fee) below the oracle, even if the plan allows up to 10%. When the pool is further away, the keeper's run is refused. Once the slot is more than half an interval old it is skipped. To use the full plan limit, the person runs the buy themselves or approves their own executor.
 - **The borrow fee can be skipped (delta audit D-C-09, accepted).** Someone who repays their loan at Morpho directly, not through their vault, ends the loan without paying SaveEZ's 10 bps a year borrow fee. Only fee revenue is lost; nobody's money is at risk.
 - **Fees owed to a frozen fee wallet stay stuck (delta audit D-C-13, accepted).** If Paxos freezes the fee wallet, fees that could not be sent stay in the contracts and only that wallet can collect them. Customers are never affected. Use a Safe as the fee recipient.
@@ -236,6 +243,7 @@ $env:FOUNDRY_PROFILE="fork"; forge test; $env:FOUNDRY_PROFILE=$null
 - `test/fork/RobinhoodProvenanceFork.t.sol`: every token, pool, feed, market and the vault pass the checks; a non-Robinhood token, a feed not run by Chainlink or not updated for 4 days, a pool under the wrong fee tier, another token's pool, a swapped feed, a wrong token, a swapped market oracle, a changed custom oracle, an oracle reading another feed, a market under 10,000 USDG and the mispriced CRWV market are all refused.
 - `test/fork/SandwichFork.t.sol`: for AAPL, MSTR, NVDA and SPY at 20, 100, 1,000 and 10,000 USDG per buy, an attacker who front-runs on the real pool (100 to 1,000,000 USDG) and triggers the victim's buy is refused every time, while the person's own trigger fills and the keeper's trigger fills at or above its 1% floor or is refused on price.
 - `test/fork/DeltaFixesFork.t.sol`: with SPCX's `oraclePaused()` raised, the keeper's buy and a gift opening are refused, and both run once it drops; a keeper run after the real AAPL pool is pushed 3% is refused while the person's own 10% run fills; the 1% pools (MSTR, GME, DELL) fill the default 1% plan; the deployment refuses a look-alike DELL token; every pool clears the depth and USDG floors.
+- `test/fork/SellFork.t.sol`: a market sell of AAPL from the vault to the wallet and of SPY from the wallet into the vault on the real pools, each at or above the oracle floor; an NVDA limit order that a stranger cannot fill, that the keeper cannot fill while the oracle sits 5% above the pool (its 1% cap binds although the limit is lower), and that the keeper fills at weekday conditions with the USDG landing in the vault.
 - `test/audit/delta/*Fork*` (run with `--match-path "test/audit/delta/*Fork*"`): the delta audit's two fork proofs, now asserting the fixes.
 
 Stock feeds are stale at weekends, so the tests that need a fresh price give the feed a fresh timestamp with its real price (keeper-run buys use the pool's own price, as on a trading day). The public RPC keeps only about 10 minutes of state; set `ROBINHOOD_RPC_URL` to a provider URL if a run fails with "historical state is not available".

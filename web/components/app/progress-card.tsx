@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { BadgeGrid, BadgeIcon, BadgeTile, LevelChip, StreakFlame, XpBar, gameState } from "@/components/fx/game-ui";
+import { BadgeGrid, BadgeIcon, BadgeTile, LevelChip, StreakFlame, XpBar, XpInfoLink, gameState } from "@/components/fx/game-ui";
 import { Card } from "@/components/ui";
 import { BADGES, streakFor, type GameInput } from "@/lib/game";
 import { useGifts } from "@/lib/gifts/useGifts";
@@ -66,7 +66,11 @@ export function useGameInput(p: Portfolio, address: string | undefined) {
   return { input, ready };
 }
 
-/** Level, XP, streak and badges for the dashboard. Pure display: the input comes from useGameInput. */
+/**
+ * Level, XP, streak and badges in one Flat card. Pure display: the input comes from useGameInput.
+ * Portfolio now uses the compact ProgressSummary (components/fx/game-ui.tsx) instead, so nothing renders
+ * this card at the moment; useGameInput above is still used by Portfolio.
+ */
 export function ProgressCard({ input }: { input: GameInput }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -86,33 +90,33 @@ export function ProgressCard({ input }: { input: GameInput }) {
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((o) => !o)}
-          className="hit text-xs font-bold text-ink underline decoration-2 underline-offset-4 transition-colors hover:text-brand-ink"
+          className="hit text-small font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-brand-ink"
         >
           {open ? "Show less" : "See all badges"}
         </button>
       }
     >
-      <div className="grid gap-5 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center sm:gap-8">
+      <div className="grid gap-6 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center sm:gap-8">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <LevelChip level={g.level} title={g.title} />
-            <span className="text-xs font-semibold tabular-nums text-muted">
+            <span className="text-caption font-medium tabular-nums text-muted">
               {toNext.toLocaleString()} XP to level {g.level + 1}
             </span>
           </div>
-          <XpBar className="mt-3" progress={g.progress} xp={g.xp} ceil={g.ceil} />
+          <XpBar className="mt-3" progress={g.progress} xp={g.xp} ceil={g.ceil} infoHref="/xp" />
         </div>
 
         {input.activePlans > 0 && input.streak === 0 ? (
           // A plan is running but no buy has counted yet (or the last one was missed): show the plans
           // instead of a "start a streak" prompt that would not fit.
           <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[14px] border-2 border-outline bg-cobalt text-on-cobalt shadow-hard-1">
-              <BadgeIcon icon="rocket" size={24} />
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-sm bg-sunken text-ink">
+              <BadgeIcon icon="rocket" size={20} />
             </span>
             <div className="min-w-0">
-              <div className="font-display text-[26px] leading-none tabular-nums">{input.activePlans}</div>
-              <div className="mt-1 text-[12px] font-medium text-muted">
+              <div className="figure text-title leading-none text-ink">{input.activePlans}</div>
+              <div className="mt-1 text-caption text-muted">
                 {input.activePlans === 1 ? "plan on autopilot" : "plans on autopilot"}
               </div>
             </div>
@@ -122,10 +126,13 @@ export function ProgressCard({ input }: { input: GameInput }) {
         )}
       </div>
 
-      <div className="mt-5 border-t-2 border-line pt-4">
-        <div className="mb-3 flex items-center justify-between gap-2 text-[13px]">
-          <span className="font-extrabold text-ink">Badges</span>
-          <span className="font-semibold tabular-nums text-muted">
+      <div className="mt-6 border-t border-line pt-4">
+        <div className="mb-3 flex items-center justify-between gap-2 text-small">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            Badges
+            <XpInfoLink href="/xp#badges" label="How badges work" />
+          </span>
+          <span className="font-medium tabular-nums text-muted">
             {g.earned.length} of {BADGES.length} unlocked
           </span>
         </div>
@@ -133,7 +140,7 @@ export function ProgressCard({ input }: { input: GameInput }) {
           {open ? (
             <BadgeGrid input={input} />
           ) : (
-            <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {preview.map(({ b, earned }) => (
                 <BadgeTile key={b.id} badge={b} earned={earned} />
               ))}

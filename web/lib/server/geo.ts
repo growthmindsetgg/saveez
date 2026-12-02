@@ -1,4 +1,5 @@
 import { blockedMessage, isBlockedStatus, jurisdictionOf, normalizeCountry, type JurisdictionStatus } from "../jurisdiction.ts";
+import { JURISDICTION_ENFORCED } from "../network.ts";
 import { edgeConfigProblem, validHeaderName } from "./edge-config.ts";
 
 /**
@@ -30,6 +31,9 @@ import { edgeConfigProblem, validHeaderName } from "./edge-config.ts";
  * so for them the self-attestation (`attested: true`, lib/server/agent) is the control that matters.
  * It is one safeguard next to the self-attestation on /start and the terms, not proof of where a
  * person lives. It never blocks exits: withdraw, repay and sell routes must not call it.
+ *
+ * Testnet (lib/network.ts JURISDICTION_ENFORCED false): the code stays, but it blocks nothing,
+ * because the Robinhood Chain testnet runs SaveEZ's own test tokens, which are not securities.
  */
 
 export type GeoEnv = {
@@ -43,6 +47,12 @@ export type GeoEnv = {
   GEO_TEST_COUNTRY?: string;
   /** Read only for the edge configuration check (lib/server/edge-config.ts). */
   TRUSTED_IP_HEADER?: string;
+  /**
+   * Whether the check may block. Not an environment variable: the default reads lib/network.ts
+   * JURISDICTION_ENFORCED (false only on the Robinhood Chain testnet, whose test tokens are not
+   * securities). Missing in an explicit env means true (fail closed).
+   */
+  enforced?: boolean;
 };
 
 /** Why a visitor is blocked: a listed country, a country that could not be told, or a site that is not set up. */
@@ -70,16 +80,14 @@ const fromProcess = (): GeoEnv => ({
   GEO_ALLOW_UNKNOWN: process.env.GEO_ALLOW_UNKNOWN,
   GEO_TEST_COUNTRY: process.env.GEO_TEST_COUNTRY,
   TRUSTED_IP_HEADER: process.env.TRUSTED_IP_HEADER,
+  enforced: JURISDICTION_ENFORCED,
 });
 
 export const UNKNOWN_COUNTRY_MESSAGE =
-  "SaveEZ could not tell which country you are in, so it cannot offer tokenized stocks right now. If you use a VPN, proxy or Tor, the check cannot see your country. You can still view the site, and withdraw or repay anything you already hold.";
+  "SaveEZ could not tell which country you are in, so it cannot offer tokenized stocks right now. If you use a VPN, proxy or Tor, the check cannot see your country. You can still view the site, and sell, withdraw or repay anything you already hold.";
 
-/** The visitor's country and whether SaveEZ may offer stock tokens to them. Pure over its inputs. */
-export function geoCheck(headers: Headers, env: GeoEnv = fromProcess()): GeoResult {
-  const config = edgeConfigProblem(env);
-  if (config) return { country: null, status: "unknown", blocked: true, source: "none", reason: "config", message: config.message };
-
+/** The visitor's country and where it came from (see the top of this file). */
+function readCountry(headers: Headers, env: GeoEnv): { country: string | null; source: GeoResult["source"] } {
   let country: string | null = null;
   let source: GeoResult["source"] = "none";
   if (env.NODE_ENV === "development" && normalizeCountry(env.GEO_TEST_COUNTRY)) {
@@ -92,6 +100,21 @@ export function geoCheck(headers: Headers, env: GeoEnv = fromProcess()): GeoResu
     country = normalizeCountry(headers.get(env.GEO_COUNTRY_HEADER.trim()));
     source = country ? "header" : "none";
   }
+  return { country, source };
+}
+
+/** The visitor's country and whether SaveEZ may offer stock tokens to them. Pure over its inputs. */
+export function geoCheck(headers: Headers, env: GeoEnv = fromProcess()): GeoResult {
+  // Testnet: never blocks (checked before the edge configuration too, so a self-hosted testnet site
+  // without the proxy headers does not answer 503). The country is still read for information.
+  if (env.enforced === false) {
+    const country = readCountry(headers, env);
+    return { country: country.country, status: jurisdictionOf(country.country), blocked: false, source: country.source };
+  }
+  const config = edgeConfigProblem(env);
+  if (config) return { country: null, status: "unknown", blocked: true, source: "none", reason: "config", message: config.message };
+
+  const { country, source } = readCountry(headers, env);
   const status = jurisdictionOf(country);
   if (isBlockedStatus(status)) return { country, status, blocked: true, source, reason: "country", message: blockedMessage(country) };
   if (status === "unknown") {

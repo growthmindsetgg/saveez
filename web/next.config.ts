@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { parseNetworkKey } from "./lib/network-config.ts";
 import { DEFAULT_RPC_URL, securityHeaders } from "./lib/security-headers.ts";
 
 /**
@@ -15,6 +16,7 @@ const MARKDOWN_PAGES: { source: string; md: string }[] = [
   { source: "/agents", md: "/md/agents" },
   { source: "/docs", md: "/md/docs" },
   { source: "/guide", md: "/md/docs" },
+  { source: "/xp", md: "/md/xp" },
 ];
 /** RFC 8288 Link header on the home page: where agents find the API catalog, API description and docs. */
 const DISCOVERY_LINK = [
@@ -84,25 +86,27 @@ const nextConfig: NextConfig = {
   },
 };
 
-/** NEXT_PUBLIC_NETWORK values that mean Robinhood Chain, the only network. Unset is allowed (local builds). */
-const ROBINHOOD_NETWORK_NAMES = ["robinhood", "robinhood-chain", "robinhood-mainnet"];
-
 /**
- * Build guards. SaveEZ runs on Robinhood Chain mainnet only (real money):
- * - a leftover NEXT_PUBLIC_NETWORK from the Base era ("base", "base-sepolia" or anything else) stops
- *   the build, so a stale Vercel setting cannot ship a site that believes it is somewhere else;
- * - a production build (NEXT_PUBLIC_NETWORK set to robinhood, or Vercel's production environment) must
- *   say where the site lives: canonical URLs, Open Graph, JSON-LD and every agent discovery file are
- *   built from NEXT_PUBLIC_SITE_URL, and a placeholder domain would mislead agents.
+ * Build guards. SaveEZ runs on Robinhood Chain mainnet ("robinhood", real money) or Robinhood Chain
+ * testnet ("robinhood-testnet", test tokens). Unset means testnet (lib/network-config.ts DEFAULT_NETWORK).
+ * - Any other NEXT_PUBLIC_NETWORK (a leftover "base" or "base-sepolia" from the Base era, a typo) stops
+ *   the build, so a stale Vercel setting cannot ship a site that believes it is somewhere else.
+ * - A mainnet build (NEXT_PUBLIC_NETWORK=robinhood) must say where the site lives: canonical URLs, Open Graph,
+ *   JSON-LD and every agent discovery file are built from NEXT_PUBLIC_SITE_URL (or Vercel's production
+ *   URL), and a placeholder domain would mislead agents.
  */
 export default function config(phase: string): NextConfig {
-  const network = (process.env.NEXT_PUBLIC_NETWORK || "").trim().toLowerCase();
-  if (network && !ROBINHOOD_NETWORK_NAMES.includes(network)) {
-    throw new Error(`NEXT_PUBLIC_NETWORK="${process.env.NEXT_PUBLIC_NETWORK}" is not supported. SaveEZ runs on Robinhood Chain only: set NEXT_PUBLIC_NETWORK=robinhood or remove it.`);
+  const raw = process.env.NEXT_PUBLIC_NETWORK;
+  const network = parseNetworkKey(raw);
+  if (!network) {
+    throw new Error(
+      `NEXT_PUBLIC_NETWORK="${raw}" is not supported. Set NEXT_PUBLIC_NETWORK=robinhood (Robinhood Chain mainnet) or robinhood-testnet (Robinhood Chain testnet), or remove it for testnet.`,
+    );
   }
-  const production = !!network || process.env.VERCEL_ENV === "production";
+  // Mainnet is only ever chosen explicitly (unset means testnet), so every mainnet build counts as production.
+  const production = network === "robinhood";
   if (phase === "phase-production-build" && production && !process.env.NEXT_PUBLIC_SITE_URL && !process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL) {
-    throw new Error("NEXT_PUBLIC_SITE_URL must be set for a Robinhood Chain production build (for example https://your-domain.com).");
+    throw new Error("NEXT_PUBLIC_SITE_URL must be set for a Robinhood Chain mainnet build (for example https://your-domain.com).");
   }
   return nextConfig;
 }

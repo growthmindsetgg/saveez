@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BADGES, gameState, levelFor, newlyEarned, planStreak, streakFor, xpFor, type GameInput } from "./game.ts";
+import { BADGES, EMPTY_GAME_INPUT, FIRST_PLAN_EXAMPLE, STREAK_GRACE_DAYS, STREAK_GRACE_SECONDS, TITLES, XP, XP_RULES, gameState, levelFor, levelStart, levelTable, newlyEarned, planStreak, streakFor, titleFor, xpExplanationText, xpFor, xpGuide, xpMarkdown, type GameInput } from "./game.ts";
 
 const empty: GameInput = { assetsHeld: 0, activePlans: 0, sipRuns: 0, streak: 0, vaultUsd: 0, gifts: 0, borrowed: false, earning: false };
 
@@ -86,4 +86,47 @@ test("streak: documented limit, a restarted plan counts lifetime runs once its f
   assert.equal(planStreak(restarted, T), 0);
   // Its first new buy runs: runsDone is now 11 (lifetime), and that is what the streak shows.
   assert.equal(planStreak({ ...restarted, runsDone: 11, lastBuyAt: T, nextBuyAt: T + WEEK }, T), 11);
+});
+
+test("the XP explainer is generated from the rules, so it cannot drift", () => {
+  // levelStart is exactly where levelFor moves up.
+  for (let n = 1; n <= 30; n++) {
+    assert.equal(levelFor(levelStart(n)).level, n, `level ${n} starts at ${levelStart(n)}`);
+    if (n > 1) assert.equal(levelFor(levelStart(n) - 1).level, n - 1);
+  }
+  assert.deepEqual(levelTable(5).map((l) => l.startsAt), [0, 100, 300, 600, 1000]);
+  assert.deepEqual(levelTable(8).map((l) => l.title), [...TITLES, TITLES[TITLES.length - 1]]);
+  // Every XP source is listed once, with the value xpFor uses.
+  assert.deepEqual(XP_RULES.map((r) => r.key).sort(), Object.keys(XP).sort());
+  for (const r of XP_RULES) assert.equal(r.xp, XP[r.key]);
+  const g = xpGuide();
+  assert.deepEqual(g.badges.map((b) => b.id), BADGES.map((b) => b.id));
+  assert.equal(g.streak.graceDays, STREAK_GRACE_SECONDS / 86_400);
+  assert.equal(STREAK_GRACE_DAYS, 3);
+  assert.equal(g.titles.at(-1)!.andAbove, true);
+  assert.equal(titleFor(g.titles.at(-1)!.fromLevel + 5), g.titles.at(-1)!.title);
+  // The worked example is real maths: one asset + one plan + their two badges.
+  assert.equal(g.example.xp, xpFor(FIRST_PLAN_EXAMPLE));
+  assert.equal(g.example.xp, XP.perAsset + XP.perPlan + 2 * XP.perBadge);
+  assert.equal(g.example.level, levelFor(g.example.xp).level);
+  assert.equal(gameState(EMPTY_GAME_INPUT).xp, 0);
+  // Text and markdown carry the same numbers and every badge name; no em dashes in copy.
+  const text = xpExplanationText();
+  const md = xpMarkdown();
+  for (const out of [text, md]) {
+    for (const r of XP_RULES) assert.ok(out.includes(`${r.xp}`), `${r.key} missing`);
+    for (const b of BADGES) assert.ok(out.includes(b.name), `${b.name} missing`);
+    for (const t of TITLES) assert.ok(out.includes(t), `${t} missing`);
+    assert.ok(!out.includes(String.fromCharCode(0x2014)), "no em dash");
+  }
+  assert.match(md, /^\| 4 \| 600 \| Committed \|$/m);
+});
+
+test("level titles are the calm set, on the same thresholds", () => {
+  assert.deepEqual([...TITLES], ["Starter", "Regular", "Steady", "Committed", "Long term", "Veteran", "Legend"]);
+  assert.equal(titleFor(1), "Starter");
+  assert.equal(gameState(EMPTY_GAME_INPUT).title, "Starter");
+  assert.equal(titleFor(levelFor(300).level), "Steady");
+  assert.equal(titleFor(7), "Legend");
+  assert.equal(titleFor(12), "Legend");
 });

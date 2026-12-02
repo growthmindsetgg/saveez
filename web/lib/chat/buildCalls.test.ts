@@ -4,11 +4,10 @@ import { decodeFunctionData, encodeFunctionData, type Abi } from "viem";
 import { routerAbi, vaultAbi } from "../abis.ts";
 import { ADDR, ASSETS, GIFT_BOX, MAX_UINT, SIP_FEE_BPS, ZERO } from "../contracts.ts";
 import { assetValue, WAD } from "../format.ts";
-import { CASH, NETWORK_NAME } from "../network.ts";
+import { CASH } from "../network.ts";
 import type { Call } from "../useTx.ts";
-import { buildPlan, capFor, checkCalls, CARD_TTL_SEC, earnFeeNow, minHealthFor, sellUnavailable, type Plan } from "./buildCalls.ts";
+import { buildPlan, capFor, checkCalls, CARD_TTL_SEC, earnFeeNow, minHealthFor, type Plan } from "./buildCalls.ts";
 import type { Intent } from "./intent.ts";
-import { makeCard } from "./plan.ts";
 import { addressArgs, ATTACKER, ctx, DEC, ME, positions, priceOf, shares, usd, VAULT } from "./test-fixtures.ts";
 
 /** The cash token's symbol ("USDG"): every card amount is labelled with it. */
@@ -134,31 +133,6 @@ test("cancel plan: only when a plan exists; lowers the approval to what the othe
   assert.deepEqual(ok(buildPlan({ action: "cancel_plan", params: { asset: P2 } }, { ...c, routerAllowance: 0n })).calls.map((x) => x.functionName), ["cancelPlan"]);
 });
 
-test("sell: always refused with the withdraw-and-sell-from-your-wallet answer, never a call (no sell desk on Robinhood Chain)", () => {
-  assert.equal(ADDR.sellDesk, ZERO);
-  const held = ctx({ positions: positions({ AAPL: { idle: shares(1) }, TSLA: { idle: shares(1) } }) });
-  for (const params of [
-    { asset: "AAPL", amount: "50", unit: "percent" },
-    { asset: "AAPL", amount: "5", unit: "usdc" },
-    { asset: "TSLA", amount: "1", unit: "tokens" },
-  ] as const) {
-    const r = buildPlan({ action: "sell", params }, held);
-    assert.equal(r.ok, false, JSON.stringify(params));
-    assert.equal("calls" in r, false);
-  }
-  const apple = buildPlan({ action: "sell", params: { asset: "AAPL", amount: "50", unit: "percent" } }, held);
-  refused(apple, re(`Selling from SaveEZ is not available on ${NETWORK_NAME} yet. Withdraw your Apple to your wallet, then sell it from there.`));
-  // A borrowable asset also names the borrow option; an invest-only one gets just the answer.
-  refused(apple, re(`borrow ${C} against it and keep the position`));
-  const tesla = buildPlan({ action: "sell", params: { asset: "TSLA", amount: "1", unit: "tokens" } }, held);
-  assert.equal(tesla.ok, false);
-  if (!tesla.ok) assert.equal(tesla.reason, sellUnavailable("Tesla"));
-  // The same answer with nothing held and no vault, and through the card path (and so on refresh).
-  refused(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "100", unit: "percent" } }, ctx({ vault: undefined })), /Withdraw your Apple to your wallet/);
-  const card = makeCard({ action: "sell", params: { asset: "NVDA", amount: "10", unit: "percent" } }, held, ME, { quotes: {}, toVault: 0n, vaultUsdcAllowance: 0n }, 1_800_000_000);
-  refused(card, /Withdraw your NVIDIA to your wallet, then sell it from there/);
-});
-
 test("withdraw: one vault call to the connected wallet, not capped (it is the person's own money coming home)", () => {
   const plan = ok(buildPlan({ action: "withdraw", params: { asset: "SPY", amount: "0.01", unit: "tokens" } }, ctx({ positions: positions({ SPY: { idle: shares(1) } }) })));
   assert.deepEqual(plan.calls[0].args, [asset("SPY").token, shares(0.01), ME]);
@@ -259,7 +233,7 @@ test("every card from every intent names only the connected wallet as receiver",
     assert.equal(plan.receiver, ME);
     assertOnlyMine(plan.calls);
   }
-  // A sell has no card at all, so it cannot name anyone.
+  // A sell without its selling reads gets no card at all (sell cards are covered in sell.test.ts).
   assert.equal(buildPlan({ action: "sell", params: { asset: "AAPL", amount: "0.5", unit: "tokens" } }, rich).ok, false);
 });
 

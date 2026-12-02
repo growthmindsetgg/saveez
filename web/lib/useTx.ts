@@ -10,6 +10,7 @@ import { refreshAll } from "./refresh";
 import { toRaw, type BlockReason } from "./tx-eligibility";
 import { explainTxError, withKnownErrors } from "./txError";
 import { useTxEligibility } from "./useTxEligibility";
+import { actionOfCalls, trackEvent } from "@/components/analytics-beacon";
 import { WRONG_NETWORK } from "./walletChain";
 
 export type Call = {
@@ -95,6 +96,8 @@ export function useTx() {
         setState({ busy: false, error: block.message, blocked: block.reason });
         return false;
       }
+      const action = actionOfCalls(calls);
+      trackEvent({ event: "tx_prepared", action, source: "app" });
       let hash: `0x${string}` | undefined;
       const hashes: `0x${string}`[] = [];
       lastHashes.current = hashes;
@@ -116,6 +119,7 @@ export function useTx() {
           if (result.status !== "success") throw new Error("The batch failed on-chain. Nothing in it was applied.");
           await refreshAll(queryClient);
           setState({ busy: false, hash, hashes, done: doneMessage });
+          trackEvent({ event: "tx_confirmed", action, source: "app" });
           return hash ?? true;
         }
         for (const [i, call] of calls.entries()) {
@@ -145,6 +149,7 @@ export function useTx() {
         }
         await refreshAll(queryClient);
         setState({ busy: false, hash, hashes, done: doneMessage });
+        trackEvent({ event: "tx_confirmed", action, source: "app" });
         return hash ?? true;
       } catch (e) {
         setState({ busy: false, error: explainTxError(e), hash, hashes });

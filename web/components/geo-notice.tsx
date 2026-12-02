@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Notice } from "@/components/ui";
 import type { JurisdictionStatus } from "@/lib/jurisdiction";
+import { JURISDICTION_ENFORCED } from "@/lib/network";
 
 export type GeoAnswer = { country: string | null; status: JurisdictionStatus; blocked: boolean; reason?: "country" | "unknown" | "config"; message?: string };
 
@@ -23,10 +24,13 @@ export function useGeo() {
   });
 }
 
-/** A clear notice for visitors from a country where Robinhood stock tokens may not be offered. Renders nothing otherwise. */
+/**
+ * A clear notice for visitors from a country where Robinhood stock tokens may not be offered. Renders
+ * nothing otherwise, and nothing on testnet (test tokens are not securities; /api/geo never blocks there).
+ */
 export function GeoNotice() {
   const geo = useGeo();
-  if (!geo.data?.blocked) return null;
+  if (!JURISDICTION_ENFORCED || !geo.data?.blocked) return null;
   return (
     <div role="alert">
       <Notice tone="danger">{geo.data.message}</Notice>

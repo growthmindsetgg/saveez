@@ -6,11 +6,26 @@ import { useAccount, useSignMessage } from "wagmi";
 import { buildSignInMessage } from "./signin";
 import { shortAddr } from "./format";
 import { refreshAll } from "./refresh";
+import { businessInput, firstProblem, type BusinessInput } from "./business";
+
+/** An API error with the server's machine-readable code ("backend_not_configured", "sign_in_required", ...). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error ?? "Something went wrong.");
+  if (!res.ok) {
+    const b = body as { error?: string; code?: string };
+    throw new ApiError(b.error ?? "Something went wrong.", res.status, b.code);
+  }
   return body as T;
 }
 
@@ -99,6 +114,8 @@ export async function saveUsername(username: string) {
 }
 
 export type TeamMember = { wallet: string; name: string; role: string; salary: string; status?: "invited" | "accepted" };
+/** A new team member: by wallet address, or by SaveEZ ID (`id`, resolved on the server; needs the database). */
+export type NewMember = { wallet?: string; id?: string; name: string; role: string; salary: string };
 
 /**
  * An employer's team list. Saved in the account database when it is connected and the employer
@@ -110,6 +127,8 @@ export function useTeam(employer: string | undefined, useDatabase: boolean) {
   const [local, setLocal] = useState<TeamMember[]>([]);
 
   useEffect(() => {
+    // Reads this employer's list from browser storage once the address is known (an external store).
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one read per address, never loops
     if (!key) return setLocal([]);
     try {
       setLocal(JSON.parse(window.localStorage.getItem(key) ?? "[]"));
@@ -137,18 +156,46 @@ export function useTeam(employer: string | undefined, useDatabase: boolean) {
 
   const team = useDatabase ? (remote.data ?? []) : local;
 
-  const save = useCallback(
-    async (member: TeamMember) => {
-      if (useDatabase) {
-        await api("/api/employees", { method: "POST", body: JSON.stringify(member) });
-        await queryClient.invalidateQueries({ queryKey: ["team"] });
-      } else if (key) {
-        const next = [...local.filter((m) => m.wallet.toLowerCase() !== member.wallet.toLowerCase()), member];
-        setLocal(next);
-        window.localStorage.setItem(key, JSON.stringify(next));
+  const writeLocal = useCallback(
+    (next: TeamMember[]) => {
+      setLocal(next);
+      try {
+        if (key) window.localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        /* private window: the list lasts until the page is closed */
       }
     },
-    [useDatabase, key, local, queryClient],
+    [key],
+  );
+
+  /** Add someone, or update them if they are already on the list (their invited or accepted status is kept). */
+  const save = useCallback(
+    async (member: NewMember) => {
+      const body = { name: member.name, role: member.role, salary: member.salary, ...(member.id ? { id: member.id } : { wallet: member.wallet }) };
+      if (useDatabase) {
+        await api("/api/employees", { method: "POST", body: JSON.stringify(body) });
+        await queryClient.invalidateQueries({ queryKey: ["team"] });
+      } else if (key) {
+        if (!member.wallet) throw new Error("Without the SaveEZ database, add people by wallet address.");
+        const wallet = member.wallet;
+        const next = [...local.filter((m) => m.wallet.toLowerCase() !== wallet.toLowerCase()), { wallet, name: member.name, role: member.role, salary: member.salary }];
+        writeLocal(next);
+      }
+    },
+    [useDatabase, key, local, queryClient, writeLocal],
+  );
+
+  /** Change the name, role or salary of someone on the list. */
+  const update = useCallback(
+    async (wallet: string, fields: { name?: string; role?: string; salary?: string }) => {
+      if (useDatabase) {
+        await api("/api/employees", { method: "PATCH", body: JSON.stringify({ wallet, ...fields }) });
+        await queryClient.invalidateQueries({ queryKey: ["team"] });
+      } else if (key) {
+        writeLocal(local.map((m) => (m.wallet.toLowerCase() === wallet.toLowerCase() ? { ...m, ...fields } : m)));
+      }
+    },
+    [useDatabase, key, local, queryClient, writeLocal],
   );
 
   const remove = useCallback(
@@ -157,15 +204,21 @@ export function useTeam(employer: string | undefined, useDatabase: boolean) {
         await api(`/api/employees?wallet=${wallet}`, { method: "DELETE" });
         await queryClient.invalidateQueries({ queryKey: ["team"] });
       } else if (key) {
-        const next = local.filter((m) => m.wallet.toLowerCase() !== wallet.toLowerCase());
-        setLocal(next);
-        window.localStorage.setItem(key, JSON.stringify(next));
+        writeLocal(local.filter((m) => m.wallet.toLowerCase() !== wallet.toLowerCase()));
       }
     },
-    [useDatabase, key, local, queryClient],
+    [useDatabase, key, local, queryClient, writeLocal],
   );
 
-  return { team, save, remove, loading: useDatabase && remote.isLoading, saved: useDatabase ? "database" : "browser" };
+  return {
+    team,
+    save,
+    update,
+    remove,
+    loading: useDatabase && remote.isLoading,
+    error: useDatabase && remote.error ? (remote.error as Error).message : undefined,
+    saved: useDatabase ? "database" : "browser",
+  };
 }
 
 export function useAttendance(enabled: boolean) {
@@ -187,6 +240,7 @@ export function useAttendance(enabled: boolean) {
 export function useLastDays(n: number) {
   const [days, setDays] = useState<string[]>([]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- dates only exist in the browser (no hydration mismatch); runs once per n
     setDays(Array.from({ length: n }, (_, i) => new Date(Date.now() - (n - 1 - i) * 86_400_000).toISOString().slice(0, 10)));
   }, [n]);
   return days;
@@ -194,10 +248,24 @@ export function useLastDays(n: number) {
 
 // ------------------------------------------------------------------ account type, business, invitations
 
+/** A business profile as the owner sees it (lib/server/team-handlers.ts businessView). */
+export type BusinessProfile = {
+  name: string;
+  description: string;
+  website: string;
+  /** Country of registration, ISO 3166-1 alpha-2 ("DE"). Null for profiles saved before it was asked. */
+  country?: string | null;
+  industry: string | null;
+  teamSize: string | null;
+  payRhythm: string | null;
+};
+
+export type Membership = { employer: string; businessName: string | null; businessDescription?: string; role: string; status: "invited" | "accepted" };
+
 export type Me = {
   profile: { wallet: string; uid: string; username: string | null; account_type: "individual" | "business" | null };
-  business: { name: string; description: string } | null;
-  memberships: { employer: string; businessName: string | null; role: string; status: "invited" | "accepted" }[];
+  business: BusinessProfile | null;
+  memberships: Membership[];
 };
 
 export type Role = "individual" | "owner" | "employee";
@@ -250,10 +318,25 @@ export function rememberMode(address: string | undefined, mode: Mode, businessRo
   window.dispatchEvent(new Event(MODE_EVENT));
 }
 
-/** Where each mode opens. */
-export function homeFor(mode: Mode | undefined, role: Role | undefined) {
-  // Team members land on Home like everyone else; it shows salary waiting with a Claim button.
-  if (mode === "business") return role === "owner" ? "/employer" : "/dashboard";
+/**
+ * Where each interface opens (audit ON-7): business owners on /employer (Payroll), team members on
+ * /pay (Payday: invitations and pay to claim), everyone else on /dashboard.
+ * Call it as homeFor(mode, role) (shell, /start) or with the role alone: homeFor("employee").
+ */
+export function homeFor(modeOrRole: Mode | Role | undefined, role?: Role): string {
+  // With a mode, the mode decides (no mode yet = Home). Only a role string on its own counts as a role.
+  const r: Role | undefined =
+    modeOrRole === "personal"
+      ? "individual"
+      : modeOrRole === "business"
+        ? role === "owner"
+          ? "owner"
+          : "employee"
+        : modeOrRole === "individual" || modeOrRole === "owner" || modeOrRole === "employee"
+          ? modeOrRole
+          : undefined;
+  if (r === "owner") return "/employer";
+  if (r === "employee") return "/pay";
   return "/dashboard";
 }
 
@@ -263,6 +346,9 @@ export function homeFor(mode: Mode | undefined, role: Role | undefined) {
  * - `needsSetup` is true only when a connected wallet has never picked Personal or Business, on
  *   the profile or on this device. An expired sign-in no longer sends people back to /start: the
  *   choice remembered on this device is used, and sign-in is asked for only where it is needed.
+ * - `business` is the wallet's business profile from the database, or from this device when the
+ *   database is off or the wallet is not signed in (useBusinessProfile). Prefer it to `me.business`,
+ *   which has no country.
  * - The business side (owner or team member) is saved as chosen, never guessed from whether the
  *   wallet once created a business. On a new device with no saved choice, a wallet with a business
  *   profile opens as the owner.
@@ -285,11 +371,16 @@ export function useAccountState() {
   const businessRole: "owner" | "employee" = local.businessRole ?? (me.data?.business ? "owner" : "employee");
   const role: Role | undefined = mode === "personal" ? "individual" : mode === "business" ? businessRole : undefined;
   const ready = local.loaded && !session.loading && (!session.signedIn || !me.isLoading);
+  // Also copies a business profile kept on this device to the database after sign-in (once).
+  const profile = useBusinessProfile();
   return {
     address,
     isConnected,
     session,
     me: me.data,
+    /** The business profile from the database or, without it, from this device (with its country). */
+    business: profile.business,
+    businessSource: profile.source,
     mode,
     role,
     businessRole,
@@ -317,8 +408,164 @@ export function useSwitchMode() {
 export const saveAccountType = (accountType: "individual" | "business") =>
   api<{ accountType: string }>("/api/me", { method: "POST", body: JSON.stringify({ accountType }) });
 
-export const saveBusiness = (name: string, description: string) =>
-  api<{ name: string; description: string }>("/api/business", { method: "POST", body: JSON.stringify({ name, description }) });
+// ------------------------------------------------------------------ business profile (database or this device)
+
+export type BusinessSource = "database" | "device";
+type LocalBusiness = { profile: BusinessProfile; savedAt: number };
+
+const BUSINESS_KEY = (address: string) => `saveez-business-${address.toLowerCase()}`;
+const BUSINESS_EVENT = "saveez-business";
+
+function readLocalBusiness(address: string | undefined): LocalBusiness | null {
+  if (!address) return null;
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(BUSINESS_KEY(address)) ?? "null") as LocalBusiness | null;
+    return raw && typeof raw.profile?.name === "string" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalBusiness(address: string, entry: LocalBusiness | null) {
+  try {
+    if (entry) window.localStorage.setItem(BUSINESS_KEY(address), JSON.stringify(entry));
+    else window.localStorage.removeItem(BUSINESS_KEY(address));
+  } catch {
+    /* private window: the profile lasts until the page is closed */
+  }
+  window.dispatchEvent(new Event(BUSINESS_EVENT));
+}
+
+/** The request body for a saved profile (unset choices left out, so they keep the database's value). */
+function profileToInput(b: BusinessProfile): BusinessInput {
+  return {
+    name: b.name,
+    description: b.description,
+    website: b.website,
+    ...(b.country ? { country: b.country } : {}),
+    ...(b.industry ? { industry: b.industry as BusinessInput["industry"] } : {}),
+    ...(b.teamSize ? { teamSize: b.teamSize as BusinessInput["teamSize"] } : {}),
+    ...(b.payRhythm ? { payRhythm: b.payRhythm as BusinessInput["payRhythm"] } : {}),
+  };
+}
+
+/** Same rules as the server (lib/business.ts businessInput), then kept in this browser. */
+function saveBusinessOnDevice(address: string, input: BusinessInput): BusinessProfile {
+  const parsed = businessInput.safeParse(input);
+  if (!parsed.success) throw new ApiError(firstProblem(parsed.error), 400, "invalid_input");
+  const v = parsed.data;
+  const prev = readLocalBusiness(address)?.profile;
+  const profile: BusinessProfile = {
+    name: v.name,
+    description: v.description ?? prev?.description ?? "",
+    website: v.website ?? prev?.website ?? "",
+    country: v.country ?? prev?.country ?? null,
+    industry: v.industry ?? prev?.industry ?? null,
+    teamSize: v.teamSize ?? prev?.teamSize ?? null,
+    payRhythm: v.payRhythm ?? prev?.payRhythm ?? null,
+  };
+  writeLocalBusiness(address, { profile, savedAt: Date.now() });
+  return profile;
+}
+
+/**
+ * Register or update a business. Fields left out keep their saved value.
+ *
+ * - `saveBusiness(input)`: the database only (PUT /api/business, needs sign-in). Throws ApiError
+ *   (`backend_not_configured`, `sign_in_required`, `invalid_input`, ...) as before.
+ * - `saveBusiness(input, { address })`: the database when it is connected and the wallet is signed
+ *   in. Otherwise the profile is checked with the same rules and kept on this device, then copied to
+ *   the database once that wallet signs in (useBusinessProfile does it, and never overwrites a
+ *   profile the database already has). `savedTo` says which happened.
+ */
+export async function saveBusiness(input: BusinessInput, where?: { address?: string }): Promise<{ business: BusinessProfile | null; savedTo: BusinessSource }> {
+  try {
+    const r = await api<{ business: BusinessProfile | null }>("/api/business", { method: "PUT", body: JSON.stringify(input) });
+    // Drops a device copy (the database now has the profile) and, either way, tells every
+    // useBusinessProfile to refetch, so no page keeps showing "Register your business".
+    if (where?.address && readLocalBusiness(where.address)) writeLocalBusiness(where.address, null);
+    else window.dispatchEvent(new Event(BUSINESS_EVENT));
+    return { business: r.business, savedTo: "database" };
+  } catch (e) {
+    const offline = e instanceof ApiError && (e.code === "backend_not_configured" || e.code === "sign_in_required");
+    if (!offline || !where?.address) throw e;
+    return { business: saveBusinessOnDevice(where.address, input), savedTo: "device" };
+  }
+}
+
+/** This wallet's profile as kept on this device, re-read whenever saveBusiness writes it. */
+function useLocalBusiness(address: string | undefined) {
+  const [entry, setEntry] = useState<LocalBusiness | null>(null);
+  const [loadedFor, setLoadedFor] = useState<string | undefined | null>(null);
+  useEffect(() => {
+    const read = () => {
+      setEntry(readLocalBusiness(address));
+      setLoadedFor(address);
+    };
+    read();
+    window.addEventListener(BUSINESS_EVENT, read);
+    return () => window.removeEventListener(BUSINESS_EVENT, read);
+  }, [address]);
+  const loaded = loadedFor === address;
+  return { entry: loaded ? entry : null, loaded };
+}
+
+/** Wallets whose device copy is being sent to the database right now (one upload per wallet). */
+const syncing = new Set<string>();
+
+/**
+ * The connected wallet's business profile: from the database when it is connected and the wallet is
+ * signed in, otherwise from this device. After sign-in a profile kept on this device is copied to the
+ * database once, only when the database has none for that wallet; when the database already has one,
+ * the database wins and the device copy is dropped.
+ */
+export function useBusinessProfile() {
+  const { address } = useAccount();
+  const session = useSession();
+  const queryClient = useQueryClient();
+  const local = useLocalBusiness(address);
+  const fromDatabase = !!address && session.configured && session.signedIn;
+  const remote = useQuery({
+    queryKey: ["business", address?.toLowerCase()],
+    queryFn: () => api<{ configured: boolean; business: BusinessProfile | null }>("/api/business"),
+    enabled: fromDatabase,
+    staleTime: 15_000,
+  });
+  const remoteBusiness = remote.data?.business;
+  const localEntry = local.entry;
+
+  // A save anywhere (this page, /start, another hook) refetches the database copy at once.
+  useEffect(() => {
+    const refetch = () => void queryClient.invalidateQueries({ queryKey: ["business"] });
+    window.addEventListener(BUSINESS_EVENT, refetch);
+    return () => window.removeEventListener(BUSINESS_EVENT, refetch);
+  }, [queryClient]);
+
+  useEffect(() => {
+    if (!fromDatabase || !address || !remote.isSuccess) return;
+    if (remoteBusiness) {
+      if (localEntry) writeLocalBusiness(address, null);
+      return;
+    }
+    const key = address.toLowerCase();
+    if (!localEntry || syncing.has(key)) return;
+    syncing.add(key);
+    api("/api/business", { method: "PUT", body: JSON.stringify(profileToInput(localEntry.profile)) })
+      .then(async () => {
+        writeLocalBusiness(address, null);
+        await Promise.all([queryClient.invalidateQueries({ queryKey: ["business"] }), queryClient.invalidateQueries({ queryKey: ["me"] })]);
+      })
+      .catch(() => {
+        /* stays on this device and is tried again on the next visit */
+      })
+      .finally(() => syncing.delete(key));
+  }, [fromDatabase, address, remote.isSuccess, remoteBusiness, localEntry, queryClient]);
+
+  const business: BusinessProfile | null = fromDatabase && remoteBusiness ? remoteBusiness : (localEntry?.profile ?? null);
+  const source: BusinessSource | null = fromDatabase && remoteBusiness ? "database" : localEntry ? "device" : null;
+  const loading = session.loading || !local.loaded || (fromDatabase && remote.isLoading);
+  return { business, source, loading, error: fromDatabase && remote.error ? (remote.error as Error).message : undefined };
+}
 
 export type Person = { wallet: string; uid: string | null; username: string | null };
 

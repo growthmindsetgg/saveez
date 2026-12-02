@@ -8,7 +8,7 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IMorpho, IMorphoOracle, MarketParams} from "../src/interfaces/IMorpho.sol";
-import {IPriceAdapter} from "../src/interfaces/IAdapters.sol";
+import {IPriceAdapter, ISellAdapter} from "../src/interfaces/IAdapters.sol";
 import {MorphoLendingAdapter} from "../src/adapters/MorphoLendingAdapter.sol";
 import {ChainlinkPriceAdapter} from "../src/adapters/ChainlinkPriceAdapter.sol";
 import {ERC4626YieldAdapter} from "../src/adapters/ERC4626YieldAdapter.sol";
@@ -18,6 +18,7 @@ import {Payroll} from "../src/Payroll.sol";
 import {SipRouter} from "../src/SipRouter.sol";
 import {GiftBox} from "../src/GiftBox.sol";
 import {PriceGuard} from "../src/PriceGuard.sol";
+import {SellRouter} from "../src/SellRouter.sol";
 
 interface IMorphoOracleFactoryLike {
     function isMorphoChainlinkOracleV2(address oracle) external view returns (bool);
@@ -98,6 +99,10 @@ interface IMorphoIrmCheck {
 ///       * SPCX, GOOGL, AAPL: a custom oracle (stateless, no owner, no storage writes; inspected on chain) pinned
 ///         by its exact code hash, bound to the token, the feed and USDG / USD;
 ///   - the yield vault is an ERC-4626 vault whose asset() is USDG.
+///
+/// SellRouter (market sells and limit sell orders) sells through the same UniswapV3SwapAdapter (the same checked
+/// canonical pools) under the same PriceGuard, with the same keeper and keeper slippage cap as SipRouter. It has
+/// no fee and no owner; people switch it on in their own vault (EmployeeVault.setSellRouter).
 ///
 /// No sequencer uptime feed exists for Robinhood Chain, so PriceGuard is deployed with address(0). PriceGuard is
 /// given each asset's pool fee (checked equal to the swap adapter's) and must find `oraclePaused()` on every token.
@@ -225,6 +230,8 @@ contract DeployRobinhood is Script {
         GiftBox giftBox;
         address[] lendingAdapters;
         uint32[] maxPriceAges;
+        /// Market sells and limit sell orders (no fee, no owner).
+        SellRouter sellRouter;
     }
 
     /// @notice The 22 SaveEZ assets: every token with tier "sip" or "borrow" in docs/robinhood-assets.json.
@@ -328,6 +335,7 @@ contract DeployRobinhood is Script {
         console2.log("VaultFactory ", address(d.factory));
         console2.log("SwapAdapter  ", address(d.swapAdapter));
         console2.log("GiftBox      ", address(d.giftBox));
+        console2.log("SellRouter   ", address(d.sellRouter));
         console2.log("Keeper       ", c.keeper);
         console2.log("Keeper max slippage (bps)", uint256(c.keeperMaxSlippageBps));
         console2.log("Copy everything between the lines into web/lib/deployments/robinhood.json:");
@@ -410,6 +418,21 @@ contract DeployRobinhood is Script {
         );
         // Only the recipient can open a gift, with their own slippage, under the same guard as recurring buys.
         d.giftBox = new GiftBox(USDG, d.factory, d.swapAdapter, d.priceGuard);
+        // Sales go through the same checked pools and the same guard (price age, oraclePaused, pool fee), and the
+        // keeper's fills are capped like its recurring buys.
+        d.sellRouter = new SellRouter(
+            USDG, d.factory, ISellAdapter(address(d.swapAdapter)), d.priceGuard, c.keeper, c.keeperMaxSlippageBps
+        );
+        require(
+            address(d.sellRouter.sellAdapter()) == address(d.swapAdapter) && d.sellRouter.priceGuard() == d.priceGuard
+                && d.sellRouter.factory() == d.factory && address(d.sellRouter.usdc()) == address(USDG),
+            "SellRouter wiring mismatch"
+        );
+        require(
+            d.sellRouter.keeper() == d.router.keeper()
+                && d.sellRouter.keeperMaxSlippageBps() == d.router.keeperMaxSlippageBps(),
+            "SellRouter keeper settings differ from SipRouter"
+        );
     }
 
     // ------------------------------------------------------------------ provenance checks (audit L-07)
@@ -630,6 +653,7 @@ contract DeployRobinhood is Script {
         vm.serializeAddress(k, "priceAdapter", address(d.priceAdapter));
         vm.serializeAddress(k, "swapAdapter", address(d.swapAdapter));
         vm.serializeAddress(k, "giftBox", address(d.giftBox));
+        vm.serializeAddress(k, "sellRouter", address(d.sellRouter));
         vm.serializeString(k, "assetSymbols", symbols);
         for (uint256 i; i < cfg.length; ++i) {
             string memory s = cfg[i].symbol;

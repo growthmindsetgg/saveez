@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, http, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { giftBoxAbi, payrollAbi, routerAbi } from "@/lib/abis";
-import { ADDR, GIFT_BOX, IS_DEPLOYED } from "@/lib/contracts";
+import { giftBoxAbi, payrollAbi, routerAbi, sellRouterAbi } from "@/lib/abis";
+import { ADDR, GIFT_BOX, IS_DEPLOYED, SELL_ROUTER } from "@/lib/contracts";
 import { CHAIN, RPC_URL } from "@/lib/network";
 import { configured, db, json } from "@/lib/server/backend";
 import {
@@ -13,17 +13,23 @@ import {
   dropPlanRow,
   emptyMemory,
   executeRun,
+  expireSellOrders,
+  fillRevertSkip,
   isRouterKeeper,
   keeperCapped,
   parseMemory,
   planDecision,
   pruneBook,
   refundExpiredGifts,
+  sellOrderStep,
+  simulateThenSend,
   scanWindow,
   scheduleDecision,
+  type FillState,
   type KeeperMemory,
   type Target,
 } from "@/lib/server/keeper";
+import { zipOrders, type OrderData } from "@/lib/sell";
 import { revertName, withKnownErrors } from "@/lib/txError";
 
 /** SipRouter v2 planView as viem decodes it (only the fields the bot reads). */
@@ -55,7 +61,14 @@ type PlanViewResult = {
  * refuses at that limit is a skip with a back-off, not a failure. Paydays: one runSchedule
  * per due schedule per run; Payroll v2 pays one payday and skips to the next future slot by itself.
  *
- * Fair runs (audit W-02, rules in lib/server/keeper.ts): paydays, buys and gift refunds take turns,
+ * Limit sell orders (SellRouter, when deployed): the bot reads the open orders in pages at one pinned block
+ * (openOrderCountAll, openOrders and canFill all at the same block number), simulates fillOrder for every
+ * order canFill says is fillable by the keeper (not expired, keeper allowed, fresh price, limit reached,
+ * tokens and approval in place, minimum at least 1 USDG), and sends it. It must be SellRouter.keeper()
+ * (the same address as SipRouter's keeper); otherwise fills are skipped. Orders past their expiry are
+ * closed with expireOrders (anyone may; it moves nothing). The scan resumes at a stored offset.
+ *
+ * Fair runs (audit W-02, rules in lib/server/keeper.ts): paydays, buys, gift refunds and order fills take turns,
  * each step and each owner has a cap, failed simulations do not use send slots, failing targets back
  * off between runs, dust (under 1 USDC) is skipped, and the scans resume where the last run stopped.
  * The cursors and the back-off list live in the keeper_state table when the database is connected.
@@ -274,46 +287,106 @@ export async function GET(request: Request) {
     }
   } else skip("buys-no-database");
 
+  // 4. Limit sell orders (SellRouter): every read at ONE pinned block, so count, pages and canFill agree.
+  // canFill(id) answers for SellRouter.keeper(); only when this bot IS that keeper are fills queued.
+  // Expired orders are collected either way (closing them is open to anyone and moves nothing).
+  const fills: Target[] = [];
+  let expiredOrders: bigint[] = [];
+  let ordersChecked = 0;
+  let orderOffset = memory.orderOffset ?? 0;
+  const sellRouter = SELL_ROUTER;
+  try {
+    const scan = await sellOrderStep(
+      sellRouter,
+      (router) => ({
+        block: async () => {
+          const b = await pub.getBlock();
+          return { number: b.number, timestamp: Number(b.timestamp) };
+        },
+        count: async (blockNumber) => (await pub.readContract({ address: router, abi: sellRouterAbi, functionName: "openOrderCountAll", blockNumber })) as bigint,
+        page: async (offset, limit, blockNumber) => {
+          const [ids, list] = (await pub.readContract({
+            address: router,
+            abi: sellRouterAbi,
+            functionName: "openOrders",
+            args: [BigInt(offset), BigInt(limit)],
+            blockNumber,
+          })) as unknown as [readonly bigint[], readonly OrderData[]];
+          return zipOrders(ids, list);
+        },
+        canFill: async (ids, blockNumber) => {
+          const rows = await pub.multicall({
+            allowFailure: true,
+            blockNumber,
+            contracts: ids.map((id) => ({ address: router, abi: sellRouterAbi, functionName: "canFill", args: [id] }) as const),
+          });
+          return rows.map((r) => {
+            if (r.status !== "success") return undefined;
+            const [ok, reason, minUsdcOut] = r.result as unknown as [boolean, number, bigint];
+            return { ok, reason, minUsdcOut } satisfies FillState;
+          });
+        },
+        skip,
+      }),
+      orderOffset,
+      skip,
+    );
+    if (scan && sellRouter) {
+      ordersChecked = scan.checked;
+      orderOffset = scan.nextOffset;
+      expiredOrders = scan.expired;
+      let sellKeeper: Address | undefined;
+      try {
+        sellKeeper = (await pub.readContract({ address: sellRouter, abi: sellRouterAbi, functionName: "keeper", blockNumber: scan.blockNumber })) as Address;
+      } catch {
+        sellKeeper = undefined;
+      }
+      if (isRouterKeeper(sellKeeper, account.address)) fills.push(...scan.fills);
+      else if (scan.fills.length > 0) {
+        for (let i = 0; i < scan.fills.length; i++) skip("order-bot-key-is-not-the-sell-keeper");
+        console.warn("keeper: KEEPER_PRIVATE_KEY is not SellRouter.keeper(); order fills skipped", JSON.stringify({ bot: account.address, sellKeeper: sellKeeper ?? null }));
+      }
+    }
+  } catch {
+    skip("orders-read-failed"); // a read error never stops the other steps
+  }
+
   // Save the cursors first, so a run cut off by the time limit still moves on next time.
-  await saveMemory({ scheduleCursor, planOffset, book });
+  await saveMemory({ scheduleCursor, planOffset, book, orderOffset });
 
   // Simulate first (the contract's own checks decide), then send. A failure is reported and backed off, never retried here.
   // A buy refused on price (the keeper cap) or caught by a pause after the read is a skip, not a failure.
   // executeRun orders each step fairly (proven first, then oldest due) and takes turns between steps.
   const { sent, drop } = await executeRun({
-    queues: [paydays, buys, refunds],
+    queues: [paydays, buys, refunds, fills],
     book,
     now,
     skip,
     shouldStop: () => Date.now() - started > SEND_DEADLINE_MS,
     send: async (t) => {
-      try {
-        const call =
-          t.kind === "payday"
-            ? ({ address: ADDR.payroll, abi: payrollAbi, functionName: "runSchedule", args: [BigInt(t.id)] } as const)
-            : t.kind === "gift-refund"
-              ? ({ address: giftBox!, abi: giftBoxAbi, functionName: "refundExpired", args: [BigInt(t.id)] } as const)
+      const call =
+        t.kind === "payday"
+          ? ({ address: ADDR.payroll, abi: payrollAbi, functionName: "runSchedule", args: [BigInt(t.id)] } as const)
+          : t.kind === "gift-refund"
+            ? ({ address: giftBox!, abi: giftBoxAbi, functionName: "refundExpired", args: [BigInt(t.id)] } as const)
+            : t.kind === "order-fill"
+              ? ({ address: sellRouter!, abi: sellRouterAbi, functionName: "fillOrder", args: [BigInt(t.id)] } as const)
               : (() => {
                   const [user, asset] = t.id.split(":") as [Address, Address];
                   return { address: ADDR.router, abi: routerAbi, functionName: "executePlan", args: [user, asset] } as const;
                 })();
-        // Every SaveEZ error is added so a revert from a called contract (PriceGuard inside SipRouter, or the
-        // exchange adapter's SlippageExceeded) is named.
-        const abi = withKnownErrors([...call.abi, ...SWAP_ERRORS_ABI]);
-        let req;
-        try {
-          ({ request: req } = await pub.simulateContract({ ...(call as Parameters<typeof pub.simulateContract>[0]), abi, account }));
-        } catch (e) {
-          const skip = t.kind === "buy" ? buyRevertSkip(revertName(e), capped.has(t.id)) : undefined;
-          if (skip) return skip;
-          throw e;
-        }
-        const hash = await wallet.writeContract(req);
-        await pub.waitForTransactionReceipt({ hash });
-        return { hash };
-      } catch (e) {
-        return { error: e instanceof Error ? e.message.split("\n")[0].slice(0, 160) : "failed" };
-      }
+      // Every SaveEZ error is added so a revert from a called contract (PriceGuard inside SipRouter or
+      // SellRouter, or the exchange adapter's SlippageExceeded) is named.
+      const abi = withKnownErrors([...call.abi, ...SWAP_ERRORS_ABI]);
+      return simulateThenSend({
+        simulate: async () => (await pub.simulateContract({ ...(call as Parameters<typeof pub.simulateContract>[0]), abi, account })).request,
+        send: async (req) => {
+          const hash = await wallet.writeContract(req);
+          await pub.waitForTransactionReceipt({ hash });
+          return hash;
+        },
+        skipFor: (e) => (t.kind === "buy" ? buyRevertSkip(revertName(e), capped.has(t.id)) : t.kind === "order-fill" ? fillRevertSkip(revertName(e)) : undefined),
+      });
     },
   });
 
@@ -324,7 +397,29 @@ export async function GET(request: Request) {
     skip(`buy-dropped-after-${DROP_AFTER_FAILS}-failures`);
   }
 
-  await saveMemory({ scheduleCursor, planOffset, book: pruneBook(book, now) });
+  // 5. Close expired sell orders (anyone may; it only marks them expired). Simulated first, a few batches per run.
+  const expiredSent =
+    sellRouter && expiredOrders.length > 0
+      ? await expireSellOrders(
+          {
+            skip,
+            shouldStop: () => Date.now() - started > SEND_DEADLINE_MS,
+            expire: (ids) =>
+              simulateThenSend({
+                simulate: async () =>
+                  (await pub.simulateContract({ address: sellRouter, abi: withKnownErrors(sellRouterAbi), functionName: "expireOrders", args: [ids], account })).request,
+                send: async (req) => {
+                  const hash = await wallet.writeContract(req);
+                  await pub.waitForTransactionReceipt({ hash });
+                  return hash;
+                },
+              }),
+          },
+          expiredOrders,
+        )
+      : [];
+
+  await saveMemory({ scheduleCursor, planOffset, book: pruneBook(book, now), orderOffset });
   // Alert: a run that hit a cap means a backlog (or an attack) worth a look.
   if (skipped["run-limit"] || skipped["fail-limit"] || skipped["owner-limit"] || skipped["time-limit"]) {
     console.warn(
@@ -332,5 +427,15 @@ export async function GET(request: Request) {
       JSON.stringify({ runLimit: skipped["run-limit"] ?? 0, failLimit: skipped["fail-limit"] ?? 0, ownerLimit: skipped["owner-limit"] ?? 0, timeLimit: skipped["time-limit"] ?? 0, max: MAX_TX_PER_RUN }),
     );
   }
-  return json({ bot: account.address, sent, skipped });
+  const fillsSent = sent.filter((x) => x.kind === "order-fill");
+  const orders = {
+    checked: ordersChecked,
+    fillable: fills.length,
+    filled: fillsSent.filter((x) => x.hash).length,
+    fillFailed: fillsSent.filter((x) => x.error).length,
+    expired: expiredSent.filter((x) => x.hash).reduce((n, x) => n + x.ids.length, 0),
+    expireTx: expiredSent.map((x) => ({ count: x.ids.length, ...(x.hash ? { hash: x.hash } : { error: x.error }) })),
+    skipped: Object.fromEntries(Object.entries(skipped).filter(([k]) => k.startsWith("order-") || k.startsWith("orders-"))),
+  };
+  return json({ bot: account.address, sent, skipped, orders });
 }

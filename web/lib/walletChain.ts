@@ -43,7 +43,7 @@ export function chainCheckedSigner(
   return new Checked(provider, address);
 }
 
-/** EIP-3085 `wallet_addEthereumChain` parameters for Robinhood Chain. */
+/** EIP-3085 `wallet_addEthereumChain` parameters for the selected network (Robinhood Chain mainnet or testnet). */
 export type AddChainParams = {
   chainId: `0x${string}`;
   chainName: string;
@@ -53,7 +53,9 @@ export type AddChainParams = {
 };
 
 /**
- * What a wallet needs to add Robinhood Chain. Always the official public RPC, never NEXT_PUBLIC_RPC_URL:
+ * What a wallet needs to add the selected network: chain id 4663 (0x1237) on mainnet, 46630 (0xb626)
+ * "Robinhood Chain Testnet" on testnet, with that network's official RPC and Blockscout explorer
+ * (lib/network-config.ts). Always the official public RPC, never NEXT_PUBLIC_RPC_URL:
  * that may carry a provider key, or be a local fork (http://127.0.0.1:8545) that would break the
  * person's wallet for the real chain afterwards.
  */

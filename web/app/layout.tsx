@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Dela_Gothic_One, Geist_Mono, Public_Sans } from "next/font/google";
+import { Archivo, Dela_Gothic_One, Geist_Mono, Public_Sans } from "next/font/google";
 import "./globals.css";
 import { JsonLd } from "@/components/agent/json-ld";
 import { WebMcp } from "@/components/agent/webmcp";
@@ -9,6 +9,8 @@ import { BRAND } from "@/lib/brand";
 const sans = Public_Sans({ variable: "--font-public", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 const display = Dela_Gothic_One({ variable: "--font-dela", subsets: ["latin"], weight: "400" });
+// Heading face (--font-display in globals.css). Variable font with the width axis, used at wdth 115.
+const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });
 
 const DESCRIPTION = `${BRAND.name}. ${BRAND.tagline}. ${BRAND.description}`;
 
@@ -43,8 +45,8 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   colorScheme: "light dark",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f6ec" },
-    { media: "(prefers-color-scheme: dark)", color: "#08104a" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f7f1" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0f2e" },
   ],
 };
 
@@ -53,7 +55,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${sans.variable} ${geistMono.variable} ${display.variable} h-full antialiased`}
+      className={`${sans.variable} ${geistMono.variable} ${display.variable} ${archivo.variable} h-full antialiased`}
     >
       <body className="min-h-full">
         <a href="#main" className="skip-link">

@@ -3,7 +3,8 @@ import { injected, mock } from "wagmi/connectors";
 import { CHAIN, IS_LOCAL_FORK, RPC_URL } from "./network";
 
 /**
- * One chain only: Robinhood Chain (chain id 4663, see lib/network.ts). Reads go through
+ * One chain only: the selected network (lib/network.ts: Robinhood Chain mainnet 4663, or Robinhood
+ * Chain testnet 46630, the default while NEXT_PUBLIC_NETWORK is unset). Reads go through
  * NEXT_PUBLIC_RPC_URL when set (use a paid RPC in production, or http://127.0.0.1:8545 for a local fork).
  *
  * LOCAL TESTING ONLY. When NEXT_PUBLIC_DEV_ACCOUNT is set, a pretend wallet for that address is
@@ -19,7 +20,7 @@ const chain = devAccount ? { ...CHAIN, rpcUrls: { default: { http: [RPC_URL] } }
 export const config = createConfig({
   chains: [chain],
   connectors: devAccount ? [mock({ accounts: [devAccount] }), injected()] : [injected()],
-  // Robinhood Chain is the only chain, so only it needs a transport.
+  // The selected chain is the only one, so only it needs a transport.
   transports: { [CHAIN.id]: http(RPC_URL) } as Record<(typeof CHAIN)["id"], Transport>,
   ssr: true,
 });

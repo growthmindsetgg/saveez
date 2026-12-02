@@ -20,7 +20,7 @@ Every response names the network: `{"network": {"key": "robinhood", "name": "Rob
 
 The SaveEZ contracts are not deployed on Robinhood Chain yet, so `IS_DEPLOYED` in `web/lib/contracts.ts` is false in production (unit tests load `lib/deployments/robinhood.test.json` with placeholder addresses through `lib/test-env.ts`).
 
-- `prepare_buy`, `prepare_sip_plan`, `prepare_deposit` and `get_portfolio` answer HTTP 422, `code: "not_deployed"`, `error: "SaveEZ contracts are not deployed on Robinhood Chain yet; market data tools work. ..."`, with `availableNow` listing the tools that work. No chain read is made.
+- `prepare_buy`, `prepare_sip_plan`, `prepare_deposit`, `prepare_sell`, `prepare_limit_sell`, `prepare_cancel_order`, `get_portfolio`, `get_progress` and `get_orders` answer HTTP 422, `code: "not_deployed"`, `error: "SaveEZ contracts are not deployed on Robinhood Chain yet; market data tools work. ..."`, with `availableNow` listing the tools that work. No chain read is made.
 - Input errors still come first (HTTP 400 with `issues` and a corrected `example`), with a `hint` that even a corrected call answers `not_deployed` until launch.
 - `list_assets`, `search_markets`, `get_quote`, `get_stock_aggregate` and `explain` work. `get_quote` returns live market data; its `saveez` part says buys open at launch.
 - Every discovery document (MCP instructions and server card, A2A card, OpenAPI, llms.txt, skills, markdown pages, `GET /api/agent`, `/agents`) says the same thing: read-only market tools work now, transaction tools open at launch. Worked transaction examples in llms.txt are labelled "after launch" and show placeholders instead of zero addresses. The doc builders take a `deployed` flag (default: the live state), so both states are unit tested.
@@ -39,10 +39,10 @@ Robinhood stock tokens are Reg S debt securities: they may not be offered to US 
    - A2A: a `prepare_*` data part gets the same payload; text that asks to buy gets no `suggestedCall`, only the reason (`restricted`).
    - `POST /api/markets/{ticker}/buy`: `geoGuard` returns 451 (`{error, code, geo}`) or 503 with `code: "geo_not_configured"` as its first step.
    - Chat (`POST /api/chat`): only a turn that returns a non-exit card gets the 451 or 503.
-   - Read-only tools are never geo-blocked. Exits (withdraw, repay, sell) never call the guard.
+   - Read-only tools are never geo-blocked. Exits (withdraw, repay, sell) never call the guard: `prepare_sell`, `prepare_limit_sell` and `prepare_cancel_order` are exits (a sale reduces stock exposure and the cash only goes to the person's own vault or wallet), never refused for the country check or the attestation.
 2. **Attestation.** The person must confirm, in their own words, the attestation from `/start`: "I am not a US person, and I do not live in, and am not a resident or citizen of, the United States, Canada, the United Kingdom, Switzerland, Cuba, Belarus, Iran, North Korea, Russia, Syria, Ukraine, South Sudan, Sudan, Myanmar or Venezuela." Agents must not prepare transactions for anyone who cannot confirm it and must never suggest a VPN or another way around the check. This rule is in the MCP instructions, every prepare tool description, the first entry of every prepared answer's `nextActions`, the `jurisdiction` block of the answer, the invest skill, llms.txt and the cards.
 
-   The agent tells the server with the optional input **`attested: true`** on `prepare_buy`, `prepare_sip_plan` and `prepare_deposit` (audit D-W-01):
+   The agent tells the server with the optional input **`attested: true`** on `prepare_buy`, `prepare_sip_plan` and `prepare_deposit` (audit D-W-01). Selling is an exit: `prepare_sell` and `prepare_limit_sell` still accept `attested` so older callers do not break but ignore it (even `false`), and `prepare_cancel_order` takes none:
    - `attested: true`: the person confirmed. The answer's `jurisdiction` block says `attested: true`.
    - Left out: the steps are still built, so existing clients keep working, but the answer carries `jurisdiction.attested: false` and a prominent `jurisdiction.attestationRequired` note ("NOT CONFIRMED: ..."), and `nextActions[0]` says not to let the person sign yet. The agent must ask the person, then prepare again with `attested: true`, or stop.
    - `attested: false`: the person did not confirm; nothing is prepared (code `refused`).
@@ -57,13 +57,14 @@ Robinhood stock tokens are Reg S debt securities: they may not be offered to US 
 | `POST /mcp` | MCP server: streamable HTTP, JSON-RPC 2.0, JSON responses, stateless. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, notifications (202). `GET` gives 405 (no event stream). | none |
 | `POST /a2a` | A2A agent (JSON-RPC): `message/send` (v0.3) and `SendMessage` (v1.0). Text questions get market answers; a data part `{"tool": "...", "arguments": {...}}` runs a tool. Replies are messages (no tasks). | none |
 | `GET /api/agent` | Tool list with input schemas, an example call each, MCP instructions, `contractsDeployed`, `status`, `whoMayBuy`. | `*` |
-| `GET /api/agent/{read tool}?...` | `list_assets`, `search_markets?query=` (or `q=`), `get_quote?ticker=&usdg=`, `get_stock_aggregate?ticker=&sizesUsd=100,1000`, `get_portfolio?wallet=`, `explain?topic=` | `*` |
+| `GET /api/agent/{read tool}?...` | `list_assets`, `search_markets?query=` (or `q=`), `get_quote?ticker=&usdg=`, `get_stock_aggregate?ticker=&sizesUsd=100,1000`, `get_portfolio?wallet=`, `get_progress?wallet=`, `get_orders?wallet=`, `explain?topic=` | `*` |
 | `POST /api/agent/{tool}` | Any tool, JSON body. `prepare_*` are POST only. | none |
 | `GET /api/health` | Status, version, network, `contractsDeployed`. | `*` |
 | `GET /openapi.json` | OpenAPI 3.1 for `/api/agent/*`. | `*` |
 | `GET /llms.txt`, `/llms-full.txt` | Quickstart for language models (markdown): network, launch status, who may buy, the three ways to integrate, a worked example per task, inputs, limits, safety. `-full` adds every input schema. | `*` |
 | `GET /agents` | Page for people: connect an agent (HTML). | n/a |
-| `GET /md`, `/md/start`, `/md/invest`, `/md/markets`, `/md/docs` | Markdown versions of public pages. | `*` |
+| `GET /md`, `/md/start`, `/md/invest`, `/md/markets`, `/md/docs`, `/md/xp` | Markdown versions of public pages. | `*` |
+| `GET /xp` | "How XP works" page for people (HTML; markdown with `Accept: text/markdown`). | n/a |
 | `GET /.well-known/search?q=` | Markdown site search (`# SaveEZ search results`; the query is echoed only cleaned, at most 32 characters, in inline code). | `*` |
 
 Discovery documents (all `GET`, CORS `*`, cached 5 minutes):
@@ -85,7 +86,7 @@ Absolute links in these documents use `NEXT_PUBLIC_SITE_URL` when it is set, oth
 
 ### Markdown negotiation
 
-`GET /`, `/start`, `/invest`, `/markets`, `/agents`, `/docs` and `/guide` with `Accept: text/markdown` get `Content-Type: text/markdown`, `Vary: Accept`, `Cache-Control: private, max-age=60` and `x-markdown-tokens` (rewrites in `web/next.config.ts`, content in `web/lib/server/agent/markdown.ts`). Browsers get the normal page. `/docs` and `/guide` normally redirect to the static guide; markdown clients are not redirected. Only public, wallet-independent pages are negotiated.
+`GET /`, `/start`, `/invest`, `/markets`, `/agents`, `/docs`, `/guide` and `/xp` with `Accept: text/markdown` get `Content-Type: text/markdown`, `Vary: Accept`, `Cache-Control: private, max-age=60` and `x-markdown-tokens` (rewrites in `web/next.config.ts`, content in `web/lib/server/agent/markdown.ts`). Browsers get the normal page. `/docs` and `/guide` normally redirect to the static guide; markdown clients are not redirected. Only public, wallet-independent pages are negotiated.
 
 Caching (security audit A-08): `next.config.ts` asks for `Vary: Accept` on the HTML variant of every negotiated page, but `next start` replaces the `Vary` header of rendered app pages with its own (the app-page runtime calls `res.setHeader("Vary", ...)` after config and proxy headers are applied). A host that applies config headers at its edge (for example Vercel) may keep it, but that is not verified; under `next start` the HTML lacks it. That is why the markdown variant is `private`: a shared cache that keys on the URL only never stores it, so it can never be served to a browser. The worst such a cache can do is give an agent the HTML page. Check after a deploy with `curl.exe -sI https://your-domain/` (look for `Vary`) and `curl.exe -sI -H "Accept: text/markdown" https://your-domain/` (look for `private`).
 
@@ -98,10 +99,15 @@ Caching (security audit A-08): `next.config.ts` asks for `Vary: Accept` on the H
 | `get_quote` | read | `{ ticker, usdg? }` (default 100) | Best price across venues with the Chainlink reference, plus the SaveEZ buy estimate once live, with one `answer` sentence. Any Robinhood ticker works (non-SaveEZ tokens: market data only). |
 | `get_stock_aggregate` | read | `{ ticker, sizesUsd? }` | Full detail for one Robinhood token: every venue's price for each trade size, liquidity, impact, best route, with a compact `summary` first. |
 | `get_portfolio` | read (after launch) | `{ wallet }` | Public on-chain holdings with USD values, totals, a `summary` and a read-only `viewUrl`. |
-| `explain` | read | `{ topic }` | fees, borrowing, selling, recurring_buys, vault, gifts, earn, sending, network (synonyms such as `fee`, `sip`, `chain` or the old `testnet` work). |
+| `get_progress` | read (after launch) | `{ wallet }` | The wallet's XP, level and title, XP to the next level, streak and badges (earned, locked, not checked), with an XP breakdown, worked out with the app's rules from the same chain read as `get_portfolio`. See "XP and levels". |
+| `explain` | read | `{ topic }` | fees, borrowing, selling, recurring_buys, vault, gifts, earn, sending, network, xp (synonyms such as `fee`, `sip`, `chain`, the old `testnet`, `levels`, `badges` or `streak` work). `xp` also returns the rules as data in `xp`. |
 | `prepare_buy` | unsigned tx (after launch) | `{ wallet, ticker, usdg, attested? }` | One-time buy into the wallet's own vault. No SaveEZ fee. |
 | `prepare_sip_plan` | unsigned tx (after launch) | `{ wallet, ticker, usdg, every, buys, attested? }` | Recurring buy. `every`: weekly, every_2_weeks, every_4_weeks. `buys`: 1 to 520 (required, never defaulted); the plan ends by itself after the last one. |
 | `prepare_deposit` | unsigned tx (after launch) | `{ wallet, usdg, attested? }` | Put USDG to work earning interest in the wallet's own vault (creates the vault first if needed). |
+| `get_orders` | read (after selling launches) | `{ wallet }` | The wallet's open limit sell orders: id, ticker, amount, limit price, the least USDG it gets, source and proceeds, expiry, `expired`, and `fillCheck` (why it has not filled yet, from `SellRouter.canFill`, in plain words), plus `keeperAllowed` and `vaultSellingOn`. |
+| `prepare_sell` | unsigned tx, exit (after selling launches) | `{ wallet, ticker, amount \| percent, source?, proceedsTo?, slippageBps?, attested? }` | Sell now through SellRouter. `source` vault (default) or wallet; `proceedsTo` vault or wallet, default the same as `source`. Minimum = PriceGuard.minUsdcOut (reference value minus the pool fee minus `slippageBps`, default 100, max 1000), read on chain; refused with "Selling pauses when the market is closed" while the price is stale or oracle paused. No SaveEZ fee. An exit: never refused for the country check or the attestation (`attested` accepted and ignored). |
+| `prepare_limit_sell` | unsigned tx, exit (after selling launches) | `{ wallet, ticker, amount \| percent, limitPrice, expiresInDays?, source?, proceedsTo?, slippageBps?, attested? }` | Limit sell order (`SellRouter.placeOrder`): all or nothing, at least `limitPrice` USDG per token, expiry 0 (until cancelled) to 365 days. At most 50 open orders. An exit: never refused for the country check or the attestation (`attested` accepted and ignored). |
+| `prepare_cancel_order` | unsigned tx, exit (after selling launches) | `{ wallet, orderIds \| all }` | Cancel open orders (`cancelOrder` / `cancelOrders`) and lower the wallet's token approval to what its remaining wallet orders need. Never refused for the country check or the attestation. |
 
 `attested` (optional, boolean) on every `prepare_*`: `true` only after the person confirmed the attestation (see "Who may buy"). Without it the answer carries `jurisdiction.attestationRequired`.
 
@@ -174,16 +180,38 @@ Every failure has the same shape on REST, MCP (`isError: true`, same JSON in `st
 - `review.url` opens the page where a person can do the same thing by hand. `prefilled` is false: the Invest page does not read the query string yet.
 - `prepare_sip_plan` adds `followUp`: after the plan transaction confirms, `POST /api/keeper/register {wallet, asset}` tells the trigger bot (no signature; the bot re-checks the chain; it needs the account database and answers "not configured" without it).
 
+### XP and levels
+
+SaveEZ is gamified (XP, levels, titles, streaks, badges), and agents can explain and read it. All rules live in `web/lib/game.ts` (`XP`, `BADGES`, `TITLES`, `levelFor`, `planStreak`, `STREAK_GRACE_SECONDS`); the explanations are generated from them (`xpGuide`, `xpExplanationText`, `xpMarkdown`), so the dashboard, the onboarding tour on `/start`, the `/xp` page, `explain { "topic": "xp" }`, `get_progress`, llms.txt, llms-full.txt and the `saveez-market-data` skill cannot disagree. XP only comes from on-chain actions: nothing is stored elsewhere, nothing can be bought, and the tour awards nothing.
+
+- `explain { "topic": "xp" }` (or `levels`, `badges`, `streak`, ...): `text` plus `xp` = `{ principle, source, rules[{key, xp, per, how}], levels{rule, table[{level, startsAt, title}]}, titles[{fromLevel, title, andAbove}], streak{graceDays, rules[]}, badges[{id, name, how, xp}], example }` and `rulesUrl` (`<site>/xp`). Works before launch.
+- `get_progress { wallet }` (after launch): `level`, `title`, `xp`, `levelStartsAt`, `nextLevel {level, title, startsAt, xpToGo}`, `progressPercent`, `streak {buysInARow, bestPlan, graceDays}`, `xpBreakdown[]`, `badges {earned, locked, notChecked}`, `counted`, `notRead`, `rulesUrl`, `viewUrl`, `summary`.
+- No new contract calls: `get_progress` reuses `walletState` (`web/lib/server/agent/chain.ts`), whose SipRouter `planOf` read already returns `runsDone` and `lastBuyAt`. Two inputs of the app's XP are not on that read, so they are reported instead of guessed: gift boxes (the app reads GiftBox events; the Generous badge is listed in `badges.notChecked`) and payday share plans (Payroll; the app counts one as an active plan). The XP it returns is therefore a lower bound of what the app shows, by at most those items.
+- WebMCP offers a read-only `explain_xp` tool (`web/components/agent/webmcp.tsx`). A2A text such as "how does XP work" answers with the `xp` topic, and "what level is 0x..." with `get_progress`.
+
+### Selling (`prepare_sell`, `prepare_limit_sell`, `prepare_cancel_order`, `get_orders`)
+
+Code: `web/lib/server/agent/sell.ts` (inputs, results, `get_orders`), built on `web/lib/sell.ts`, the same builders the Sell page and the chat card use. Chain reads: `ChainReader.sellState` (vault switch, `SellRouter.keeperAllowed`, token allowances to SellRouter, `openOrdersOf`, and `canFill` (keeper allowed) or `canFillBy(id, wallet)` per order, pinned to one block) and `ChainReader.sellMinimum` (`PriceGuard.minUsdcOut`).
+
+- No address input: the cash only goes to the wallet or its own vault (`proceedsTo`: `vault` or `wallet`, default the same as `source`). `router`, `to`, `recipient` and an address in `proceedsTo` are refused.
+- The first sale from a vault starts with `EmployeeVault.setSellRouter(SELL_ROUTER, true)`. The router is read from the deployment record only; it is a standing permission, said in the step description, the `notes` and the `risks`, and the person can switch it off on the Sell page.
+- A sale or order from the wallet starts with an exact `approve(SellRouter, amount)` on the stock token, set to this amount plus the wallet's other open wallet orders of that token (ERC-20 approve sets, it does not add). `prepare_cancel_order` lowers it again.
+- Allowlist after encoding: SellRouter, the wallet's own vault and the stock token being sold (cancel: SellRouter and the tokens of approvals being lowered).
+- `prepare_sell` refuses while `PriceGuard.minUsdcOut` reverts (weekend or holiday stale price, oracle paused): "Selling pauses when the market is closed ...". Placing a limit order needs no fresh price.
+- `percent` uses the free vault balance (`idleOf`, collateral never counts) or the wallet balance. More than held is refused with the balance.
+- Rate limits: the three prepare tools count against the shared prepare_* limit; `get_orders` is a read tool. Selling is an exit: `prepare_sell`, `prepare_limit_sell` and `prepare_cancel_order` are never refused for the country (REST, MCP, A2A) or the attestation, and need no `attested` (the sale tools accept and ignore it; their answer's `jurisdiction` block is `{ exit: true, note }`). Analytics: `prepare_sell` counts as `sell`, `prepare_limit_sell` as `limit_order`.
+- Before launch, and while `sellRouter` is empty in the deployment record, all four answer `not_deployed`.
+
 ### A2A text
 
-A text part is answered with a read tool (`get_quote` when it names an asset, `list_assets` for "what can I buy", `explain` for how-it-works questions, including "which network" or "is there a testnet", which answer with the `network` topic). Text that asks to buy, plan or earn ("set up a $25 weekly SIP into Apple for 0x...") also returns a pre-filled `suggestedCall` (with its `missing` fields listed, amounts in `usdg`) to send back as a data part, except from a blocked country. Free text is never turned into transactions directly.
+A text part is answered with a read tool (`get_quote` when it names an asset, `list_assets` for "what can I buy", `explain` for how-it-works questions, including "which network" or "is there a testnet", which answer with the `network` topic, and XP, level, badge or streak questions, which answer with the `xp` topic; with a wallet address, an XP question runs `get_progress`). Text that asks to buy, plan or earn ("set up a $25 weekly SIP into Apple for 0x..."), sell ("sell 2 NVDA", "sell half my Apple"), place a limit sell ("limit sell AAPL at 400") or cancel orders ("cancel my orders", answered with `get_orders` when a wallet is given) also returns a pre-filled `suggestedCall` (with its `missing` fields listed, amounts in `usdg`) to send back as a data part, except from a blocked country (a cancel suggestion stays: it is an exit). Free text is never turned into transactions directly.
 
 ## Safety rules (enforced in code)
 
 - Transactions are built by the chat assistant's own builder (`web/lib/chat/buildCalls.ts` `buildPlan`, through `parseAction` in `web/lib/chat/intent.ts`): same caps, same exact-amount approvals, same `checkCalls` allowlist, receiver fixed to the wallet or its own vault.
-- After encoding, every `to` is checked again against a narrow allowlist: the USDG token, SipRouter, VaultFactory, and the wallet's own vault (as `VaultFactory.vaultOf` / `predictVault` report it). Callers never supply a contract, a recipient or calldata.
+- After encoding, every `to` is checked again against a narrow allowlist: the USDG token, SipRouter, VaultFactory, and the wallet's own vault (as `VaultFactory.vaultOf` / `predictVault` report it); for selling, SellRouter, the wallet's own vault and the stock token being sold (see "Selling"). Callers never supply a contract, a recipient or calldata.
 - Jurisdiction: `prepare_*` from a blocked or unknown country (or from a deployment whose country check is not set up) are refused first (see "Who may buy"); every prepared answer starts its `nextActions` with the attestation rule and says in `jurisdiction.attested` whether the request carried `attested: true`.
-- Before launch, `prepare_*` and `get_portfolio` are refused before any chain read (`not_deployed`).
+- Before launch, `prepare_*`, `get_portfolio`, `get_progress` and `get_orders` are refused before any chain read (`not_deployed`); the selling tools also while SellRouter is not in the deployment record.
 - Mixed-case wallet addresses must carry a valid EIP-55 checksum.
 - No keys, no signing, no broadcasting anywhere in the agent code.
 - Rate limits (per client address, a minute): prepare_* 20 calls, one count shared by REST, MCP and A2A; read tools 120; `/mcp` and `/a2a` 60 messages. Every message in an MCP JSON-RPC batch counts, and a batch holds at most 5 messages; a message over the limit gets its own JSON-RPC error `-32029` with `retryAfterSeconds` (HTTP 429 when every message in the request was limited). `/mcp`, `/a2a`, `/.well-known/search` and every `prepare_*` call are limited in the handler (shared database counter when configured, otherwise a per-instance memory counter). Read tools under `/api/agent/*` are limited by `web/proxy.ts` when the database is configured, otherwise in the handler. `get_stock_aggregate` sizes are snapped to fixed steps (10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000; at most 4) so callers cannot bypass the market-data cache.

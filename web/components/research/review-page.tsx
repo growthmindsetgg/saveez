@@ -48,7 +48,7 @@ function Grade({ note, enabled }: { note: ResearchNote; enabled: boolean }) {
   }
   return (
     <fieldset className="min-w-0" disabled={!enabled || busy}>
-      <legend className="mb-1.5 text-xs text-ink-soft">Would I pay for this? Grade 1 to 5</legend>
+      <legend className="mb-1.5 text-caption text-ink-soft">Would I pay for this? Grade 1 to 5</legend>
       <div className="flex flex-wrap gap-1.5">
         {[1, 2, 3, 4, 5].map((g) => (
           <button
@@ -57,8 +57,9 @@ function Grade({ note, enabled }: { note: ResearchNote; enabled: boolean }) {
             aria-pressed={grade === g}
             onClick={() => send(g)}
             className={cx(
-              "press inline-flex h-11 w-11 items-center justify-center rounded-[10px] border-2 border-outline text-[13px] font-bold tabular-nums disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none sm:h-9 sm:w-9",
-              grade === g ? "bg-brand text-on-brand shadow-hard-1" : "bg-popover text-ink hover:bg-brand-soft",
+              // Flat controls; the chosen grade is ink, not chartreuse (docs/DESIGN.md section 2).
+              "press-flat inline-flex h-11 w-11 items-center justify-center rounded-md border text-small font-semibold tabular-nums disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:w-9",
+              grade === g ? "border-ink bg-ink text-canvas" : "border-line-strong bg-surface text-ink hover:bg-hover",
             )}
           >
             {g}
@@ -66,7 +67,7 @@ function Grade({ note, enabled }: { note: ResearchNote; enabled: boolean }) {
         ))}
       </div>
       {msg && (
-        <p role="status" className={cx("mt-1.5 text-xs", msg.ok ? "text-grow" : "text-danger")}>
+        <p role="status" className={cx("mt-1.5 text-caption", msg.ok ? "text-grow" : "text-danger")}>
           {msg.text}
         </p>
       )}
@@ -77,15 +78,16 @@ function Grade({ note, enabled }: { note: ResearchNote; enabled: boolean }) {
 function NoteCard({ n, enabled }: { n: ResearchNote; enabled: boolean }) {
   const ok = n.status !== "no-reading";
   return (
-    <article className="min-w-0 rounded-[14px] border-2 border-outline bg-popover px-4 py-3.5">
+    // Inner panel inside the notes card: sunken ground, no outline (UI-UX-AUDIT RS-2).
+    <article className="min-w-0 rounded-md bg-sunken p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <span className="flex min-w-0 items-center gap-3">
           <ResearchAssetIcon assetId={n.assetId} size={28} />
           <span className="min-w-0">
-            <Link href={`/research/${n.assetId}`} className="block truncate text-[14px] font-medium text-ink hover:underline">
+            <Link href={`/research/${n.assetId}`} className="block truncate text-subhead font-semibold text-ink hover:underline">
               {assetName(n.assetId)}
             </Link>
-            <span className="block text-xs text-muted">
+            <span className="block text-caption text-muted">
               {fmtDate(n.date)} · {n.status === "carried" ? "market closed, last note carried" : n.status === "no-reading" ? "no reading" : "fresh"}
             </span>
           </span>
@@ -97,19 +99,19 @@ function NoteCard({ n, enabled }: { n: ResearchNote; enabled: boolean }) {
           {n.previousView && n.previousView !== n.view && <Badge tone="warn">View changed since the last trading day</Badge>}
           <div className="mt-2 flex items-center gap-2">
             <AiLabel />
-            <span className="text-xs text-muted">
+            <span className="text-caption text-muted">
               {n.model.triage}
               {n.model.escalated ? `, escalated to ${n.model.escalated}` : ""}
             </span>
           </div>
-          <p className="mt-2 text-[13px] leading-relaxed text-ink">{n.summary}</p>
+          <p className="mt-2 max-w-[68ch] text-body text-ink">{n.summary}</p>
           {n.levels && (
             <div className="mt-2">
               <LevelsRow levels={n.levels} compact at={n.dataAsOf} />
             </div>
           )}
           <details className="mt-2">
-            <summary className="cursor-pointer text-xs text-ink-soft">Reasons and risks</summary>
+            <summary className="inline-flex min-h-11 cursor-pointer items-center text-caption text-ink-soft hover:text-ink sm:min-h-0">Reasons and risks</summary>
             <div className="mt-2 grid gap-3">
               <ReasonList items={n.reasons} facts={n.facts} />
               <ReasonList items={n.risks} facts={n.facts} empty="No risk named." />
@@ -120,7 +122,7 @@ function NoteCard({ n, enabled }: { n: ResearchNote; enabled: boolean }) {
           </div>
         </>
       ) : (
-        <p className="mt-2 text-[13px] text-muted">No reading: data or the model failed. Nothing was filled in.</p>
+        <p className="mt-2 text-small text-muted">No reading: data or the model failed. Nothing was filled in.</p>
       )}
     </article>
   );
@@ -158,7 +160,7 @@ function WeeklyApproval() {
       </div>
       <div className="mt-4">
         {w.status === "loading" || !weekOf ? (
-          <Skeleton className="h-12 w-full rounded-xl" />
+          <Skeleton className="h-12 w-full rounded-md" label="Loading the weekly report…" />
         ) : w.status === "error" ? (
           <LoadError error={w.error} />
         ) : w.from === "sample" ? (
@@ -172,11 +174,11 @@ function WeeklyApproval() {
           <Notice>No report for the week of {fmtDate(weekOf)} yet. The latest one is for the week of {fmtDate(w.data.report.weekOf)}.</Notice>
         ) : (
           <div className="grid gap-3">
-            <p className="text-[13px]">
+            <p className="text-small">
               Week of {fmtDate(w.data.report.weekOf)} · <AsOf at={w.data.report.generatedAt} label="written" /> ·{" "}
               {w.data.report.review.approved || done === weekOf ? <Badge tone="grow">Published</Badge> : <Badge tone="warn">Waiting for approval</Badge>}
             </p>
-            <p className="text-xs text-muted">
+            <p className="text-caption text-muted">
               Risk review: {w.data.report.review.removedClaims} claims removed, {w.data.report.review.sentBack} sections sent back.
               {w.data.report.review.notes.length > 0 && ` Notes: ${w.data.report.review.notes.join(" ")}`}
             </p>
@@ -186,14 +188,14 @@ function WeeklyApproval() {
             {!w.data.report.review.approved && done !== weekOf && w.data.report.assets.some((a) => a.status === "ok") && (
               <div>
                 <Button disabled={busy} onClick={() => approve(weekOf, w.data.report.runId)}>
-                  {busy ? "Publishing" : "Approve and publish"}
+                  {busy ? "Publishing…" : "Approve and publish"}
                 </Button>
               </div>
             )}
           </div>
         )}
         {msg && (
-          <p role="status" className={cx("mt-2 text-xs", msg.ok ? "text-grow" : "text-danger")}>
+          <p role="status" className={cx("mt-2 text-caption", msg.ok ? "text-grow" : "text-danger")}>
             {msg.text}
           </p>
         )}
@@ -210,9 +212,7 @@ export function ReviewPage() {
   const internal = ready && snap.data.snapshot.kind === "live";
   return (
     <>
-      <div className="fx-enter">
-        <PageHeader title="Review" lead="Internal while testing: daily notes, grades and approving the Monday report." />
-      </div>
+      <PageHeader title="Review" lead="Internal while testing: daily notes, grades and approving the Monday report." />
       <ResearchTabs />
       <Notice>
         Daily notes are internal while the quality bar is being proven. Only reviewer wallets see live notes, can grade them and can publish a weekly
@@ -227,14 +227,14 @@ export function ReviewPage() {
       )}
       <Card
         title={ready ? `Daily notes, ${fmtDate(snap.data.snapshot.date)}` : "Daily notes"}
-        badge={internal ? <Badge tone="brand">Internal</Badge> : <Badge tone="warn">Preview, grading off</Badge>}
+        badge={internal ? <Badge>Internal</Badge> : <Badge tone="warn">Preview, grading off</Badge>}
         action={ready ? <AsOf at={snap.data.snapshot.generatedAt} label="Run" /> : undefined}
       >
         {snap.status === "loading" ? (
-          <Skeleton className="h-40 w-full rounded-xl" />
+          <Skeleton className="h-40 w-full rounded-md" label="Loading daily notes…" />
         ) : ready ? (
           <>
-            {snap.data.snapshot.costUsd !== undefined && <p className="mb-3 text-xs text-muted">Model cost for this run: ${snap.data.snapshot.costUsd.toFixed(2)}</p>}
+            {snap.data.snapshot.costUsd !== undefined && <p className="mb-3 text-caption text-muted">Model cost for this run: ${snap.data.snapshot.costUsd.toFixed(2)}</p>}
             <ul className="grid gap-3 lg:grid-cols-2">
               {snap.data.snapshot.notes.map((n) => (
                 <li key={n.assetId} className="min-w-0">

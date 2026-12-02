@@ -86,7 +86,7 @@ export const isBlockedStatus = (s: JurisdictionStatus) => s === "us" || s === "r
 /** The notice shown to a visitor from a blocked country. Plain words, no em dashes. */
 export function blockedMessage(country: string | null): string {
   const where = country ? countryName(country) : "your country";
-  return `SaveEZ cannot offer tokenized stocks in ${where}. Robinhood stock tokens may not be offered to US persons, are restricted in Canada, the UK and Switzerland, and are prohibited in some other countries. You can still view the site, and withdraw or repay anything you already hold.`;
+  return `SaveEZ cannot offer tokenized stocks in ${where}. Robinhood stock tokens may not be offered to US persons, are restricted in Canada, the UK and Switzerland, and are prohibited in some other countries. You can still view the site, and sell, withdraw or repay anything you already hold.`;
 }
 
 /** The self-attestation text on /start. Bump ATTESTATION_VERSION whenever the words change. */

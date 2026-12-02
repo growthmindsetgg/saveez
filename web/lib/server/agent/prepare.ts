@@ -4,7 +4,7 @@ import type { Intent } from "../../chat/intent.ts";
 import { ADDR, ASSETS, EARN_FEE_BPS, SIP_FEE_BPS, feeLabel, type Address } from "../../contracts.ts";
 import { fmtUsdc, parseUsdc } from "../../format.ts";
 import type { ChainReader, WalletState } from "./chain.ts";
-import { CASH_SYMBOL, NETWORK_INFO, SIGN_WARNING, SITE, contractsDeployed } from "./env.ts";
+import { CASH_SYMBOL, NETWORK_INFO, SIGN_WARNING, SITE, TESTNET_NOTE, contractsDeployed } from "./env.ts";
 import { ATTESTATION_RULE, AGENT_IP_NOTE, jurisdictionBlock } from "./jurisdiction.ts";
 import { plansOf, stillToSpend } from "../../actions.ts";
 import { baseTicker } from "./normalize.ts";
@@ -264,7 +264,7 @@ export async function prepare(intent: AgentIntent, walletInput: string, chain: C
     if (state.walletUsdc < per) risks.unshift(`Right now the wallet holds ${usd(state.walletUsdc)} ${CASH_SYMBOL}, less than one buy (${usd(per)} ${CASH_SYMBOL}). Add ${CASH_SYMBOL} before the first buy.`);
   } else {
     fees.saveezYearly = `${feeLabel(EARN_FEE_BPS)} a year of the amount earning, taken only from the interest`;
-    risks.push("Interest is variable and not guaranteed.", `The ${CASH_SYMBOL} stays in the wallet's own vault and can be taken back any time.`, `${CASH_SYMBOL} is issued by Paxos; its token contract has admin, pause and supply controls.`);
+    risks.push("Interest is variable and not guaranteed.", `The ${CASH_SYMBOL} stays in the wallet's own vault and can be taken back any time.`, TESTNET_NOTE ? `${CASH_SYMBOL} is the SaveEZ test cash token, with no real value.` : `${CASH_SYMBOL} is issued by Paxos; its token contract has admin, pause and supply controls.`);
   }
   if (intent.action !== "earn") {
     risks.push("Robinhood stock tokens carry issuer controls: the issuer can pause a token, block an address or burn tokens from any address, including tokens held in a SaveEZ vault.");

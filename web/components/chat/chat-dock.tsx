@@ -8,7 +8,7 @@ import { parseIntent, type Intent } from "@/lib/chat/intent";
 import { borrowInsteadChip, errorStep, followUpChips, type Chip } from "@/lib/chat/chips";
 import { leadIn } from "@/lib/chat/leadIn";
 import { usePlan } from "@/lib/chat/usePlan";
-import { NETWORK_NAME } from "@/lib/network";
+import { NETWORK_NAME, IS_TESTNET } from "@/lib/network";
 import { useSession } from "@/lib/useAccount";
 import { usePortfolio } from "@/lib/usePortfolio";
 import { ActionCard, ActionCardSkeleton } from "./action-card";
@@ -90,6 +90,9 @@ function saveHistory(address: string, msgs: Msg[]) {
 const HELP_CHIP: StarterChip = { label: "/help", text: "/help", kind: "question" };
 
 
+/** Fields that open the on-screen keyboard on a phone. */
+const TYPING = "input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]), textarea, select, [contenteditable=true]";
+
 export function ChatDock() {
   const [open, setOpen] = useState(false);
   const launcher = useRef<HTMLButtonElement>(null);
@@ -100,6 +103,25 @@ export function ChatDock() {
     refocus.current = false;
     launcher.current?.focus();
   }, [open]);
+
+  // Phones: while a form field has focus (keyboard up), the launcher steps aside so it never covers
+  // the field or its button. Set on the element directly (data-typing), no re-render.
+  useEffect(() => {
+    const sync = () => {
+      const el = launcher.current;
+      if (!el) return;
+      const a = document.activeElement;
+      el.toggleAttribute("data-typing", !!a && a !== el && a.matches(TYPING));
+    };
+    // focusout fires before the next element has focus: check on the next frame.
+    const later = () => requestAnimationFrame(sync);
+    document.addEventListener("focusin", sync);
+    document.addEventListener("focusout", later);
+    return () => {
+      document.removeEventListener("focusin", sync);
+      document.removeEventListener("focusout", later);
+    };
+  }, []);
   if (open)
     return (
       <ChatPanel
@@ -114,18 +136,18 @@ export function ChatDock() {
       ref={launcher}
       type="button"
       onClick={() => setOpen(true)}
-      className="chat-launcher press fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex h-12 items-center gap-2 rounded-[14px] border-2 border-outline bg-brand px-4 text-sm font-bold text-on-brand shadow-hard-2 hover:bg-brand-strong lg:bottom-6 lg:right-6"
+      className="chat-launcher press fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex h-11 w-11 items-center justify-center gap-2 rounded-md border-2 border-rim bg-popover text-small font-semibold text-ink shadow-hard-1 hover:bg-sunken max-lg:data-typing:hidden lg:bottom-6 lg:right-6 lg:h-10 lg:w-auto lg:px-3.5"
       aria-label="Open the SaveEZ assistant"
     >
-      <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
       </svg>
-      Ask
+      <span className="hidden lg:inline">Ask</span>
     </button>
   );
 }
 
-/** A 40px square header button with an icon and a spoken label. */
+/** A 44px square header button with an icon and a spoken label. Pressed is ink on canvas, never chartreuse. */
 function IconButton({ label, onClick, disabled, pressed, children }: { label: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: ReactNode }) {
   return (
     <button
@@ -136,8 +158,8 @@ function IconButton({ label, onClick, disabled, pressed, children }: { label: st
       aria-pressed={pressed}
       title={label}
       className={cx(
-        "grid h-10 w-10 place-items-center rounded-[10px] border-2 text-ink-soft transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent",
-        pressed ? "border-outline bg-brand text-on-brand hover:bg-brand-strong hover:text-on-brand" : "border-transparent",
+        "press-flat grid h-11 w-11 place-items-center rounded-md text-ink-soft transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent",
+        pressed && "bg-ink text-canvas hover:bg-ink hover:text-canvas",
       )}
     >
       <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -151,7 +173,7 @@ function IconButton({ label, onClick, disabled, pressed, children }: { label: st
 function TypingDots() {
   return (
     <div className="flex">
-      <div className="flex items-center gap-1 rounded-[14px] rounded-bl-[4px] border-2 border-outline bg-popover px-3.5 py-3" role="status" aria-label="The assistant is writing">
+      <div className="flex items-center gap-1 rounded-lg rounded-bl-xs bg-sunken px-3.5 py-3" role="status" aria-label="The assistant is writing">
         <span className="typing-dot" />
         <span className="typing-dot" />
         <span className="typing-dot" />
@@ -210,7 +232,6 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
   }
 
   // On a sell card: "Or borrow X USDG instead", from the card's own numbers. An option, not advice.
-  // (Every sell is refused while Robinhood Chain has no sell route, so this is null for now.)
   const borrowChip = pending && plan?.ok && doneCard !== pending.id && !signing ? borrowInsteadChip(plan) : null;
 
   useEffect(() => {
@@ -460,7 +481,7 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
     if (pending && pending.anchor === i && me) {
       // Its own live region is off: the countdown is never read out; the card announces its own changes.
       return (
-        <div aria-live="off" className="animate-[var(--animate-pop)]">
+        <div aria-live="off">
           {plan ? (
             <ActionCard
               key={pending.id}
@@ -486,7 +507,7 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
     const gone = closed.find((c) => c.anchor === i);
     if (gone)
       return (
-        <p className="flex items-center gap-2 pl-1 text-[11.5px] text-muted">
+        <p className="flex items-center gap-2 pl-1 text-caption text-muted">
           <span aria-hidden className="h-px w-4 bg-line" />
           {gone.note}
         </p>
@@ -506,7 +527,7 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
         tabIndex={-1}
         onKeyDown={trapTab}
         className={cx(
-          "chat-sheet fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-[18px] border-2 border-b-0 bg-surface outline-none sm:inset-x-auto sm:bottom-6 sm:right-6 sm:h-[640px] sm:max-h-[calc(100dvh-48px)] sm:min-h-0 sm:w-[400px] sm:rounded-[18px] sm:border-b-2 sm:shadow-hard-3",
+          "chat-sheet fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-xl border-2 border-b-0 bg-surface outline-none sm:inset-x-auto sm:bottom-6 sm:right-6 sm:h-[640px] sm:max-h-[calc(100dvh-48px)] sm:min-h-0 sm:w-[400px] sm:rounded-xl sm:border-b-2 sm:shadow-hard-2",
           tall ? "min-h-[88dvh]" : "min-h-[45dvh]",
         )}
       >
@@ -519,14 +540,14 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
           onPointerUp={onHandleUp}
           onPointerCancel={onHandleUp}
         >
-          <span className="h-1.5 w-10 rounded-full bg-ink-soft" />
+          <span className="h-1 w-10 rounded-xs bg-line-strong" />
         </div>
-        <div className="flex items-center justify-between gap-2 border-b-2 border-outline py-1.5 pl-4 pr-2 sm:py-2">
+        <div className="flex items-center justify-between gap-2 border-b border-line py-1 pl-4 pr-1.5">
           <div className="min-w-0">
-            <h2 id="chat-title" className="font-display text-[17px] text-ink">
+            <h2 id="chat-title" className="text-heading font-semibold text-ink">
               {view === "activity" ? "Activity" : "Assistant"}
             </h2>
-            <div className="text-[11.5px] text-muted">{`On ${NETWORK_NAME}, real funds`}</div>
+            <div className="text-caption text-muted">{IS_TESTNET ? `On ${NETWORK_NAME}, test funds` : `On ${NETWORK_NAME}, real funds`}</div>
           </div>
           <div className="flex items-center">
             {canChat && (
@@ -569,28 +590,28 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
                       ) : m.info ? (
                         <InfoCard view={m.info} disabled={sending || signing} onPick={pickChip} onInsert={insert} />
                       ) : m.failed ? (
-                        <div className="max-w-[92%] rounded-[14px] rounded-bl-[4px] border-2 border-outline bg-sunken px-3 py-2 text-[13px] leading-relaxed text-ink">
-                          <div className="font-bold">I can&apos;t do that here.</div>
+                        <div className="max-w-[92%] rounded-lg rounded-bl-xs border border-line-strong bg-surface px-3 py-2 text-small leading-relaxed text-ink">
+                          <div className="font-semibold">I can&apos;t do that here.</div>
                           <div className="mt-0.5 text-ink-soft">{m.text}</div>
                         </div>
                       ) : (
                         <div
                           className={
                             m.role === "user"
-                              ? "max-w-[85%] whitespace-pre-wrap break-words rounded-[14px] rounded-br-[4px] border-2 border-outline bg-cobalt px-3 py-2 text-[13px] font-medium text-on-cobalt shadow-hard-1"
-                              : "max-w-[92%] whitespace-pre-wrap break-words rounded-[14px] rounded-bl-[4px] border-2 border-outline bg-popover px-3 py-2 text-[13px] leading-relaxed text-ink"
+                              ? "max-w-[85%] whitespace-pre-wrap break-words rounded-lg rounded-br-xs bg-cobalt px-3 py-2 text-small font-medium text-on-cobalt"
+                              : "max-w-[92%] whitespace-pre-wrap break-words rounded-lg rounded-bl-xs bg-sunken px-3 py-2 text-small leading-relaxed text-ink"
                           }
                         >
                           {m.text}
                           {m.research && (
-                            <div className="mt-2 rounded-[10px] border border-line bg-sunken px-3 py-2 text-xs text-ink-soft">
+                            <div className="mt-2 rounded-md border border-line bg-surface px-3 py-2 text-caption text-ink-soft">
                               {m.research.map((r) => (
                                 <div key={r.assetId}>
                                   {r.name}: <b className="font-semibold">{r.view}</b> ({r.conviction} conviction)
                                 </div>
                               ))}
                               <div className="mt-1 text-muted">Approved SaveEZ weekly report, week of {m.research[0].weekOf}.</div>
-                              <div className="mt-1 text-[11px] leading-snug text-muted">{m.research[0].disclaimer}</div>
+                              <div className="mt-1 text-caption text-muted">{m.research[0].disclaimer}</div>
                             </div>
                           )}
                         </div>
@@ -608,12 +629,12 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
                 {sending && <TypingDots />}
                 {error &&
                   (error.refusal ? (
-                    <div className="rounded-[14px] rounded-bl-[4px] border-2 border-outline bg-warn-soft px-3 py-2 text-[13px] leading-relaxed text-warn">
+                    <div className="rounded-lg rounded-bl-xs border border-warn/25 bg-warn-soft px-3 py-2 text-small leading-relaxed text-warn">
                       <div className="font-semibold">I can&apos;t do that here.</div>
                       <div className="mt-0.5">{error.text}</div>
                     </div>
                   ) : (
-                    <p className="rounded-[12px] border-2 border-outline bg-danger-soft px-3 py-2 text-xs text-danger">{error.text}</p>
+                    <p className="rounded-md border border-danger/25 bg-danger-soft px-3 py-2 text-small text-danger">{error.text}</p>
                   ))}
               </div>
               {!sending && chips.length > 0 && <ChipRow label="Suggestions" chips={chips} disabled={signing} onPick={pickChip} />}

@@ -1,7 +1,8 @@
 /**
  * HTTP security headers for every page and API route, used by next.config.ts.
- * Kept in its own file with no imports so it can be unit tested (security-headers.test.ts) and loaded
- * by next.config.ts. The network values below mirror lib/network.ts (a test checks they agree).
+ * Kept in its own file, importing only lib/network-config.ts (plain data, no imports), so it can be
+ * unit tested (security-headers.test.ts) and loaded by next.config.ts. The network values are the
+ * ones lib/network.ts uses (a test checks they agree).
  *
  * The Content-Security-Policy follows the Next.js "without nonces" pattern: pages stay static, so
  * inline scripts are allowed, but scripts, frames, objects and form posts from any other site are
@@ -14,6 +15,8 @@
  * escaping (no dangerouslySetInnerHTML with user data).
  */
 
+import { NETWORKS, resolveNetworkKey } from "./network-config.ts";
+
 export type Header = { key: string; value: string };
 
 export type HeaderOptions = {
@@ -21,19 +24,25 @@ export type HeaderOptions = {
   isDev: boolean;
   /** The RPC address the browser reads the chain from (NEXT_PUBLIC_RPC_URL or the public default). */
   rpcUrl: string;
+  /** NEXT_PUBLIC_NETWORK value; defaults to the build's own (unset means testnet). */
+  network?: string;
 };
 
 /**
- * Robinhood Chain, the only network. The same values as lib/network.ts (this file has no imports;
- * security-headers.test.ts checks they agree).
+ * Robinhood Chain mainnet and testnet: the official public RPCs and Blockscout explorers, from
+ * lib/network-config.ts (no imports there either, so next.config.ts can load both files).
  */
-export const ROBINHOOD_RPC_URL = "https://rpc.mainnet.chain.robinhood.com";
-export const ROBINHOOD_EXPLORER = "https://robinhoodchain.blockscout.com";
-/** Public RPC (next.config.ts uses it when NEXT_PUBLIC_RPC_URL is not set). */
-export const defaultRpcUrl = () => ROBINHOOD_RPC_URL;
+export const ROBINHOOD_RPC_URL = NETWORKS.robinhood.rpcUrl;
+export const ROBINHOOD_EXPLORER = NETWORKS.robinhood.explorer;
+export const ROBINHOOD_TESTNET_RPC_URL = NETWORKS["robinhood-testnet"].rpcUrl;
+export const ROBINHOOD_TESTNET_EXPLORER = NETWORKS["robinhood-testnet"].explorer;
+/** The network this build runs on (NEXT_PUBLIC_NETWORK; unset means testnet). */
+const selected = (network: string | undefined = process.env.NEXT_PUBLIC_NETWORK) => NETWORKS[resolveNetworkKey(network)];
+/** Public RPC of the selected network (next.config.ts uses it when NEXT_PUBLIC_RPC_URL is not set). */
+export const defaultRpcUrl = (network?: string) => selected(network).rpcUrl;
 export const DEFAULT_RPC_URL = defaultRpcUrl();
-/** Block explorer (Blockscout), read only: the site may look up a transaction or address there. */
-export const explorerApi = () => ROBINHOOD_EXPLORER;
+/** Block explorer (Blockscout) of the selected network, read only: the site may look up a transaction or address there. */
+export const explorerApi = (network?: string) => selected(network).explorer;
 
 /**
  * TradingView price charts load ONLY as a sandboxed iframe of TradingView's hosted chart page
@@ -53,11 +62,12 @@ export function originOf(url: string): string | null {
   }
 }
 
-export function contentSecurityPolicy({ isDev, rpcUrl }: HeaderOptions): string {
-  // Robinhood Chain's public RPC and its Blockscout explorer (read only) are always allowed, plus
-  // NEXT_PUBLIC_RPC_URL below (a paid RPC, or http://127.0.0.1:8545 for a local fork in development).
+export function contentSecurityPolicy({ isDev, rpcUrl, network }: HeaderOptions): string {
+  // The selected network's public RPC and its Blockscout explorer (read only): mainnet's on a mainnet
+  // build, the testnet's on a testnet build. Plus NEXT_PUBLIC_RPC_URL below (a paid RPC, or
+  // http://127.0.0.1:8545 for a local fork in development).
   // Fairblock (private pay) is not on Robinhood Chain, so its service is no longer allowed.
-  const connect = new Set(["'self'", defaultRpcUrl(), explorerApi()]);
+  const connect = new Set(["'self'", defaultRpcUrl(network), explorerApi(network)]);
   const rpc = originOf(rpcUrl);
   if (rpc) connect.add(rpc);
   if (isDev) connect.add("ws://localhost:*").add("ws://127.0.0.1:*");

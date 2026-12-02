@@ -23,8 +23,15 @@ test("valid intents pass", () => {
   assert.equal(parseAction("recurring_buy", { asset: sym, usdc: "10", every: "weekly", buys: 520 }).ok, true);
   for (const buys of [0, 521, 2.5]) assert.equal(parseAction("recurring_buy", { asset: sym, usdc: "10", every: "weekly", buys }).ok, false);
   assert.equal(parseAction("recurring_buy", { asset: sym, usdc: "10", every: "weekly", weeks: 12 }).ok, false);
-  // A sell request still parses (the card then refuses it with the withdraw-and-sell answer).
+  // Sell, limit sell and cancel order.
   assert.equal(parseAction("sell", { asset: "SPY", amount: "50", unit: "percent" }).ok, true);
+  assert.equal(parseAction("sell", { asset: "SPY", amount: "2", unit: "tokens", from: "wallet", cash_to: "vault" }).ok, true);
+  assert.equal(parseAction("sell", { asset: "SPY", amount: "2", unit: "tokens", from: "bank" }).ok, false);
+  assert.equal(parseAction("limit_sell", { asset: "AAPL", amount: "1", unit: "tokens", price: "$400", expires_days: 30 }).ok, true);
+  for (const bad of [{ price: "0" }, { price: "-1" }, { price: "4.1234567" }, { unit: "usdc" }, { expires_days: 366 }, { expires_days: 1.5 }])
+    assert.equal(parseAction("limit_sell", { asset: "AAPL", amount: "1", unit: "tokens", price: "400", ...bad }).ok, false, JSON.stringify(bad));
+  assert.equal(parseAction("cancel_order", { asset: "all" }).ok, true);
+  assert.equal(parseAction("cancel_order", { asset: "AAPL", id: "7" }).ok, false);
   assert.equal(parseAction("borrow", { asset: "SPY", usdc: "50", risk: "low" }).ok, true);
   assert.equal(parseAction("repay", { asset: "every_loan", usdc: "0", all: true }).ok, true);
   assert.equal(parseAction("gift", { recipient_id: "EZ-ABCD2345", usdc: "5", box: "surprise" }).ok, true);
@@ -156,7 +163,9 @@ test("parseIntent (the browser check) refuses extra top-level fields", () => {
 });
 
 test("jurisdiction: exits are never blocked, every other action is for a blocked country", () => {
-  assert.deepEqual([...EXIT_ACTIONS].sort(), ["cancel_plan", "repay", "sell", "stop_earning", "unlock", "withdraw"]);
+  assert.deepEqual([...EXIT_ACTIONS].sort(), ["cancel_order", "cancel_plan", "limit_sell", "repay", "sell", "stop_earning", "unlock", "withdraw"]);
   for (const a of ACTION_NAMES) assert.equal(geoBlocksAction(a), !EXIT_ACTIONS.has(a), a);
+  // Selling is an exit (the same decision as lib/tx-eligibility.ts): sell, limit sell and cancelling an order are never blocked.
+  for (const a of ["sell", "limit_sell", "cancel_order"] as const) assert.equal(geoBlocksAction(a), false, a);
   for (const a of ["buy", "recurring_buy", "borrow", "lock", "earn", "gift", "send"] as const) assert.equal(geoBlocksAction(a), true, a);
 });

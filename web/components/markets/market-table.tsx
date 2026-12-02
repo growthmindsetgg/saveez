@@ -1,114 +1,262 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { MarketSummary } from "@/lib/server/aggregator/types";
-import { AssetIcon, Button, Card, Chip, Field, Notice, Segmented, Select, Skeleton, cx } from "@/components/ui";
+import { AssetIcon, Button, Chip, Field, InfoTip, Notice, Segmented, Select, Skeleton, cx } from "@/components/ui";
 import { fetchMarkets } from "./api";
-import { BuyOffNotice, Freshness, ImpactValue, Premium, Sources, TierBadges } from "./bits";
-import { CHAIN_LABEL, fmtSignedPctPoints, fmtUsd, fmtUsdShort } from "./format";
+import { BuyOffNotice, Change, ImpactValue, LateDot, Premium, Sources, TierBadge } from "./bits";
+import { CHAIN_LABEL, MARKET_CLOSED_NOTE, TIER_KEY_LABEL, TIER_KEY_TIP, fmtUsd, fmtUsdShort, isSipTier, type TierKey } from "./format";
 
 type Kind = "all" | "stock" | "etf";
-type Sort = "liquidity" | "volume" | "change";
+type SortKey = "ticker" | "price" | "change" | "premium" | "impact" | "liquidity" | "volume";
+type Dir = "asc" | "desc";
+type Sort = { key: SortKey; dir: Dir };
 
-const COLS =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,1.7fr)_6.5rem_5.5rem_6rem_minmax(0,1fr)_4.5rem_minmax(0,1.25fr)]";
 const PAGE = 40;
 
-const byNum = (pick: (m: MarketSummary) => number | null) => (a: MarketSummary, b: MarketSummary) => (pick(b) ?? -Infinity) - (pick(a) ?? -Infinity) || a.ticker.localeCompare(b.ticker);
-const SORTS: Record<Sort, (a: MarketSummary, b: MarketSummary) => number> = {
-  liquidity: byNum((m) => m.liquidityUsd),
-  volume: byNum((m) => m.volume24hUsd),
-  change: byNum((m) => m.change24hPct),
+/**
+ * The table header sticks under the app header on desktop. The app header is about 64 to 70px tall
+ * (components/shell.tsx); 64px keeps the column names visible whichever it is.
+ */
+const STICKY_TOP = "lg:top-16";
+
+const PICK: Record<Exclude<SortKey, "ticker">, (m: MarketSummary) => number | null> = {
+  price: (m) => m.best?.effPrice ?? m.dexPrice,
+  change: (m) => m.change24hPct,
+  premium: (m) => m.premiumPct,
+  impact: (m) => m.impact1k?.pct ?? null,
+  liquidity: (m) => m.liquidityUsd,
+  volume: (m) => m.volume24hUsd,
 };
 
-function PriceCell({ m }: { m: MarketSummary }) {
-  if (m.best) return <span className="font-display tabular-nums text-ink">{fmtUsd(m.best.effPrice)}</span>;
-  if (m.dexPrice) {
-    return (
-      <span className="inline-flex flex-col items-end">
-        <span className="font-display tabular-nums text-ink-soft">{fmtUsd(m.dexPrice)}</span>
-        <span className="text-[11px] text-muted">DEX price</span>
-      </span>
-    );
-  }
-  return <span className="text-[12.5px] text-muted">Open to price</span>;
+/** The direction a column sorts in on its first click: the useful end first. */
+const FIRST_DIR: Record<SortKey, Dir> = { ticker: "asc", price: "desc", change: "desc", premium: "asc", impact: "asc", liquidity: "desc", volume: "desc" };
+
+const COLUMN: Record<SortKey, string> = {
+  ticker: "Token",
+  price: "Price",
+  change: "24h",
+  premium: "vs Chainlink",
+  impact: "Impact at $1k",
+  liquidity: "Liquidity",
+  volume: "24h volume",
+};
+
+/** Unknown values always sink to the bottom, whichever way the column sorts. */
+function compare({ key, dir }: Sort) {
+  const sign = dir === "asc" ? 1 : -1;
+  return (a: MarketSummary, b: MarketSummary) => {
+    if (key === "ticker") return a.ticker.localeCompare(b.ticker) * sign;
+    const va = PICK[key](a);
+    const vb = PICK[key](b);
+    if (va === null && vb === null) return a.ticker.localeCompare(b.ticker);
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    return (va - vb) * sign || a.ticker.localeCompare(b.ticker);
+  };
 }
 
-function Row({ m }: { m: MarketSummary }) {
+/** The phone sort menu (no column headers there). */
+const SORT_OPTIONS: { value: string; label: string }[] = [
+  { value: "liquidity:desc", label: "Liquidity, most first" },
+  { value: "volume:desc", label: "24h volume, most first" },
+  { value: "change:desc", label: "Biggest gain in 24h" },
+  { value: "change:asc", label: "Biggest drop in 24h" },
+  { value: "premium:asc", label: "Lowest vs Chainlink" },
+  { value: "price:desc", label: "Price, highest first" },
+  { value: "ticker:asc", label: "Ticker, A to Z" },
+];
+
+const sortValue = (s: Sort) => `${s.key}:${s.dir}`;
+
+/* ------------------------------------------------------------------------------------------------
+   Cells
+------------------------------------------------------------------------------------------------ */
+
+function PriceFigure({ m }: { m: MarketSummary }) {
+  if (m.best) return <span className="figure text-ink">{fmtUsd(m.best.effPrice)}</span>;
+  if (m.dexPrice) return <span className="figure text-ink-soft">{fmtUsd(m.dexPrice)}</span>;
+  return <span className="text-caption text-muted">On its page</span>;
+}
+
+const TD = "h-14 px-3 align-middle text-small first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5";
+const NUM = "whitespace-nowrap text-right tabular-nums";
+const DESK = "hidden lg:table-cell";
+/** Row dividers sit on the cells: the table is border-separate so the sticky header keeps its rule. */
+const ROW_LINES = "[&>td]:border-b [&>td]:border-line-soft [&:last-child>td]:border-b-0";
+
+function Row({ m, onOpen }: { m: MarketSummary; onOpen: (href: string) => void }) {
+  const href = `/markets/${encodeURIComponent(m.ticker)}`;
   return (
-    <li>
-      <Link
-        href={`/markets/${encodeURIComponent(m.ticker)}`}
-        className={cx(COLS, "min-h-[68px] border-b border-line-soft px-4 py-3 transition-colors duration-150 last:border-0 hover:bg-hover sm:px-5")}
-      >
+    // A click anywhere on the row opens the token page. Keyboard and screen readers use the ticker link,
+    // so the row itself needs no role or tab stop.
+    <tr
+      onClick={(e) => {
+        if (e.defaultPrevented || (e.target as HTMLElement).closest("a, button")) return;
+        onOpen(href);
+      }}
+      className={cx("cursor-pointer transition-colors duration-150 hover:bg-hover focus-within:bg-hover", ROW_LINES)}
+    >
+      <td className={cx(TD, "w-full max-w-0 py-2.5")}>
         <span className="flex min-w-0 items-center gap-3">
           <AssetIcon icon={m.ticker} size={32} />
           <span className="min-w-0">
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-extrabold text-ink">{m.ticker}</span>
-              {m.kind === "etf" && <span className="text-[11px] font-bold text-muted">ETF</span>}
+            <span className="flex items-center gap-2">
+              <Link href={href} className="hit font-semibold text-ink hover:text-brand-ink">
+                {m.ticker}
+              </Link>
+              {m.kind === "etf" && <span className="text-caption font-medium text-muted">ETF</span>}
             </span>
-            <span className="block truncate text-[12.5px] text-muted">{m.name}</span>
+            <span className="block truncate text-caption text-muted">{m.name}</span>
+            {/* Phone: the tier and the two quieter facts on a third line. */}
+            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted lg:hidden">
+              <TierBadge tier={m.tier} borrowUsable={m.borrowUsable} />
+              {m.premiumPct !== null && (
+                <span className="inline-flex items-center gap-1">
+                  <Premium value={m.premiumPct} /> vs Chainlink
+                  <LateDot reference={m.reference} />
+                </span>
+              )}
+              {!m.best && m.dexPrice ? <span>DEX price</span> : null}
+              <span className="tabular-nums">{fmtUsdShort(m.liquidityUsd)} liquidity</span>
+            </span>
           </span>
         </span>
-        {/* Phone: price and premium on the right of the name. */}
-        <span className="text-right lg:hidden">
-          <span className="block">
-            <PriceCell m={m} />
-          </span>
-          <Premium value={m.premiumPct} className="text-[12.5px]" />
+      </td>
+      {/* Price, with the 24h change under it on phones (MK-1). */}
+      {/* The last visible cell on phones, so it takes the row's right padding there. */}
+      <td className={cx(TD, NUM, "pr-4 sm:pr-5 lg:pr-3")}>
+        <span className="block">
+          <PriceFigure m={m} />
         </span>
-        <span className="hidden text-right lg:block">
-          <PriceCell m={m} />
+        {!m.best && m.dexPrice ? <span className="hidden text-caption text-muted lg:block">DEX price</span> : null}
+        <span className="mt-0.5 flex justify-end lg:hidden">
+          <Change pct={m.change24hPct} className="text-caption" />
         </span>
-        <span className="hidden text-right lg:block">
-          <Premium value={m.premiumPct} className="text-[13px]" />
+      </td>
+      <td className={cx(TD, NUM, DESK)}>
+        <Change pct={m.change24hPct} />
+      </td>
+      <td className={cx(TD, NUM, DESK)}>
+        <span className="inline-flex items-center justify-end gap-1.5">
+          <LateDot reference={m.reference} />
+          {m.reference ? <Premium value={m.premiumPct} /> : <span className="text-caption text-muted">No feed</span>}
         </span>
-        <span className="hidden text-right text-[13px] lg:block">
-          <ImpactValue impact={m.impact1k ?? undefined} />
-        </span>
-        <span className="hidden min-w-0 text-[12.5px] lg:block">
-          <span className="block tabular-nums text-ink">{fmtUsdShort(m.liquidityUsd)}</span>
-          <span className="block tabular-nums text-muted">{fmtUsdShort(m.volume24hUsd)} 24h</span>
-        </span>
-        <span className="hidden text-right text-[12.5px] tabular-nums lg:block">
-          <span className={cx("font-semibold", m.change24hPct === null ? "text-muted" : m.change24hPct >= 0 ? "text-grow" : "text-danger")}>{fmtSignedPctPoints(m.change24hPct)}</span>
-        </span>
-        <span className="col-span-2 flex flex-wrap items-center gap-1.5 lg:col-span-1">
-          <TierBadges tier={m.tier} borrowUsable={m.borrowUsable} />
-          {m.reference && <Freshness reference={m.reference} />}
-          {m.venues && (
-            <span className="text-[11.5px] tabular-nums text-muted">
-              {m.venues.count} {m.venues.basis === "dex-pools" ? (m.venues.count === 1 ? "pool" : "pools") : "venues"}
-            </span>
-          )}
-          {/* Phone: liquidity in the second line. */}
-          <span className="text-[11.5px] tabular-nums text-muted lg:hidden">{fmtUsdShort(m.liquidityUsd)} liquidity</span>
-        </span>
-      </Link>
-    </li>
+      </td>
+      <td className={cx(TD, NUM, "hidden xl:table-cell")}>
+        <ImpactValue impact={m.impact1k ?? undefined} />
+      </td>
+      <td className={cx(TD, NUM, DESK, "text-ink")}>{fmtUsdShort(m.liquidityUsd)}</td>
+      <td className={cx(TD, NUM, DESK, "text-ink-soft")}>{fmtUsdShort(m.volume24hUsd)}</td>
+      <td className={cx(TD, DESK, "whitespace-nowrap")}>
+        <TierBadge tier={m.tier} borrowUsable={m.borrowUsable} />
+      </td>
+    </tr>
   );
 }
 
-/** Rows shaped like the real ones, so nothing jumps when the data arrives. */
-function TableSkeleton() {
+function SortCaret({ dir }: { dir: Dir | null }) {
   return (
-    <ul className="mt-1" aria-busy="true">
+    <svg aria-hidden viewBox="0 0 10 12" width="10" height="12" className={cx("shrink-0", dir ? "text-ink" : "text-faint")}>
+      <path d="M5 1 8.5 5h-7z" fill="currentColor" opacity={dir === "desc" ? 0.25 : 1} />
+      <path d="M5 11 1.5 7h7z" fill="currentColor" opacity={dir === "asc" ? 0.25 : 1} />
+    </svg>
+  );
+}
+
+const TH = cx("sticky z-10 h-10 whitespace-nowrap border-b border-line bg-surface px-3 text-caption font-medium text-muted first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5", STICKY_TOP);
+
+function SortHeader({ k, sort, onSort, tip, align = "right", className = "" }: { k: SortKey; sort: Sort; onSort: (k: SortKey) => void; tip?: string; align?: "left" | "right"; className?: string }) {
+  const active = sort.key === k;
+  return (
+    <th scope="col" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cx(TH, align === "right" ? "text-right" : "text-left", className)}>
+      <span className={cx("inline-flex items-center gap-1", align === "right" && "flex-row-reverse")}>
+        {tip && <InfoTip label={COLUMN[k]}>{tip}</InfoTip>}
+        <button
+          type="button"
+          onClick={() => onSort(k)}
+          className={cx("-mx-1 inline-flex min-h-8 items-center gap-1 rounded-xs px-1 font-medium hover:text-ink", active && "text-ink", align === "right" && "flex-row-reverse")}
+        >
+          {COLUMN[k]}
+          <SortCaret dir={active ? sort.dir : null} />
+        </button>
+      </span>
+    </th>
+  );
+}
+
+const TIER_ORDER: TierKey[] = ["invest-borrow", "invest", "buy-once", "info"];
+
+/** Rows shaped like the real ones, so nothing jumps when the data arrives. */
+function SkeletonRows() {
+  return (
+    <>
       {Array.from({ length: 8 }, (_, i) => (
-        <li key={i} className={cx(COLS, "min-h-[68px] border-b border-line-soft px-4 py-3 last:border-0 sm:px-5")}>
-          <span className="flex items-center gap-3">
-            <Skeleton className="h-8 w-8 rounded-full" label={i === 0 ? "Loading markets" : undefined} />
-            <span className="space-y-1.5">
-              <Skeleton className="h-4 w-16 rounded" />
-              <Skeleton className="h-3 w-28 rounded" />
+        <tr key={i} className={ROW_LINES}>
+          <td className={cx(TD, "w-full max-w-0 py-2.5")}>
+            <span className="flex items-center gap-3">
+              <Skeleton className="h-8 w-8 shrink-0 rounded-full" label={i === 0 ? "Loading markets" : undefined} />
+              <span className="space-y-1.5">
+                <Skeleton className="h-4 w-14" />
+                <Skeleton className="h-3 w-28" />
+              </span>
             </span>
-          </span>
-          <Skeleton className="h-4 w-16 justify-self-end rounded" />
-        </li>
+          </td>
+          <td className={cx(TD, "pr-4 sm:pr-5 lg:pr-3")}>
+            <Skeleton className="ml-auto h-4 w-16" />
+          </td>
+          {[0, 1, 2, 3, 4].map((c) => (
+            <td key={c} className={cx(TD, DESK)}>
+              <Skeleton className="ml-auto h-4 w-12" />
+            </td>
+          ))}
+          <td className={cx(TD, "hidden xl:table-cell")}>
+            <Skeleton className="ml-auto h-4 w-12" />
+          </td>
+        </tr>
       ))}
-    </ul>
+    </>
+  );
+}
+
+function HowToRead() {
+  return (
+    <details className="group rounded-lg border border-line bg-surface">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 text-small font-semibold text-ink sm:px-5 [&::-webkit-details-marker]:hidden">
+        How to read this table
+        <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4 shrink-0 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none">
+          <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+        </svg>
+      </summary>
+      <div className="space-y-4 border-t border-line px-4 py-4 text-small text-ink-soft sm:px-5">
+        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[max-content_minmax(0,1fr)]">
+          <dt className="font-medium text-ink">Price</dt>
+          <dd>What 1,000 USDG buys right now through the best route SaveEZ can build, before gas. Tokens SaveEZ does not price live show the DEX price instead.</dd>
+          <dt className="font-medium text-ink">24h</dt>
+          <dd>How the DEX price moved in the last 24 hours. Up has a plus sign and an up arrow, down a minus sign and a down arrow.</dd>
+          <dt className="font-medium text-ink">vs Chainlink</dt>
+          <dd>The price compared with the token&apos;s Chainlink price feed. Plus means you pay more than the feed. A small dot means the feed is late while the market is open.</dd>
+          <dt className="font-medium text-ink">Impact at $1k</dt>
+          <dd>How much worse than the DEX price a 1,000 USDG buy fills. Shown on wide screens and on each token&apos;s page.</dd>
+          <dt className="font-medium text-ink">Liquidity</dt>
+          <dd>Money in the token&apos;s DEX pools. More liquidity means big buys move the price less.</dd>
+        </dl>
+        <div>
+          <p className="font-medium text-ink">Tiers</p>
+          <ul className="mt-2 space-y-2">
+            {TIER_ORDER.map((t) => (
+              <li key={t} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="inline-flex h-6 items-center rounded-sm border border-line bg-sunken px-2 text-caption font-medium text-ink-soft">{TIER_KEY_LABEL[t]}</span>
+                <span>{TIER_KEY_TIP[t]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </details>
   );
 }
 
@@ -116,27 +264,36 @@ export function MarketTable() {
   const { data, error, isLoading, refetch, isFetching } = useQuery({ queryKey: ["markets"], queryFn: fetchMarkets, staleTime: 30_000, refetchInterval: 60_000 });
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<Kind>("all");
-  const [sort, setSort] = useState<Sort>("liquidity");
-  const [buyableOnly, setBuyableOnly] = useState(false);
+  const [sort, setSort] = useState<Sort>({ key: "liquidity", dir: "desc" });
+  const [sipOnly, setSipOnly] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  const router = useRouter();
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase().replace(/^\$/, "");
     return (data?.markets ?? [])
       .filter((m) => (kind === "all" ? true : m.kind === kind))
-      .filter((m) => (buyableOnly ? m.buyable : true))
+      .filter((m) => (sipOnly ? isSipTier(m.tier) : true))
       .filter((m) => !s || m.ticker.toLowerCase().includes(s) || m.name.toLowerCase().includes(s))
-      .sort(SORTS[sort]);
-  }, [data, q, kind, sort, buyableOnly]);
+      .sort(compare(sort));
+  }, [data, q, kind, sort, sipOnly]);
   const shown = filtered.slice(0, limit);
   const counts = useMemo(() => {
     const list = data?.markets ?? [];
-    return { all: list.length, etf: list.filter((m) => m.kind === "etf").length, buyable: list.filter((m) => m.buyable).length };
+    return { all: list.length, etf: list.filter((m) => m.kind === "etf").length, sip: list.filter((m) => isSipTier(m.tier)).length };
   }, [data]);
+  // Stock feeds pause while the US market is closed: say it once, calmly, instead of flagging every row.
+  const closed = useMemo(() => data?.markets.map((m) => m.reference).find((r) => r && !r.freshness.marketOpen) ?? null, [data]);
+
+  const onSort = (k: SortKey) => setSort((s) => (s.key === k ? { key: k, dir: s.dir === "asc" ? "desc" : "asc" } : { key: k, dir: FIRST_DIR[k] }));
+  const sortOptions = SORT_OPTIONS.some((o) => o.value === sortValue(sort))
+    ? SORT_OPTIONS
+    : [...SORT_OPTIONS, { value: sortValue(sort), label: `${COLUMN[sort.key]}, ${sort.dir === "asc" ? "lowest first" : "highest first"}` }];
+  const filtering = q.trim() !== "" || kind !== "all" || sipOnly;
 
   return (
-    <div className="fx-enter space-y-4">
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <Field label="Find a stock or ETF" placeholder="AAPL, Tesla, SPY" value={q} onChange={(e) => setQ(e.target.value)} type="search" autoComplete="off" />
         <Segmented
           label="Show"
@@ -151,68 +308,127 @@ export function MarketTable() {
             { value: "etf", label: "ETFs" },
           ]}
         />
-        <Select
-          label="Sort by"
-          value={sort}
-          onChange={(v) => setSort(v as Sort)}
-          options={[
-            { value: "liquidity", label: "Liquidity" },
-            { value: "volume", label: "24h volume" },
-            { value: "change", label: "24h change" },
-          ]}
-        />
+        {/* Phones and tablets sort here; desktop sorts from the column headers. */}
+        <div className="sm:col-span-2 lg:hidden">
+          <Select
+            label="Sort by"
+            value={sortValue(sort)}
+            onChange={(v) => {
+              const [key, dir] = v.split(":") as [SortKey, Dir];
+              setSort({ key, dir });
+            }}
+            options={sortOptions}
+          />
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Chip size="sm" active={buyableOnly} onClick={() => setBuyableOnly((v) => !v)}>
-          Only tokens SaveEZ can buy
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Chip size="sm" active={sipOnly} onClick={() => setSipOnly((v) => !v)}>
+          Ready for a SIP
+          {data && <span className="tabular-nums text-muted">{counts.sip}</span>}
         </Chip>
         {data && (
-          <p className="text-[12.5px] text-muted">
-            <span className="tabular-nums">{counts.all}</span> Robinhood tokens on {CHAIN_LABEL} (<span className="tabular-nums">{counts.etf}</span> ETFs),{" "}
-            <span className="tabular-nums">{counts.buyable}</span> priced live across routes
+          <p className="text-small text-muted">
+            <span className="tabular-nums">{counts.all}</span> Robinhood tokens on {CHAIN_LABEL}, <span className="tabular-nums">{counts.etf}</span> of them ETFs.
           </p>
         )}
       </div>
+      {closed && (
+        <p className="flex items-start gap-2 text-small text-muted">
+          <svg aria-hidden viewBox="0 0 16 16" width="16" height="16" className="mt-px shrink-0 text-ink-soft">
+            <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <span>
+            <span className="font-medium text-ink">{closed.freshness.label}.</span> {MARKET_CLOSED_NOTE}
+          </span>
+        </p>
+      )}
 
-      <Card
-        flush
-        title="Robinhood stocks and ETFs"
-        tip="Each row is one Robinhood token on Robinhood Chain. Best price is what 1,000 USDG buys right now through the best route SaveEZ can build, before gas. Tokens SaveEZ cannot buy show the DEX price. Reference is the token's Chainlink price feed. Tiers: Recurring buys (Chainlink feed and a deep pool), One-time buy (enough liquidity for a single buy), Listed (information only); Borrow means a lending market with real money in it."
-      >
-        <div className={cx(COLS, "mt-3 hidden border-b border-line px-5 pb-2 text-[12px] font-semibold text-muted lg:grid")}>
-          <span>Token</span>
-          <span className="text-right">Best price</span>
-          <span className="text-right">vs reference</span>
-          <span className="text-right">Impact at $1k</span>
-          <span>Liquidity</span>
-          <span className="text-right">24h</span>
-          <span>Tier, price age, venues</span>
-        </div>
-        {isLoading && <TableSkeleton />}
+      {/* Flat card. overflow-clip (not hidden) keeps the rounded corners and lets the header stick to the page. */}
+      <section aria-labelledby="markets-table-title" className="min-w-0 overflow-clip rounded-lg border border-line bg-surface">
+        <h2 id="markets-table-title" className="sr-only">
+          Robinhood stocks and ETFs
+        </h2>
+        {/* A failed refresh keeps the last rows on screen; the error sits above them. */}
         {error && (
-          <div className="space-y-3 p-4 sm:p-5">
-            <Notice tone="danger">{error instanceof Error ? error.message : "Market data failed."}</Notice>
+          <div className={cx("space-y-3 p-4 sm:p-6", data && "border-b border-line")}>
+            <Notice tone="danger">
+              <span role="alert">
+                {error instanceof Error ? error.message : "Market data failed."}
+                {data ? " The rows below are from the last good update." : ""}
+              </span>
+            </Notice>
             <Button variant="secondary" size="sm" onClick={() => refetch()} disabled={isFetching}>
-              Try again
+              {isFetching ? "Trying again…" : "Try again"}
             </Button>
           </div>
         )}
-        {data && (
-          <ul className="mt-1">
-            {shown.map((m) => (
-              <Row key={m.address} m={m} />
-            ))}
-            {shown.length === 0 && <li className="px-5 py-6 text-[13px] text-muted">{q.trim() ? `No token matches “${q.trim().slice(0, 40)}”.` : "No token matches these filters."}</li>}
-          </ul>
+        {(data || isLoading) && (
+          <table className="w-full border-separate border-spacing-0">
+            <caption className="sr-only">
+              Robinhood stock and ETF tokens on {CHAIN_LABEL}. Sorted by {COLUMN[sort.key].toLowerCase()}, {sort.dir === "asc" ? "lowest first" : "highest first"}.
+            </caption>
+            <thead className="hidden lg:table-header-group">
+              <tr>
+                <SortHeader k="ticker" sort={sort} onSort={onSort} align="left" />
+                <SortHeader k="price" sort={sort} onSort={onSort} tip="What 1,000 USDG buys right now through the best route SaveEZ can build, before gas. Tokens SaveEZ does not price live show the DEX price." />
+                <SortHeader k="change" sort={sort} onSort={onSort} />
+                <SortHeader k="premium" sort={sort} onSort={onSort} tip="The price compared with the token's Chainlink price feed. Plus means you pay more than the feed." />
+                <SortHeader k="impact" sort={sort} onSort={onSort} className="hidden xl:table-cell" tip="How much worse than the DEX price a 1,000 USDG buy fills." />
+                <SortHeader k="liquidity" sort={sort} onSort={onSort} />
+                <SortHeader k="volume" sort={sort} onSort={onSort} />
+                <th scope="col" className={cx(TH, "text-left")}>
+                  <span className="inline-flex items-center gap-1">
+                    Tier
+                    <InfoTip label="Tier">
+                      Invest + borrow: SIPs and borrowing. Invest: SIPs. Buy once: not for SIPs, a one-time buy at most. Info only: too little liquidity to buy here.
+                    </InfoTip>
+                  </span>
+                </th>
+              </tr>
+            </thead>
+            <tbody aria-busy={isLoading || undefined}>
+              {isLoading && <SkeletonRows />}
+              {shown.map((m) => (
+                <Row key={m.address} m={m} onOpen={(href) => router.push(href)} />
+              ))}
+              {data && shown.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 sm:px-5">
+                    <p className="text-subhead font-semibold text-ink">No token matches</p>
+                    <p className="mt-1 text-small text-muted">
+                      {q.trim() ? `Nothing found for “${q.trim().slice(0, 40)}”. Try a ticker like AAPL or a name like Tesla.` : "No token matches these filters."}
+                    </p>
+                    {filtering && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="mt-4"
+                        onClick={() => {
+                          setQ("");
+                          setKind("all");
+                          setSipOnly(false);
+                        }}
+                      >
+                        Clear filters
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         )}
         {data && filtered.length > shown.length && (
           <div className="border-t border-line px-4 py-3 sm:px-5">
             <Button variant="secondary" size="sm" onClick={() => setLimit(filtered.length)}>
-              Show all {filtered.length}
+              Show all <span className="tabular-nums">{filtered.length}</span>
             </Button>
           </div>
         )}
-      </Card>
+      </section>
+
+      <HowToRead />
       {/* Below the table, so it never pushes the rows down when the data arrives. */}
       {data && !data.buyEnabled && <BuyOffNotice />}
       {data && (
@@ -223,7 +439,7 @@ export function MarketTable() {
           ]}
         />
       )}
-      <p className="text-[12px] text-muted">Market data, not investment advice. Robinhood stock tokens may not be offered to US persons or in some other countries.</p>
+      <p className="text-caption text-muted">Market data, not investment advice. Robinhood stock tokens may not be offered to US persons or in some other countries.</p>
     </div>
   );
 }

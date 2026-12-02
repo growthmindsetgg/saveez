@@ -1,7 +1,8 @@
 import { createPublicClient, erc20Abi, http, type ContractFunctionParameters } from "viem";
-import { factoryAbi, lendingAdapterAbi, mockFeedAbi, routerAbi, vaultAbi } from "../../abis.ts";
+import { factoryAbi, lendingAdapterAbi, mockFeedAbi, priceGuardAbi, routerAbi, sellRouterAbi, vaultAbi } from "../../abis.ts";
 import { earnFeeNow, type PositionLike } from "../../chat/buildCalls.ts";
-import { ADDR, ASSETS, EARN_FEE_BPS, STOCK_TOKEN_REGISTRY, ZERO, type Address } from "../../contracts.ts";
+import { ADDR, ASSETS, EARN_FEE_BPS, SELL_ROUTER, STOCK_TOKEN_REGISTRY, ZERO, type Address } from "../../contracts.ts";
+import { MAX_OPEN_ORDERS, zipOrders, type OpenOrder, type OrderData } from "../../sell.ts";
 // Robinhood stock tokens expose a per-token pause flag (`tokenPaused()`), and the shared registry a
 // global one (`paused()`): either stops transfers (audit D-W-02).
 import { REGISTRY_PAUSE_ABI, TOKEN_PAUSE_ABI } from "../../token-pause.ts";
@@ -13,7 +14,15 @@ import { CHAIN, RPC_URL } from "../../network.ts";
  * hard-coded chain). View calls only: nothing here can send a transaction, and there is no key.
  */
 
-export type AgentPosition = PositionLike & { maxDebt: bigint; health?: bigint; priceUpdatedAt?: bigint };
+export type AgentPosition = PositionLike & {
+  maxDebt: bigint;
+  health?: bigint;
+  priceUpdatedAt?: bigint;
+  /** SipRouter v2 planOf: lifetime recurring buys of this asset by this wallet (kept after a plan ends), for get_progress. */
+  runsDone?: number;
+  /** SipRouter v2 planOf: when the last recurring buy of this asset ran (unix seconds, 0 = never). */
+  lastBuyAt?: number;
+};
 
 export type WalletState = {
   wallet: Address;
@@ -34,10 +43,38 @@ export type WalletState = {
   keeperAllowed?: boolean;
 };
 
+/** One open order's SellRouter.canFill / canFillBy answer (reason is the FillCheck index). */
+export type FillCheckRead = { ok: boolean; reason: number; minUsdcOut: bigint };
+
+/** What the sell tools read from SellRouter for one wallet (lib/server/agent/sell.ts). */
+export type SellState = {
+  /** EmployeeVault.isSellRouter(SELL_ROUTER) for the wallet's vault (false without a vault). */
+  vaultSellOn: boolean;
+  /** SellRouter.keeperAllowed(wallet). */
+  keeperAllowed: boolean;
+  /** Allowance of each asked token to SellRouter, keyed by the lower-case token address. */
+  allowances: Record<string, bigint>;
+  /** The wallet's open orders (SellRouter.openOrdersOf, at most MAX_OPEN_ORDERS). */
+  orders: OpenOrder[];
+  /**
+   * Per order id (decimal string): canFill (the keeper's view) when the keeper may fill, else
+   * canFillBy(id, wallet) (what the owner could do).
+   */
+  checks: Record<string, FillCheckRead>;
+};
+
 export interface ChainReader {
   walletState(wallet: Address): Promise<WalletState>;
   /** SipRouter.quoteAtOracle: asset units a cash (USDG) amount buys at the oracle price. */
   quoteAtOracle(token: Address, usdc: bigint): Promise<bigint | undefined>;
+  /** SellRouter reads for one wallet: vault switch, keeper setting, token allowances, open orders and fill checks. */
+  sellState(wallet: Address, vault: Address | undefined, tokens: readonly Address[]): Promise<SellState>;
+  /**
+   * PriceGuard.minUsdcOut: the least cash a guarded sale of `amount` must get (oracle value minus the
+   * pool fee minus `slippageBps`). Undefined while PriceGuard refuses the price (stale on weekends and
+   * holidays, oracle paused, network paused).
+   */
+  sellMinimum(token: Address, amount: bigint, slippageBps: number): Promise<bigint | undefined>;
 }
 
 const PER = 12;
@@ -51,6 +88,56 @@ export function viemChainReader(): ChainReader {
       } catch {
         return undefined;
       }
+    },
+    async sellMinimum(token, amount, slippageBps) {
+      try {
+        return (await client.readContract({ address: ADDR.priceGuard, abi: priceGuardAbi, functionName: "minUsdcOut", args: [token, amount, slippageBps] })) as bigint;
+      } catch {
+        return undefined;
+      }
+    },
+    async sellState(wallet, vault, tokens) {
+      const router = SELL_ROUTER;
+      if (!router) throw new Error("SellRouter is not deployed");
+      const head = await client.multicall({
+        contracts: [
+          { address: router, abi: sellRouterAbi, functionName: "keeperAllowed", args: [wallet] },
+          { address: router, abi: sellRouterAbi, functionName: "openOrdersOf", args: [wallet, 0n, BigInt(MAX_OPEN_ORDERS)] },
+          { address: vault ?? ZERO, abi: vaultAbi, functionName: "isSellRouter", args: [router] },
+          ...tokens.map((t) => ({ address: t, abi: erc20Abi, functionName: "allowance", args: [wallet, router] })),
+        ] as unknown as readonly ContractFunctionParameters[],
+        allowFailure: true,
+      });
+      if (head[1]?.status !== "success") throw new Error("could not read SellRouter");
+      const [ids, list] = head[1].result as unknown as [readonly bigint[], readonly OrderData[]];
+      const orders = zipOrders(ids, list);
+      const keeperAllowed = head[0]?.status === "success" ? (head[0].result as boolean) : false;
+      const allowances: Record<string, bigint> = {};
+      tokens.forEach((t, i) => {
+        const r = head[3 + i];
+        if (r?.status === "success") allowances[t.toLowerCase()] = r.result as bigint;
+      });
+      const checks: Record<string, FillCheckRead> = {};
+      if (orders.length) {
+        // Pinned to one block so every check sees the same state.
+        const blockNumber = await client.getBlockNumber();
+        const res = await client.multicall({
+          blockNumber,
+          contracts: orders.map((o) =>
+            keeperAllowed
+              ? { address: router, abi: sellRouterAbi, functionName: "canFill", args: [o.id] }
+              : { address: router, abi: sellRouterAbi, functionName: "canFillBy", args: [o.id, wallet] },
+          ) as unknown as readonly ContractFunctionParameters[],
+          allowFailure: true,
+        });
+        orders.forEach((o, i) => {
+          const r = res[i];
+          if (r?.status !== "success") return;
+          const [ok, reason, minUsdcOut] = r.result as unknown as [boolean, number, bigint];
+          checks[o.id.toString()] = { ok, reason: Number(reason), minUsdcOut };
+        });
+      }
+      return { vaultSellOn: !!vault && head[2]?.status === "success" && head[2].result === true, keeperAllowed, allowances, orders, checks };
     },
     async walletState(wallet) {
       const head = await client.multicall({
@@ -132,6 +219,9 @@ export function viemChainReader(): ChainReader {
               : undefined,
           fee: lend ? (get<bigint>(o + 9) ?? 0n) : 0n,
           transfersPaused: get<boolean>(o + 10) === true || registryPaused,
+          // Same planOf result as `recurring` above (no extra call): the XP streak inputs.
+          runsDone: plan ? Number(plan[6]) : 0,
+          lastBuyAt: plan ? Number(plan[7]) : 0,
         };
       });
       const t = ASSETS.length * PER;

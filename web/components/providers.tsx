@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { isAddress } from "viem";
 import { WagmiProvider, useAccount } from "wagmi";
 import { config } from "@/lib/wagmi";
 import type { Address } from "@/lib/contracts";
+import { AnalyticsBeacon } from "./analytics-beacon";
 import { ThemeSync } from "./theme";
 
 type Viewer = {
@@ -19,14 +20,16 @@ type Viewer = {
 const ViewerContext = createContext<Viewer>({ canAct: false, readOnly: false });
 export const useViewer = () => useContext(ViewerContext);
 
+const subscribeNever = () => () => {};
+function readViewParam(): Address | undefined {
+  const v = new URLSearchParams(window.location.search).get("view");
+  return v && isAddress(v) ? (v as Address) : undefined;
+}
+
 function ViewerProvider({ children }: { children: ReactNode }) {
   const { address } = useAccount();
-  const [viewParam, setViewParam] = useState<Address>();
-
-  useEffect(() => {
-    const v = new URLSearchParams(window.location.search).get("view");
-    if (v && isAddress(v)) setViewParam(v as Address);
-  }, []);
+  // Read "?view=0x…" once on the client; the server snapshot has none, so hydration matches.
+  const viewParam = useSyncExternalStore(subscribeNever, readViewParam, () => undefined);
 
   const value: Viewer = address
     ? { address, canAct: true, readOnly: false }
@@ -40,6 +43,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <WagmiProvider config={config}>
       <QueryClientProvider client={queryClient}>
         <ThemeSync />
+        <AnalyticsBeacon />
         <ViewerProvider>{children}</ViewerProvider>
       </QueryClientProvider>
     </WagmiProvider>

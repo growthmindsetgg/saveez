@@ -76,7 +76,8 @@ export function symbolOfTicker(t: string): string | null {
   const up = s.toUpperCase();
   const alias = TICKER_ALIASES[up];
   if (alias && assetBySymbol(alias)) return alias;
-  return ASSETS.find((a) => a.symbol.toUpperCase() === up)?.symbol ?? null;
+  // realTicker equals the symbol on mainnet; on testnet "AAPL" also finds tAAPL.
+  return (ASSETS.find((a) => a.symbol.toUpperCase() === up) ?? ASSETS.find((a) => a.realTicker.toUpperCase() === up))?.symbol ?? null;
 }
 
 // ---- Formatting -----------------------------------------------------------------------------------

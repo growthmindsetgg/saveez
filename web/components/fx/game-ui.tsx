@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BADGES, gameState, newlyEarned, type Badge, type GameInput } from "@/lib/game";
 import { cx } from "@/components/styles";
 import { fireConfetti } from "./confetti";
 
+/*
+ * Gamification, styled as a quiet reward (docs/DESIGN.md 6): Flat chips and tiles, an 8px XP bar,
+ * no idle loops, earned badges as a small ink mark with a chartreuse icon, unearned as neutral
+ * outlines. Confetti only for a new badge, once, never under reduced motion.
+ */
+
 /* ------------------------------------------------------------------------------------------------
-   Icons for badges: one squared, bold set (2.5px stroke, miter joins), currentColor only.
+   Icons for badges: one line set (2px stroke, round joins), currentColor only.
 ------------------------------------------------------------------------------------------------ */
 const PATHS: Record<Badge["icon"], ReactNode> = {
   seed: <path d="M12 20v-8m0 0c0-4 3-6 7-6 0 4-3 6-7 6Zm0 0C12 8 9 6 5 6c0 4 3 6 7 6" />,
@@ -22,7 +29,7 @@ const PATHS: Record<Badge["icon"], ReactNode> = {
 
 export function BadgeIcon({ icon, size = 22 }: { icon: Badge["icon"]; size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="miter" strokeLinecap="square" aria-hidden>
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
       {PATHS[icon]}
     </svg>
   );
@@ -32,18 +39,34 @@ export function BadgeIcon({ icon, size = 22 }: { icon: Badge["icon"]; size?: num
    Level, XP, streak
 ------------------------------------------------------------------------------------------------ */
 
-/** "Lv 3 · Stacker" block chip. */
+/** "3 Steady": a Flat chip on sunken, the level number in a small black square with chartreuse digits (black in both themes). */
 export function LevelChip({ level, title, className = "" }: { level: number; title: string; className?: string }) {
   return (
-    <span className={cx("inline-flex h-8 items-center gap-2 rounded-[10px] border-2 border-outline bg-brand pl-1 pr-3 text-[13px] font-bold text-on-brand shadow-hard-1", className)}>
-      <span className="grid h-6 min-w-6 place-items-center rounded-[7px] bg-outline px-1 font-display text-[12px] text-brand">{level}</span>
+    <span className={cx("inline-flex h-7 items-center gap-2 rounded-sm bg-sunken pl-1 pr-2.5 text-small font-semibold text-ink", className)}>
+      <span className="grid h-5 min-w-5 place-items-center rounded-xs bg-rim px-1 text-caption font-semibold tabular-nums text-brand">
+        <span className="sr-only">Level </span>
+        {level}
+      </span>
       {title}
     </span>
   );
 }
 
-/** XP bar that fills with scaleX. The numbers sit outside the moving part so they never shift. */
-export function XpBar({ progress, xp, ceil, className = "" }: { progress: number; xp: number; ceil: number; className?: string }) {
+/** An (i) link to the "How XP works" page (/xp), with a 44px touch area on phones. */
+export function XpInfoLink({ href = "/xp", label = "How XP works" }: { href?: string; label?: string }) {
+  return (
+    <Link href={href} aria-label={label} title={label} className="hit inline-grid place-items-center rounded-full text-muted transition-colors hover:text-brand-ink">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+        <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.25" />
+        <circle cx="8" cy="5.1" r="0.9" fill="currentColor" />
+        <path d="M8 7.4v4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    </Link>
+  );
+}
+
+/** 8px XP bar that fills with scaleX. The numbers sit outside the moving part so they never shift. `infoHref` adds an (i) link to /xp. */
+export function XpBar({ progress, xp, ceil, className = "", infoHref }: { progress: number; xp: number; ceil: number; className?: string; infoHref?: string }) {
   const [shown, setShown] = useState(0);
   useEffect(() => {
     const id = requestAnimationFrame(() => setShown(progress));
@@ -52,41 +75,47 @@ export function XpBar({ progress, xp, ceil, className = "" }: { progress: number
   return (
     <div className={className}>
       <div
-        className="h-4 overflow-hidden rounded-full border-2 border-outline bg-sunken"
+        className="h-2 overflow-hidden rounded-xs border border-line-strong bg-sunken"
         role="progressbar"
         aria-label="Experience points to the next level"
         aria-valuemin={0}
         aria-valuemax={ceil}
         aria-valuenow={xp}
       >
-        <div className="fx-fill h-full w-full rounded-full bg-brand" style={{ transform: `scaleX(${shown})` }} />
+        <div className="fx-fill h-full w-full bg-brand" style={{ transform: `scaleX(${shown})` }} />
       </div>
-      <div className="mt-1.5 flex justify-between text-[11.5px] font-semibold tabular-nums text-muted">
-        <span>{xp.toLocaleString("en-US")} XP</span>
+      <div className="mt-2 flex justify-between text-caption tabular-nums text-muted">
+        <span className="inline-flex items-center gap-1.5">
+          {xp.toLocaleString("en-US")} XP
+          {infoHref && <XpInfoLink href={infoHref} />}
+        </span>
         <span>{ceil.toLocaleString("en-US")} XP</span>
       </div>
     </div>
   );
 }
 
-/** Streak count with a breathing flame. Zero shows a cold, still flame and an encouraging line. */
+/**
+ * Streak count with a flame mark. A live streak shows a black tile with a chartreuse flame that
+ * plays once whenever the count changes (keyed on it), never in a loop. Zero is a quiet outline.
+ */
 export function StreakFlame({ streak, unit = "buys", className = "" }: { streak: number; unit?: string; className?: string }) {
   const hot = streak > 0;
   return (
     <div className={cx("flex items-center gap-3", className)}>
       <span
         className={cx(
-          "grid h-12 w-12 shrink-0 place-items-center rounded-[14px] border-2 border-outline shadow-hard-1",
-          hot ? "bg-flame text-on-brand" : "bg-sunken text-muted",
+          "grid h-10 w-10 shrink-0 place-items-center rounded-sm",
+          hot ? "bg-rim text-brand" : "border border-line-strong text-faint",
         )}
       >
-        <span className={hot ? "fx-flame fx-loop inline-block" : "inline-block"}>
-          <BadgeIcon icon="flame" size={24} />
+        <span key={hot ? streak : "cold"} className={hot ? "fx-flame inline-block" : "inline-block"}>
+          <BadgeIcon icon="flame" size={20} />
         </span>
       </span>
       <div className="min-w-0">
-        <div className="font-display text-[26px] leading-none tabular-nums">{streak}</div>
-        <div className="mt-1 text-[12px] font-medium text-muted">{hot ? `${unit} in a row` : "Start a streak with a recurring buy"}</div>
+        <div className="figure text-title leading-none text-ink">{streak}</div>
+        <div className="mt-1 text-caption text-muted">{hot ? `${unit} in a row` : "Start a streak with a recurring buy"}</div>
       </div>
     </div>
   );
@@ -103,22 +132,23 @@ export function ProgressRing({ value, size = 88, label, children }: { value: num
   return (
     <div className="relative grid place-items-center" style={{ width: size, height: size }} role="img" aria-label={`${label}: ${pct}%`}>
       <svg viewBox="0 0 40 40" width={size} height={size} className="-rotate-90">
-        <circle cx="20" cy="20" r="16" fill="none" stroke="var(--outline)" strokeWidth="7" />
-        <circle cx="20" cy="20" r="16" fill="none" stroke="var(--sunken)" strokeWidth="4.5" />
+        {/* A thin functional edge (3:1 in both themes) around a sunken track, so the chartreuse arc is always visible. */}
+        <circle cx="20" cy="20" r="16" fill="none" stroke="var(--line-strong)" strokeWidth="5" />
+        <circle cx="20" cy="20" r="16" fill="none" stroke="var(--sunken)" strokeWidth="4" />
         <circle
           cx="20"
           cy="20"
           r="16"
           fill="none"
           stroke="var(--brand)"
-          strokeWidth="4.5"
+          strokeWidth="4"
           pathLength={100}
           strokeDasharray="100"
           strokeDashoffset={100 - shown}
-          style={{ transition: "stroke-dashoffset 0.7s var(--ease-out)" }}
+          className="transition-[stroke-dashoffset] duration-700 [transition-timing-function:var(--ease-out)] motion-reduce:transition-none"
         />
       </svg>
-      <div className="absolute inset-0 grid place-items-center text-center">{children ?? <span className="text-[13px] font-extrabold tabular-nums">{pct}%</span>}</div>
+      <div className="absolute inset-0 grid place-items-center text-center">{children ?? <span className="text-small font-semibold tabular-nums">{pct}%</span>}</div>
     </div>
   );
 }
@@ -127,21 +157,29 @@ export function ProgressRing({ value, size = 88, label, children }: { value: num
    Badges
 ------------------------------------------------------------------------------------------------ */
 
-export function BadgeTile({ badge, earned, i = 0 }: { badge: Badge; earned: boolean; i?: number }) {
+/** The badge mark: earned is a small black square with a chartreuse icon, not earned a neutral outline. */
+function BadgeMark({ icon, earned, size = 36 }: { icon: Badge["icon"]; earned: boolean; size?: 32 | 36 | 40 }) {
   return (
-    <li
-      className={cx(
-        "fx-pop flex items-center gap-3 rounded-[14px] border-2 p-3",
-        earned ? "border-outline bg-surface shadow-hard-1" : "border-dashed border-line-strong bg-transparent text-muted",
-      )}
-      style={{ "--i": i } as CSSProperties}
+    <span
+      className={cx("grid shrink-0 place-items-center rounded-sm", earned ? "bg-rim text-brand" : "border border-line-strong text-faint")}
+      style={{ width: size, height: size }}
     >
-      <span className={cx("grid h-10 w-10 shrink-0 place-items-center rounded-[11px] border-2", earned ? "border-outline bg-brand text-on-brand" : "border-line-strong")}>
-        <BadgeIcon icon={badge.icon} />
-      </span>
+      <BadgeIcon icon={icon} size={size >= 40 ? 22 : 20} />
+    </span>
+  );
+}
+
+/** One badge. Flat in both states; only the mark changes when it is earned. `i` is kept for older callers (no entrance stagger any more). */
+export function BadgeTile({ badge, earned }: { badge: Badge; earned: boolean; i?: number }) {
+  return (
+    <li className={cx("flex items-center gap-3 rounded-lg border p-3", earned ? "border-line bg-surface" : "border-line-soft")}>
+      <BadgeMark icon={badge.icon} earned={earned} />
       <span className="min-w-0">
-        <span className={cx("block text-[13px] font-bold", earned ? "text-ink" : "text-muted")}>{badge.name}</span>
-        <span className="block text-[11.5px] text-muted">{earned ? "Unlocked" : badge.soon ? "Coming soon" : badge.how}</span>
+        <span className={cx("block text-small font-semibold", earned ? "text-ink" : "text-ink-soft")}>{badge.name}</span>
+        <span className="block text-caption text-muted">
+          {earned ? "Unlocked" : badge.soon ? "Coming soon" : badge.how}
+          {!earned && <span className="sr-only">, not unlocked yet</span>}
+        </span>
       </span>
     </li>
   );
@@ -150,16 +188,80 @@ export function BadgeTile({ badge, earned, i = 0 }: { badge: Badge; earned: bool
 export function BadgeGrid({ input, limit }: { input: GameInput; limit?: number }) {
   const list = BADGES.map((b) => ({ b, earned: b.earned(input) })).sort((a, z) => Number(z.earned) - Number(a.earned));
   return (
-    <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-      {(limit ? list.slice(0, limit) : list).map(({ b, earned }, i) => (
-        <BadgeTile key={b.id} badge={b} earned={earned} i={i} />
+    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      {(limit ? list.slice(0, limit) : list).map(({ b, earned }) => (
+        <BadgeTile key={b.id} badge={b} earned={earned} />
       ))}
     </ul>
   );
 }
 
 /* ------------------------------------------------------------------------------------------------
-   Achievement toast: shows newly earned badges once per wallet, with confetti.
+   Compact progress row (Portfolio, under Holdings)
+------------------------------------------------------------------------------------------------ */
+
+/** "4 buys in a row", "1 plan running" or "No streak yet". */
+export function streakLine(input: Pick<GameInput, "streak" | "activePlans">): string {
+  if (input.streak > 0) return `${input.streak} ${input.streak === 1 ? "buy" : "buys"} in a row`;
+  if (input.activePlans > 0) return `${input.activePlans} ${input.activePlans === 1 ? "plan" : "plans"} running`;
+  return "No streak yet";
+}
+
+/**
+ * One Flat row: level and title, the current streak, the badge count, and a link to /xp. Small and
+ * quiet, for the bottom of Portfolio. Pure display: pass the same `input` as AchievementToasts
+ * (useGameInput in components/app/progress-card.tsx). `framed` (default true) draws a hairline box;
+ * pass false when it sits inside a card.
+ */
+export function ProgressSummary({
+  input,
+  href = "/xp",
+  linkLabel = "How XP works",
+  framed = true,
+  className = "",
+}: {
+  input: GameInput;
+  /** Where the link goes. Default "/xp". */
+  href?: string;
+  /** Visible link text. Default "How XP works". */
+  linkLabel?: string;
+  framed?: boolean;
+  className?: string;
+}) {
+  const g = useMemo(() => gameState(input), [input]);
+  return (
+    <section
+      aria-label="Your progress"
+      className={cx(
+        "flex flex-wrap items-center gap-x-5 gap-y-2 text-small text-ink-soft",
+        framed && "rounded-lg border border-line bg-surface px-4 py-2",
+        className,
+      )}
+    >
+      <LevelChip level={g.level} title={g.title} />
+      <span className="inline-flex items-center gap-1.5">
+        <span className={input.streak > 0 ? "text-ink" : "text-faint"}>
+          <BadgeIcon icon="flame" size={16} />
+        </span>
+        <span className="tabular-nums">{streakLine(input)}</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className={g.earned.length > 0 ? "text-ink" : "text-faint"}>
+          <BadgeIcon icon="crown" size={16} />
+        </span>
+        <span className="tabular-nums">
+          {g.earned.length} of {BADGES.length} badges
+        </span>
+      </span>
+      <Link href={href} className="hit ml-auto inline-flex items-center text-small font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:text-brand-ink">
+        {linkLabel}
+      </Link>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Achievement toast: shows newly earned badges once per wallet, with one confetti burst.
 ------------------------------------------------------------------------------------------------ */
 
 const seenKey = (wallet: string) => `saveez-badges-${wallet.toLowerCase()}`;
@@ -183,7 +285,8 @@ function writeSeen(wallet: string, ids: string[]) {
 /**
  * Put once on a page that has loaded the wallet's data (`ready`). The first time a wallet is seen,
  * its current badges are stored silently (no burst for history); after that, each new badge gets a
- * toast and one confetti burst.
+ * toast, and the first one in a visit gets one confetti burst (badges come from confirmed chain
+ * state only; fireConfetti does nothing under reduced motion).
  */
 export function AchievementToasts({ wallet, input, ready }: { wallet?: string; input: GameInput; ready: boolean }) {
   const [queue, setQueue] = useState<Badge[]>([]);
@@ -222,13 +325,11 @@ export function AchievementToasts({ wallet, input, ready }: { wallet?: string; i
   return (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex justify-center px-4 sm:bottom-6">
       {b && (
-        <div key={b.id} className="fx-pop pointer-events-auto flex items-center gap-3 rounded-[16px] border-2 border-outline bg-brand py-3 pl-3 pr-5 text-on-brand shadow-hard-2">
-          <span className="grid h-11 w-11 place-items-center rounded-[12px] border-2 border-outline bg-outline text-brand">
-            <BadgeIcon icon={b.icon} size={24} />
-          </span>
+        <div key={b.id} className="animate-[var(--animate-rise)] pointer-events-auto flex items-center gap-3 rounded-lg border-2 border-rim bg-surface py-3 pl-3 pr-5 text-ink shadow-hard-1">
+          <BadgeMark icon={b.icon} earned size={40} />
           <span>
-            <span className="block text-[11px] font-bold uppercase tracking-[0.08em]">Badge unlocked</span>
-            <span className="block font-display text-[18px] leading-tight">{b.name}</span>
+            <span className="block text-caption text-muted">Badge unlocked</span>
+            <span className="block text-subhead font-semibold">{b.name}</span>
           </span>
         </div>
       )}

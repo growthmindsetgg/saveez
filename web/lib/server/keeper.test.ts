@@ -5,7 +5,13 @@ import { priceGuardAbi, routerAbi } from "../abis.ts";
 import { revertName, withKnownErrors } from "../txError.ts";
 import {
   DROP_AFTER_FAILS,
+  EXPIRE_BATCH,
+  MAX_EXPIRE_TX_PER_RUN,
   MAX_FAILED_PER_STEP,
+  MAX_ORDERS_SCANNED_PER_RUN,
+  MAX_PER_OWNER,
+  MIN_BOT_ORDER_USDC,
+  STEP_CAP,
   PRICE_REFUSED_BACKOFF_SECONDS,
   SWAP_ERRORS_ABI,
   backedOff,
@@ -13,16 +19,26 @@ import {
   cronAuthorized,
   dropPlanRow,
   executeRun,
+  expireSellOrders,
+  fillRevertSkip,
   giftDecision,
   isRouterKeeper,
   keeperCapped,
+  orderDecision,
+  parseMemory,
   planDecision,
   pruneBook,
   refundExpiredGifts,
+  scanSellOrders,
   scheduleDecision,
+  sellOrderStep,
+  simulateThenSend,
   type FailureBook,
+  type FillState,
+  type OrderScanDeps,
   type Target,
 } from "./keeper.ts";
+import type { OpenOrder } from "../sell.ts";
 
 const plan = { usdcPerBuy: 10_000_000n, nextBuyAt: 1000, allowance: 30_000_000n, walletUsdc: 50_000_000n };
 
@@ -187,11 +203,12 @@ test("D-C-02: a buy the pool refuses on price is a skip with back-off; pauses an
   assert.equal(buyRevertSkip(undefined, true), undefined);
 });
 
-test("D-C-02: the adapter's SlippageExceeded is named with the bot's ABI (SipRouter's errors alone cannot)", () => {
+test("D-C-02: the adapter's SlippageExceeded is named with the bot's ABI (and, since selling, with every SaveEZ call's known errors)", () => {
   const data = encodeErrorResult({ abi: SWAP_ERRORS_ABI, errorName: "SlippageExceeded", args: [99n, 100n] });
   const asRouted = (abi: Abi, raw: `0x${string}`) =>
     getContractError(new RawContractError({ data: raw }), { abi, address: "0x0000000000000000000000000000000000000001", functionName: "executePlan", args: [] });
-  assert.equal(revertName(asRouted(withKnownErrors(routerAbi), data)), undefined);
+  // lib/txError.ts now lists the adapter's errors among the known ones (sales revert with them too).
+  assert.equal(revertName(asRouted(withKnownErrors(routerAbi), data)), "SlippageExceeded");
   const named = revertName(asRouted(withKnownErrors([...routerAbi, ...SWAP_ERRORS_ABI]), data));
   assert.equal(named, "SlippageExceeded");
   assert.equal(buyRevertSkip(named, true)?.skip, "refused-by-keeper-slippage-cap");
@@ -266,4 +283,214 @@ test("a pause found at send time is a skip with no back-off: the next run checks
   await executeRun({ queues: [[], [t], []], book, now: 1000, skip: () => {}, send: async () => ({ skip: "oracle-paused", backoff: false }) });
   assert.equal(book["buy:w:GOOGL"], undefined);
   assert.equal(backedOff(book, t, 1001), false);
+});
+
+// ---- Limit sell orders (SellRouter)
+
+const OPEN = 1;
+const FUTURE = 9_999_999_999;
+const OWNER = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as const;
+const order = (id: bigint, over: Partial<OpenOrder> = {}): OpenOrder => ({
+  id,
+  owner: OWNER,
+  expiresAt: 0,
+  maxSlippageBps: 100,
+  source: 0,
+  proceedsTo: 0,
+  status: OPEN,
+  stock: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  createdAt: 1000,
+  amount: 10n ** 18n,
+  limitPrice: 200_000_000n,
+  ...over,
+});
+const fillOk = (minUsdcOut = 200_000_000n): FillState => ({ ok: true, reason: 0, minUsdcOut });
+const fillNo = (reason: number): FillState => ({ ok: false, reason, minUsdcOut: 0n });
+
+test("orders: canFill Ok and a minimum of at least 1 USDG is a fill; reasons map to waits; dust is skipped", () => {
+  assert.equal(orderDecision(order(1n), fillOk(), 5000), "fill");
+  assert.equal(orderDecision(order(1n), fillOk(MIN_BOT_ORDER_USDC - 1n), 5000), "dust");
+  assert.equal(orderDecision(order(1n), fillNo(4), 5000), "not-allowed");
+  assert.equal(orderDecision(order(1n), fillNo(5), 5000), "price-unavailable");
+  assert.equal(orderDecision(order(1n), fillNo(6), 5000), "limit-not-reached");
+  assert.equal(orderDecision(order(1n), fillNo(8), 5000), "router-off");
+  assert.equal(orderDecision(order(1n), fillNo(9), 5000), "no-balance");
+  assert.equal(orderDecision(order(1n), fillNo(10), 5000), "no-allowance");
+  assert.equal(orderDecision(order(1n), undefined, 5000), "read-failed");
+  assert.equal(orderDecision(order(1n, { status: 2 }), fillOk(), 5000), "closed");
+});
+
+test("orders: an order past its expiry at the pinned block's time is expired, whatever canFill said; canFill Expired too", () => {
+  assert.equal(orderDecision(order(1n, { expiresAt: 4999 }), fillOk(), 5000), "expire");
+  assert.equal(orderDecision(order(1n, { expiresAt: 5000 }), fillOk(), 5000), "fill"); // last valid second
+  assert.equal(orderDecision(order(1n, { expiresAt: FUTURE }), fillNo(3), 5000), "expire");
+});
+
+function fakeChain(orders: OpenOrder[], checks: Map<bigint, FillState | undefined>, blockNumber = 777n, timestamp = 5000) {
+  const seenBlocks: bigint[] = [];
+  const pages: [number, number][] = [];
+  const skipped: string[] = [];
+  let blockCalls = 0;
+  const deps: OrderScanDeps = {
+    block: async () => {
+      blockCalls++;
+      return { number: blockNumber, timestamp };
+    },
+    count: async (b) => {
+      seenBlocks.push(b);
+      return BigInt(orders.length);
+    },
+    page: async (offset, limit, b) => {
+      seenBlocks.push(b);
+      pages.push([offset, limit]);
+      return orders.slice(offset, offset + limit);
+    },
+    canFill: async (ids, b) => {
+      seenBlocks.push(b);
+      return ids.map((id) => checks.get(id));
+    },
+    skip: (w) => skipped.push(w),
+  };
+  return { deps, seenBlocks, pages, skipped, blockCalls: () => blockCalls };
+}
+
+test("orders: the scan reads the count, every page and every canFill at ONE pinned block", async () => {
+  const orders = Array.from({ length: 250 }, (_, i) => order(BigInt(i + 1)));
+  const checks = new Map<bigint, FillState | undefined>(orders.map((o) => [o.id, fillNo(6)]));
+  checks.set(7n, fillOk());
+  const c = fakeChain(orders, checks, 4242n);
+  const scan = await scanSellOrders(c.deps, 0);
+  assert.equal(c.blockCalls(), 1);
+  assert.equal(c.seenBlocks.length, 1 + 3 + 3);
+  assert.ok(c.seenBlocks.every((b) => b === 4242n));
+  assert.deepEqual(c.pages, [
+    [0, 100],
+    [100, 100],
+    [200, 50],
+  ]);
+  assert.equal(scan.blockNumber, 4242n);
+  assert.equal(scan.checked, 250);
+  assert.deepEqual(
+    scan.fills.map((t) => [t.kind, t.id, t.owner]),
+    [["order-fill", "7", OWNER]],
+  );
+  assert.equal(c.skipped.filter((s) => s === "order-limit-not-reached").length, 249);
+  assert.equal(scan.nextOffset, 0);
+});
+
+test("orders: expired orders are collected for expireOrders, not filled", async () => {
+  const orders = [order(1n, { expiresAt: 10 }), order(2n), order(3n, { expiresAt: FUTURE })];
+  const checks = new Map<bigint, FillState | undefined>([
+    [1n, fillOk()],
+    [2n, fillOk()],
+    [3n, fillNo(3)],
+  ]);
+  const scan = await scanSellOrders(fakeChain(orders, checks).deps, 0);
+  assert.deepEqual(scan.expired, [1n, 3n]);
+  assert.deepEqual(
+    scan.fills.map((t) => t.id),
+    ["2"],
+  );
+});
+
+test("orders: a long list is scanned in bounded windows that resume next run", async () => {
+  const orders = Array.from({ length: MAX_ORDERS_SCANNED_PER_RUN + 150 }, (_, i) => order(BigInt(i + 1)));
+  const checks = new Map<bigint, FillState | undefined>();
+  const first = await scanSellOrders(fakeChain(orders, checks).deps, 0);
+  assert.equal(first.checked, MAX_ORDERS_SCANNED_PER_RUN);
+  assert.equal(first.nextOffset, MAX_ORDERS_SCANNED_PER_RUN);
+  const second = await scanSellOrders(fakeChain(orders, checks).deps, first.nextOffset);
+  assert.equal(second.checked, 150);
+  assert.equal(second.nextOffset, 0);
+  // An offset past the end (orders closed since) starts again from 0.
+  const third = await scanSellOrders(fakeChain(orders.slice(0, 10), checks).deps, 500);
+  assert.equal(third.checked, 10);
+});
+
+test("orders: nothing is read when SellRouter is not deployed", async () => {
+  const skipped: string[] = [];
+  let built = 0;
+  const r = await sellOrderStep(
+    undefined,
+    () => {
+      built++;
+      return fakeChain([order(1n)], new Map([[1n, fillOk()]])).deps;
+    },
+    0,
+    (w) => skipped.push(w),
+  );
+  assert.equal(r, undefined);
+  assert.equal(built, 0);
+  assert.deepEqual(skipped, ["orders-not-deployed"]);
+  const live = await sellOrderStep("0xcccccccccccccccccccccccccccccccccccccccc", () => fakeChain([order(1n)], new Map([[1n, fillOk()]])).deps, 0, () => {});
+  assert.deepEqual(
+    live?.fills.map((t) => t.id),
+    ["1"],
+  );
+});
+
+test("orders: a fill is sent only after its simulation passes; a failed simulation sends nothing", async () => {
+  let sends = 0;
+  const send = async () => {
+    sends++;
+    return "0xfill";
+  };
+  const ok = await simulateThenSend({ simulate: async () => "req", send, skipFor: () => undefined });
+  assert.deepEqual(ok, { hash: "0xfill" });
+  assert.equal(sends, 1);
+  const refused = await simulateThenSend({ simulate: async () => Promise.reject(new Error("reverted")), send, skipFor: () => fillRevertSkip("BelowMinimum") });
+  assert.deepEqual(refused, { skip: "refused-by-pool", backoff: false });
+  const broken = await simulateThenSend({ simulate: async () => Promise.reject(new Error("execution reverted: something\nmore detail")), send, skipFor: () => undefined });
+  assert.deepEqual(broken, { error: "execution reverted: something" });
+  assert.equal(sends, 1);
+});
+
+test("orders: pool refusals, pauses and races found at send time are skips without back-off; unknown reverts are failures", () => {
+  for (const n of ["SlippageExceeded", "PartialFill", "BelowMinimum"]) assert.deepEqual(fillRevertSkip(n), { skip: "refused-by-pool", backoff: false });
+  assert.equal(fillRevertSkip("StalePrice")?.skip, "stale-price");
+  assert.equal(fillRevertSkip("OraclePaused")?.skip, "oracle-paused");
+  assert.equal(fillRevertSkip("SequencerDown")?.skip, "network-paused");
+  assert.equal(fillRevertSkip("NotOpen")?.skip, "closed");
+  assert.equal(fillRevertSkip("OrderHasExpired")?.skip, "closed");
+  assert.equal(fillRevertSkip("NotExecutor")?.skip, "not-allowed");
+  assert.equal(fillRevertSkip("NotSellRouter")?.skip, "router-off");
+  assert.equal(fillRevertSkip(undefined), undefined);
+  assert.equal(fillRevertSkip("SafeERC20FailedOperation"), undefined);
+});
+
+test("orders: fills take turns with the other steps and have their own cap and per-owner cap", async () => {
+  const fills: Target[] = Array.from({ length: 30 }, (_, i) => ({ kind: "order-fill", id: String(i + 1), owner: `o${i % 2}` }));
+  const buys: Target[] = [{ kind: "buy", id: "w:AAPL", owner: "w" }];
+  const r = await executeRun({ queues: [[], buys, [], fills], book: {}, now: 1000, skip: () => {}, send: async (t) => ({ hash: `0x${t.id}` }) });
+  assert.equal(r.sent.filter((x) => x.kind === "buy" && x.hash).length, 1);
+  const filled = r.sent.filter((x) => x.kind === "order-fill" && x.hash).length;
+  assert.ok(filled <= STEP_CAP["order-fill"]);
+  assert.equal(filled, 2 * MAX_PER_OWNER); // two owners, at most MAX_PER_OWNER each
+});
+
+test("orders: expired ids are closed in batches, at most MAX_EXPIRE_TX_PER_RUN per run", async () => {
+  const ids = Array.from({ length: EXPIRE_BATCH * (MAX_EXPIRE_TX_PER_RUN + 1) + 5 }, (_, i) => BigInt(i + 1));
+  const batches: bigint[][] = [];
+  const skipped: string[] = [];
+  const out = await expireSellOrders(
+    {
+      expire: async (b) => {
+        batches.push(b);
+        return { hash: "0xe" };
+      },
+      skip: (w) => skipped.push(w),
+    },
+    ids,
+  );
+  assert.equal(out.length, MAX_EXPIRE_TX_PER_RUN);
+  assert.ok(batches.every((b) => b.length <= EXPIRE_BATCH));
+  assert.equal(batches[0][0], 1n);
+  assert.equal(skipped.filter((s) => s === "order-expire-run-limit").length, 2);
+  assert.deepEqual(await expireSellOrders({ expire: async () => ({ hash: "0x" }), skip: () => {} }, []), []);
+});
+
+test("orders: the stored scan offset survives a round trip and older memory without it still parses", () => {
+  assert.equal(parseMemory({ scheduleCursor: 1, planOffset: 0, book: {}, orderOffset: 300 }).orderOffset, 300);
+  assert.deepEqual(parseMemory({ scheduleCursor: 2, planOffset: 5, book: {} }), { scheduleCursor: 2, planOffset: 5, book: {} });
+  assert.equal(parseMemory({ orderOffset: -1 }).orderOffset, undefined);
 });

@@ -3,7 +3,7 @@ import { agentJson, preflight, readBody, tooMany } from "@/lib/server/agent/http
 import { AGENT_RULES } from "@/lib/server/agent/limit";
 import { queryArgs } from "@/lib/server/agent/rest";
 import { agentDeps, agentLimit } from "@/lib/server/agent/runtime";
-import { TOOL_META, TOOL_NAMES, restrictedError, runTool, unknownToolError, type ToolName, type ToolResult } from "@/lib/server/agent/tools";
+import { TOOL_META, TOOL_NAMES, isExitTool, restrictedError, runTool, unknownToolError, type ToolName, type ToolResult } from "@/lib/server/agent/tools";
 import { geoCheck } from "@/lib/server/geo";
 
 /**
@@ -14,7 +14,8 @@ import { geoCheck } from "@/lib/server/geo";
  * prepare_* is additionally limited here on every deployment.
  * Jurisdiction guard (lib/server/geo.ts): prepare_* from a blocked country answer 451 with code
  * restricted_jurisdiction, in the same error shape as every other agent error (runTool refuses them
- * before any other work). Read tools are never geo-blocked.
+ * before any other work). Read tools and exits (prepare_sell, prepare_limit_sell, prepare_cancel_order:
+ * selling is an exit) are never geo-blocked.
  */
 type Ctx = { params: Promise<{ tool: string }> };
 
@@ -90,7 +91,8 @@ export async function POST(request: Request, ctx: Ctx) {
   const limited = await agentLimit(request, readOnly ? AGENT_RULES.read : AGENT_RULES.prepare, readOnly);
   if (limited.limited) return tooMany(limited.retryAfter);
   // Jurisdiction guard first for transaction tools: a blocked country gets 451 before the body is read.
-  if (!readOnly) {
+  // Exits (selling, limit orders, cancelling sell orders) are never blocked.
+  if (!readOnly && !isExitTool(tool)) {
     const geo = geoCheck(request.headers);
     if (geo.blocked) return agentJson(restrictedError(geo), geo.reason === "config" ? 503 : 451);
   }

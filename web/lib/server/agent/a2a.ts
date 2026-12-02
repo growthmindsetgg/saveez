@@ -4,7 +4,9 @@ import { RPC, rpcError, type RpcResponse } from "./mcp.ts";
 import { buysFor } from "../../actions.ts";
 import { EVERY_DAYS, MAX_CASH, MAX_PLAN_BUYS, WALLET_PLACEHOLDER, longestBuysWithinCap, normalizeCash, normalizeEvery, resolveAsset, type Every } from "./normalize.ts";
 import { tooManyMessage } from "./http.ts";
-import { TOOL_META, TOOL_NAMES, isPrepareTool, restrictedError, runTool, unknownToolError, type AgentDeps, type RunOptions, type ToolName, type ToolResult } from "./tools.ts";
+import { trackAgentToolCall } from "../analytics/record.ts";
+import { normalizePercent, normalizeShares } from "./sell.ts";
+import { TOOL_META, TOOL_NAMES, isExitTool, isPrepareTool, restrictedError, runTool, unknownToolError, type AgentDeps, type RunOptions, type ToolName, type ToolResult } from "./tools.ts";
 
 /**
  * A minimal A2A server (JSON-RPC binding). Answers market questions from text, and runs one of the
@@ -36,6 +38,9 @@ function partsOf(params: Record<string, unknown>): Part[] | null {
   return msg.parts.filter((p): p is Part => !!p && typeof p === "object");
 }
 
+/** XP, levels, streaks and badges ("what level am I", "how does XP work"). */
+const XP_WORDS = /\bxp\b|experience points|\blevel( up|s)?\b|\bbadges?\b|\bstreaks?\b/i;
+
 const TOPIC_WORDS: [RegExp, string][] = [
   [/\bfees?\b|\bcost/i, "fees"],
   [/\bsip\b|recurring|schedule|every (week|month)/i, "recurring_buys"],
@@ -45,12 +50,13 @@ const TOPIC_WORDS: [RegExp, string][] = [
   [/\bgift/i, "gifts"],
   [/\bsell/i, "selling"],
   [/robinhood chain|which (chain|network)|\bnetwork\b|\busdg\b|testnet|test network|launch|deployed|who can (buy|use)|countr(y|ies)|jurisdiction|us person/i, "network"],
+  [XP_WORDS, "xp"],
 ];
 
 /** SaveEZ tickers that are also everyday English words: in lower case they are read as words. */
 const WORD_TICKERS = new Set(["coin", "spy", "meta", "dell", "mu"]);
 
-const STOP = new Set(["I", "A", "SIP", "ETF", "ETFS", "USD", "USDC", "USDG", "AI", "OK", "THE", "AND", "API", "MCP", "BEST", "WHAT", "BUY"]);
+const STOP = new Set(["I", "A", "SIP", "ETF", "ETFS", "USD", "USDC", "USDG", "AI", "OK", "THE", "AND", "API", "MCP", "BEST", "WHAT", "BUY", "SELL", "LIMIT", "ALL", "MY", "HALF"]);
 
 /** The first SaveEZ asset named in the text: a ticker in any case, or a capitalized name ("Apple"). */
 function assetInText(t: string): string | undefined {
@@ -70,6 +76,9 @@ function assetInText(t: string): string | undefined {
 /** Picks a read tool for a free-text question. */
 export function routeText(text: string): { tool: string; args: Record<string, unknown> } {
   const t = text.slice(0, 500);
+  // "What level is 0xabc...?": that wallet's XP, level, streak and badges.
+  const wallet = t.match(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/)?.[0];
+  if (wallet && XP_WORDS.test(t)) return { tool: "get_progress", args: { wallet } };
   const asset = assetInText(t);
   if (asset) return { tool: "get_quote", args: { ticker: asset } };
   if (/what can i (buy|invest)|which (assets|stocks)|list (assets|stocks)|what (assets|stocks)/i.test(t)) return { tool: "list_assets", args: {} };
@@ -87,6 +96,8 @@ export function routeText(text: string): { tool: string; args: Record<string, un
  */
 export function suggestFromText(text: string): { tool: ToolName; arguments: Record<string, unknown>; missing: string[] } | null {
   const t = text.slice(0, 500);
+  const sell = sellFromText(t);
+  if (sell) return sell;
   const wantsEarn = /\bearn|interest|yield|put .* to work|deposit/i.test(t);
   const wantsPlan = /\bsip\b|recurring|every|weekly|bi-?weekly|fortnight|schedule|each week/i.test(t);
   const wantsBuy = /\bbuy\b|\binvest\b|purchase/i.test(t);
@@ -125,6 +136,50 @@ export function suggestFromText(text: string): { tool: ToolName; arguments: Reco
   return { tool, arguments: args, missing };
 }
 
+/** The selling tools a text can ask for. */
+const SELL_SUGGESTIONS: readonly string[] = ["prepare_sell", "prepare_limit_sell", "prepare_cancel_order"];
+
+/**
+ * prepare_sell, prepare_limit_sell or prepare_cancel_order pre-filled from text such as "sell 2 NVDA",
+ * "sell half my Apple", "limit sell AAPL at 400" or "cancel my orders". Null when the text does not
+ * ask to sell or cancel orders. Nothing is guessed: values the text does not give are listed in `missing`.
+ */
+export function sellFromText(t: string): { tool: ToolName; arguments: Record<string, unknown>; missing: string[] } | null {
+  const wallet = t.match(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/)?.[0];
+  const missing: string[] = [];
+  const args: Record<string, unknown> = { wallet: wallet ?? WALLET_PLACEHOLDER };
+  if (!wallet) missing.push("wallet");
+  if (/\bcancel\b[^.]*\borders?\b/i.test(t)) {
+    const ids = [...t.replace(/0x[0-9a-fA-F]+/g, " ").matchAll(/#\s?(\d{1,12})\b/g)].map((m) => m[1]);
+    if (ids.length) args.orderIds = ids;
+    else args.all = true;
+    return { tool: "prepare_cancel_order", arguments: args, missing };
+  }
+  if (!/\bsell\b/i.test(t)) return null;
+  const rest = t.replace(/0x[0-9a-fA-F]{40}/g, " ");
+  const limitMatch = rest.match(/\b(?:at|reaches|hits|gets to|above)\s+\$?\s?(\d+(?:\.\d{1,6})?)(?![\d,]|\.\d)/i);
+  const isLimit = /\blimit\b/i.test(rest) || !!limitMatch;
+  const tool: ToolName = isLimit ? "prepare_limit_sell" : "prepare_sell";
+  const ticker = assetInText(rest);
+  if (ticker) args.ticker = ticker;
+  else missing.push("ticker");
+  const noPrice = limitMatch ? rest.replace(limitMatch[0], " ") : rest;
+  const pct = noPrice.match(/(\d{1,3}(?:\.\d{1,2})?)\s?%/);
+  if (pct && normalizePercent(pct[1]).ok) args.percent = Number(pct[1]);
+  else if (/\b(all|everything)\b/i.test(noPrice)) args.percent = 100;
+  else if (/\bhalf\b/i.test(noPrice)) args.percent = 50;
+  else {
+    const n = noPrice.match(/(?<![\d.$])(\d+(?:\.\d{1,18})?)(?![\d,%]|\.\d)/)?.[1];
+    if (n && normalizeShares(n).ok) args.amount = n;
+    else missing.push("amount");
+  }
+  if (isLimit) {
+    if (limitMatch) args.limitPrice = limitMatch[1];
+    else missing.push("limitPrice");
+  }
+  return { tool, arguments: args, missing };
+}
+
 /** One plain-language line for a tool result. */
 export function describe(tool: string, r: ToolResult): string {
   const net = `${NETWORK_INFO.name} (chain id ${NETWORK_INFO.chainId})`;
@@ -144,6 +199,8 @@ export function describe(tool: string, r: ToolResult): string {
       return `${String((d.summary as { answer?: string } | undefined)?.answer ?? `Market view for ${String(d.ticker)} attached as data.`)} ${d.saveez ? "SaveEZ can buy it." : "SaveEZ does not buy this one (compare only)."}`;
     case "get_portfolio":
       return String(d.summary ?? `Portfolio of ${String(d.wallet)} on ${net} attached as data.`);
+    case "get_progress":
+      return `${String(d.summary ?? `XP and badges of ${String(d.wallet)} on ${net} attached as data.`)} How XP works: ${String(d.rulesUrl ?? 'explain { "topic": "xp" }')}.`;
     default:
       return `${String(d.summary ?? "Prepared.")} ${d.steps ? `${(d.steps as unknown[]).length} unsigned step(s) attached. The wallet owner must review and sign each one, in order, in their own wallet.` : ""}`.trim();
   }
@@ -180,8 +237,10 @@ export async function handleA2a(msg: unknown, deps: AgentDeps, opts: RunOptions 
       // Too vague to pre-fill ("what can I buy?"): answer as a question instead.
       if (suggestion && suggestion.missing.filter((f) => f !== "buys" && f !== "every").length >= 3) suggestion = null;
       const named = suggestion && !suggestion.missing.includes("ticker") ? suggestion.arguments.ticker : undefined;
-      if (named && suggestion) ({ tool, args } = { tool: "get_quote", args: { ticker: named, ...(suggestion.missing.includes("usdg") ? {} : { usdg: suggestion.arguments.usdg }) } });
-      else if (suggestion) ({ tool, args } = { tool: "explain", args: { topic: suggestion.tool === "prepare_deposit" ? "earn" : "recurring_buys" } });
+      const selling = !!suggestion && SELL_SUGGESTIONS.includes(suggestion.tool);
+      if (suggestion?.tool === "prepare_cancel_order") ({ tool, args } = suggestion.missing.includes("wallet") ? { tool: "explain", args: { topic: "selling" } } : { tool: "get_orders", args: { wallet: suggestion.arguments.wallet } });
+      else if (named && suggestion) ({ tool, args } = { tool: "get_quote", args: { ticker: named, ...(selling || suggestion.missing.includes("usdg") ? {} : { usdg: suggestion.arguments.usdg }) } });
+      else if (suggestion) ({ tool, args } = { tool: "explain", args: { topic: selling ? "selling" : suggestion.tool === "prepare_deposit" ? "earn" : "recurring_buys" } });
       else ({ tool, args } = routeText(text));
     } else {
       return rpcError(id, RPC.INVALID_PARAMS, "Send a text part with a question, or a data part {tool, arguments}.");
@@ -192,9 +251,11 @@ export async function handleA2a(msg: unknown, deps: AgentDeps, opts: RunOptions 
       if (wait !== null) return rpcError(id, RPC.RATE_LIMITED, tooManyMessage(wait), { retryAfterSeconds: wait });
     }
     const result = await runTool(tool, args, deps, opts);
+    void trackAgentToolCall(tool, "a2a");
     let reply = describe(tool, result);
     // A blocked country gets the reason instead of a pre-filled transaction call.
-    const blocked = suggestion && opts.geo?.blocked ? restrictedError(opts.geo) : null;
+    // Selling and cancelling orders are exits: their suggestion stays, whatever the country.
+    const blocked = suggestion && opts.geo?.blocked && !isExitTool(suggestion.tool) ? restrictedError(opts.geo) : null;
     if (blocked) {
       reply += ` ${blocked.error}`;
       suggestion = null;
@@ -202,7 +263,10 @@ export async function handleA2a(msg: unknown, deps: AgentDeps, opts: RunOptions 
     if (suggestion) {
       const call = { tool: suggestion.tool, arguments: suggestion.arguments };
       const fit = suggestion.missing.includes("buys") ? longestBuysWithinCap(suggestion.arguments.usdg as string | undefined) : null;
-      reply += ` To prepare the unsigned transactions, first make sure the person may buy (not a US person, not in a restricted country), then send this data part${suggestion.missing.length ? ` after filling in ${suggestion.missing.join(", ")}` : ""}: ${JSON.stringify(call)}.${fit ? ` Ask the person how many buys the plan should run (1 to ${MAX_PLAN_BUYS}; it ends by itself after the last one); at this amount at most ${fit} buys fit the ${MAX_CASH} ${CASH_SYMBOL} cap.` : ""} ${TOOL_META[suggestion.tool].title}: nothing is signed or sent.`;
+      const first = isExitTool(suggestion.tool)
+        ? `${suggestion.tool === "prepare_cancel_order" ? "Cancelling" : "Selling"} is an exit and is never blocked, so`
+        : "first make sure the person may buy (not a US person, not in a restricted country), then";
+      reply += ` To prepare the unsigned transactions, ${first} send this data part${suggestion.missing.length ? ` after filling in ${suggestion.missing.join(", ")}` : ""}: ${JSON.stringify(call)}.${fit ? ` Ask the person how many buys the plan should run (1 to ${MAX_PLAN_BUYS}; it ends by itself after the last one); at this amount at most ${fit} buys fit the ${MAX_CASH} ${CASH_SYMBOL} cap.` : ""} ${TOOL_META[suggestion.tool].title}: nothing is signed or sent.`;
     }
     const contextId = safeContextId((params.message as { contextId?: unknown }).contextId);
     const messageId = randomUUID();

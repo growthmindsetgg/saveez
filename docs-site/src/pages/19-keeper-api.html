@@ -93,10 +93,10 @@
       <tr><td><code>/api/session</code></td><td>GET, POST, DELETE</td><td>Sign in, check, sign out</td><td>No</td></tr>
       <tr><td><code>/api/me</code></td><td>GET, POST</td><td>Own account; set account type</td><td>Yes</td></tr>
       <tr><td><code>/api/profile</code></td><td>GET / POST</td><td>Public names / set your name</td><td>No / Yes</td></tr>
-      <tr><td><code>/api/business</code></td><td>GET / POST</td><td>Public business names / save your business</td><td>No / Yes</td></tr>
+      <tr><td><code>/api/business</code></td><td>GET / PUT (POST)</td><td>Public business names (<code>?wallets=</code>), your own profile / register or update your business</td><td>No / Yes</td></tr>
       <tr><td><code>/api/people</code></td><td>GET</td><td>Find people by ID, name or wallet (up to 8)</td><td>Yes</td></tr>
-      <tr><td><code>/api/employees</code></td><td>GET, POST, DELETE</td><td>The employer's team list</td><td>Yes</td></tr>
-      <tr><td><code>/api/memberships</code></td><td>POST</td><td>Accept or decline a team invite</td><td>Yes</td></tr>
+      <tr><td><code>/api/employees</code></td><td>GET, POST, PATCH, DELETE</td><td>The employer's team list (add by wallet or SaveEZ ID, edit, remove)</td><td>Yes</td></tr>
+      <tr><td><code>/api/memberships</code></td><td>GET, POST</td><td>Your invitations and teams / accept or decline a team invite</td><td>Yes</td></tr>
       <tr><td><code>/api/attendance</code></td><td>GET, POST</td><td>Daily check-ins</td><td>Yes</td></tr>
       <tr><td><code>/api/chat</code></td><td>POST</td><td>Chat assistant (per-wallet limits; actions other than exits refused from a blocked country)</td><td>Yes</td></tr>
       <tr><td><code>/api/agent/&lt;tool&gt;</code>, <code>/mcp</code>, <code>/a2a</code></td><td>GET (read tools), POST</td><td>Agent API, MCP and agent-to-agent endpoints: market data and unsigned transactions only (see <a href="#agents">Agents and MCP</a>)</td><td>No</td></tr>

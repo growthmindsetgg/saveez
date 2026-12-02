@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASH, NETWORK_NAME } from "../network.ts";
-import { sellUnavailable } from "./buildCalls.ts";
 import { completeDraft, COMMANDS, notVaultAsset, parseCommand, suggestAssets, symbolOfTicker, tickerOf, type CommandContext, type CommandResult } from "./commands.ts";
 import { recipientProblem } from "./recipient.ts";
 import { parseIntent, type Intent } from "./intent.ts";
@@ -137,15 +136,33 @@ test("every command's happy path is an intent that passes parseAction", () => {
   assert.equal(intentOf(parse("/BUY $NVDA 1")).action, "buy");
 });
 
-test("/sell is answered at once: withdraw to your wallet and sell from there (no card, no question, not in /help)", () => {
-  assert.equal(errorOf(parse("/sell $NVDA 25%")), sellUnavailable("NVIDIA"));
-  assert.match(errorOf(parse("/sell $AAPL all")), new RegExp(`^Selling from SaveEZ is not available on ${NETWORK_NAME} yet\\. Withdraw your Apple to your wallet, then sell it from there\\.$`));
-  // No asset, an unknown one, or extra words: the same answer without a name, never an "ask".
-  for (const t of ["/sell", "/sell $XYZ 5", "/SELL $nvda 5 please", `/sell ${C} 5`, `/sell $NVDA 5 to ${ADDR_A}`]) assert.equal(errorOf(parse(t)), t.toLowerCase().includes("nvda") ? sellUnavailable("NVIDIA") : sellUnavailable(), t);
-  assert.ok(!COMMANDS.some((c) => c.name === "/sell" || c.aliases.includes("/sell")));
-  // The answer itself has no em dash and names the wallet.
-  assert.doesNotMatch(sellUnavailable(), /—/);
-  assert.match(sellUnavailable(), /Withdraw the asset to your wallet, then sell it from there/);
+test("/sell, /limit-sell and /cancel-orders become sell intents (vault by default, from wallet when said)", () => {
+  assert.deepEqual(intentOf(parse("/sell $NVDA 25%")), { action: "sell", params: { asset: "NVDA", amount: "25", unit: "percent" } });
+  assert.deepEqual(intentOf(parse("/sell $AAPL all from wallet")), { action: "sell", params: { asset: "AAPL", amount: "100", unit: "percent", from: "wallet" } });
+  assert.deepEqual(intentOf(parse("/sell $NVDA 20$")), { action: "sell", params: { asset: "NVDA", amount: "20", unit: "usdc" } });
+  // The card cap applies to a USDG amount, and a sell never takes an address or a recipient.
+  errorOf(parse("/sell $NVDA 501$"), /at most 500/);
+  errorOf(parse(`/sell $NVDA 5 to ${ADDR_A}`));
+  errorOf(parse("/sell $NVDA 5 to @maria"));
+  assert.ok(COMMANDS.some((c) => c.name === "/sell"));
+  // Limit sell: a percent or all, "at" a USDG price per share.
+  assert.deepEqual(intentOf(parse("/limit-sell $AAPL 50% at 400")), { action: "limit_sell", params: { asset: "AAPL", amount: "50", unit: "percent", price: "400" } });
+  assert.deepEqual(intentOf(parse("/limit $AAPL all at 412.50 from wallet")), { action: "limit_sell", params: { asset: "AAPL", amount: "100", unit: "percent", price: "412.50", from: "wallet" } });
+  errorOf(parse("/limit-sell $AAPL 50%"), /price per share/);
+  errorOf(parse("/limit-sell $AAPL 5 at 400"), /percent/);
+  errorOf(parse("/limit-sell $AAPL 50% at all"), /price per share/);
+  const ask = parse("/limit-sell $AAPL at 400");
+  assert.equal(ask?.kind, "ask");
+  if (ask?.kind === "ask") {
+    assert.equal(ask.need, "amount");
+    assert.deepEqual(ask.chips.map((c) => c.text), ["/limit-sell $AAPL 25% at 400", "/limit-sell $AAPL 50% at 400", "/limit-sell $AAPL all at 400"]);
+    assert.doesNotMatch(ask.question, new RegExp(C));
+    assert.deepEqual(intentOf(completeDraft(ask.draft, "30%", CTX)), { action: "limit_sell", params: { asset: "AAPL", amount: "30", unit: "percent", price: "400" } });
+  }
+  // Cancel: one asset, or all open orders.
+  assert.deepEqual(intentOf(parse("/cancel-orders $AAPL")), { action: "cancel_order", params: { asset: "AAPL" } });
+  assert.deepEqual(intentOf(parse("/cancel-orders")), { action: "cancel_order", params: { asset: "all" } });
+  errorOf(parse("/cancel-orders $AAPL now"), /extra words/);
 });
 
 test("info commands: /balance, /positions, /portfolio, /help, $NVDA and /borrow $NVDA", () => {

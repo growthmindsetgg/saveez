@@ -75,7 +75,8 @@ export function levelFor(xp: number) {
   return { level, xp, floor, ceil, progress: Math.min(1, Math.max(0, (xp - floor) / (ceil - floor))) };
 }
 
-const TITLES = ["Rookie", "Saver", "Stacker", "Builder", "Compounder", "Tycoon", "Legend"];
+/** Calm level titles (docs/design/DECISIONS.md 1). Same XP thresholds as before; the last one holds for every level above. */
+export const TITLES = ["Starter", "Regular", "Steady", "Committed", "Long term", "Veteran", "Legend"] as const;
 export const titleFor = (level: number) => TITLES[Math.min(TITLES.length - 1, Math.max(0, level - 1))];
 
 export function gameState(g: GameInput) {
@@ -133,4 +134,127 @@ export const streakFor = (plans: readonly PlanRuns[], now: number) => plans.redu
 /** Badges earned now that were not in the `seen` list: the ones to celebrate once. */
 export function newlyEarned(g: GameInput, seen: string[]) {
   return BADGES.filter((b) => b.earned(g) && !seen.includes(b.id));
+}
+
+/* ------------------------------------------------------------------------------------------------
+   The rules in words, for the onboarding tour, the /xp page, the agent `explain` topic "xp",
+   llms.txt and the agent skills. Every number below is read from XP, BADGES, TITLES, levelFor and
+   STREAK_GRACE_SECONDS above, so the explanations can never drift from the maths.
+------------------------------------------------------------------------------------------------ */
+
+/** A wallet with nothing yet: XP 0, level 1, every badge locked (the BadgeGrid preview). */
+export const EMPTY_GAME_INPUT: GameInput = { assetsHeld: 0, activePlans: 0, sipRuns: 0, streak: 0, vaultUsd: 0, gifts: 0, borrowed: false, earning: false };
+
+/** What earns XP, one line per source, in the order xpFor adds them. */
+export const XP_RULES: readonly { key: keyof typeof XP; xp: number; per: string; how: string }[] = [
+  { key: "perAsset", xp: XP.perAsset, per: "each asset you hold", how: "Every different stock or ETF token with a balance in your vault (free or locked)." },
+  { key: "perPlan", xp: XP.perPlan, per: "each active recurring plan", how: "Each recurring buy plan that is running. A payday share counts as one plan, however many assets it buys." },
+  { key: "perRun", xp: XP.perRun, per: "each recurring buy that ran", how: "Every scheduled buy that went through, kept even after a plan ends. One-time buys and payday shares are not counted here." },
+  { key: "perStreak", xp: XP.perStreak, per: "each buy in your current streak", how: "Your streak is the number of buys of your best plan while it stays on schedule." },
+  { key: "perBadge", xp: XP.perBadge, per: "each badge unlocked", how: "A one-off bonus for every badge you hold." },
+];
+
+/** Total XP at which `level` starts (level 1 starts at 0). levelFor(levelStart(n)).level === n. */
+export const levelStart = (level: number) => (level <= 1 ? 0 : (100 * ((level - 1) * level)) / 2);
+
+/** Levels 1..`count` with the XP each one starts at and its title. */
+export function levelTable(count = 8) {
+  return Array.from({ length: Math.max(1, count) }, (_, i) => {
+    const level = i + 1;
+    return { level, startsAt: levelStart(level), title: titleFor(level) };
+  });
+}
+
+/** Days a due buy may run late and still keep the streak (STREAK_GRACE_SECONDS in days). */
+export const STREAK_GRACE_DAYS = STREAK_GRACE_SECONDS / 86_400;
+
+/** The streak rules in plain words (planStreak and streakFor above). */
+export const STREAK_RULES: readonly string[] = [
+  "Your streak is the number of recurring buys of your best plan while that plan is on schedule.",
+  `It pauses (shows 0) while a due buy is more than ${STREAK_GRACE_DAYS} days late, after a buy that ran more than ${STREAK_GRACE_DAYS} days after its slot, and when the plan has ended or was cancelled.`,
+  `The ${STREAK_GRACE_DAYS}-day grace covers weekends and market holidays (stock prices hold still, so a buy waits for a fresh price) and a retry the next day.`,
+  "A buy that could not run within half an interval of its slot is skipped, not caught up. Skipped buys leave no trace on chain, so the count comes back after the next on-time buy.",
+  "The count includes earlier recurring buys of the same asset, because the contract keeps one lifetime counter per asset.",
+];
+
+/** A first plan as an example: one asset held and one plan running, with the badges that unlocks. */
+export const FIRST_PLAN_EXAMPLE: GameInput = { ...EMPTY_GAME_INPUT, assetsHeld: 1, activePlans: 1 };
+
+/** Everything about XP as plain data: the /xp page, the tour and the agent tools all render this. */
+export function xpGuide() {
+  const example = gameState(FIRST_PLAN_EXAMPLE);
+  return {
+    principle: "XP rewards habits, not amounts: a $5 weekly plan earns the same XP as a $5,000 one.",
+    source: "XP, levels, streaks and badges are worked out from what is on the blockchain for your wallet, nothing else. Nothing is stored elsewhere, nothing can be bought, and the onboarding tour gives no XP.",
+    rules: XP_RULES.map(({ key, xp, per, how }) => ({ key, xp, per, how })),
+    levels: {
+      rule: "Level n starts at 50 x n x (n - 1) total XP: 0, 100, 300, 600, 1000 and so on. There is no top level.",
+      table: levelTable(8),
+    },
+    titles: TITLES.map((title, i) => ({ fromLevel: i + 1, title: title as string, andAbove: i === TITLES.length - 1 })),
+    streak: { graceDays: STREAK_GRACE_DAYS, rules: [...STREAK_RULES] },
+    badges: BADGES.map((b) => ({ id: b.id, name: b.name, how: b.how, xp: XP.perBadge })),
+    example: {
+      what: "One asset held and one recurring plan running",
+      xp: example.xp,
+      level: example.level,
+      title: example.title,
+      badges: example.earned.map((b) => b.name),
+    },
+  };
+}
+
+export type XpGuide = ReturnType<typeof xpGuide>;
+
+/** The XP rules as plain text (the agent `explain` topic "xp"). */
+export function xpExplanationText(): string {
+  const g = xpGuide();
+  return [
+    `${g.principle} ${g.source}`,
+    `What earns XP: ${g.rules.map((r) => `${r.xp} XP for ${r.per}`).join("; ")}.`,
+    `Levels: ${g.levels.rule} ${g.levels.table.map((l) => `level ${l.level} ${l.title} from ${l.startsAt} XP`).join(", ")}.`,
+    `Titles: ${g.titles.map((t) => `${t.title} (level ${t.fromLevel}${t.andAbove ? " and above" : ""})`).join(", ")}.`,
+    `Streak: ${g.streak.rules.join(" ")}`,
+    `Badges (${XP.perBadge} XP each): ${g.badges.map((b) => `${b.name}: ${b.how.replace(/\.$/, "")}`).join("; ")}.`,
+    `Example: ${g.example.what.toLowerCase()} is ${g.example.xp} XP, level ${g.example.level} ${g.example.title} (badges ${g.example.badges.join(" and ")}).`,
+  ].join("\n");
+}
+
+/** The XP rules as markdown tables (the /xp page as markdown, llms-full.txt). Starts at heading level `h`. */
+export function xpMarkdown(h = 2): string {
+  const g = xpGuide();
+  const H = "#".repeat(h);
+  return [
+    `${g.principle} ${g.source}`,
+    "",
+    `${H} What earns XP`,
+    "",
+    "| Source | XP | How it counts |",
+    "| --- | --- | --- |",
+    ...g.rules.map((r) => `| ${r.per.replace(/^./, (c) => c.toUpperCase())} | ${r.xp} | ${r.how} |`),
+    "",
+    `${H} Levels and titles`,
+    "",
+    g.levels.rule,
+    "",
+    "| Level | Starts at (total XP) | Title |",
+    "| --- | --- | --- |",
+    ...g.levels.table.map((l) => `| ${l.level} | ${l.startsAt} | ${l.title} |`),
+    "",
+    `Titles: ${g.titles.map((t) => `${t.title} (level ${t.fromLevel}${t.andAbove ? "+" : ""})`).join(", ")}.`,
+    "",
+    `${H} Streaks`,
+    "",
+    ...g.streak.rules.map((r) => `- ${r}`),
+    "",
+    `${H} Badges`,
+    "",
+    `Each badge adds ${XP.perBadge} XP once it is unlocked.`,
+    "",
+    "| Badge | How to unlock |",
+    "| --- | --- |",
+    ...g.badges.map((b) => `| ${b.name} | ${b.how} |`),
+    "",
+    `Example: ${g.example.what.toLowerCase()} is ${g.example.xp} XP, level ${g.example.level} (${g.example.title}), with the badges ${g.example.badges.join(" and ")}.`,
+  ].join("\n");
 }

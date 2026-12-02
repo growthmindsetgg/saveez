@@ -1,14 +1,16 @@
 import { z } from "zod";
 import { parseAction } from "../../chat/intent.ts";
 import { EXPLANATIONS } from "../../chat/tools.ts";
-import { ASSETS, BORROW_CANDIDATES, EARN_FEE_BPS, SIP_FEE_BPS, feeLabel, type Asset } from "../../contracts.ts";
+import { ASSETS, BORROW_CANDIDATES, EARN_FEE_BPS, SELL_ROUTER, SIP_FEE_BPS, feeLabel, type Asset } from "../../contracts.ts";
+import { DEFAULT_SELL_SLIPPAGE_BPS, LIMIT_NOTE, MARKET_CLOSED_NOTE, MAX_OPEN_ORDERS, MAX_ORDER_EXPIRY_DAYS, MAX_SELL_SLIPPAGE_BPS } from "../../sell.ts";
 import { CASH } from "../../network.ts";
 import { assetValue, fmtAsset, fmtHealth, fmtPrice, fmtUsdc } from "../../format.ts";
+import { BADGES, STREAK_GRACE_DAYS, XP_RULES, gameState, planStreak, streakFor, titleFor, xpExplanationText, xpGuide, type GameInput, type PlanRuns } from "../../game.ts";
 import { nextBuyTime } from "../../plan-status.ts";
 import { cleanSizes, snapSize } from "../aggregator/sizes.ts";
 import type { GeoResult } from "../geo.ts";
 import type { ChainReader } from "./chain.ts";
-import { CASH_SYMBOL, MARKET_TOOLS, NETWORK_INFO, NET_LABEL, SITE, contractsDeployed, launchStatus } from "./env.ts";
+import { CASH_SYMBOL, MARKET_NET_LABEL, MARKET_TOOLS, NETWORK_INFO, NET_LABEL, SITE, TESTNET_NOTE, contractsDeployed, launchStatus } from "./env.ts";
 import { ATTESTATION_RULE, JURISDICTION_RULE, geoEcho } from "./jurisdiction.ts";
 import { MarketDataUnavailable, MarketQueryError, jsonSafe, money, summarizeAggregate, type MarketsProvider } from "./markets.ts";
 import {
@@ -40,6 +42,7 @@ import {
   type Every,
 } from "./normalize.ts";
 import { cashLabel, normalizeWallet, prepare, type AgentIntent } from "./prepare.ts";
+import { SELL_PREPARE_TOOLS, getOrdersTool, prepareCancelTool, prepareSellTool, validateSellFields, type SellInput } from "./sell.ts";
 
 /**
  * The agent tools, shared by MCP (/mcp), A2A (/a2a), the REST mirror (/api/agent/*) and the
@@ -126,7 +129,53 @@ const attested = z
   )
   .optional();
 
+/**
+ * prepare_sell and prepare_limit_sell: selling is an exit, so no attestation is needed. The field is still
+ * accepted (callers that send it do not break) and ignored, whatever its value.
+ */
+const attestedIgnored = z
+  .boolean()
+  .describe("Not needed: selling is an exit and is never blocked by the country check or the attestation. Accepted for older callers and ignored (false does not stop a sale).")
+  .meta({ deprecated: true })
+  .optional();
+
+const sellTicker = z
+  .string()
+  .min(1)
+  .max(32)
+  .describe(`The Robinhood stock or ETF token to sell, by its plain ticker, case-insensitive: ${TICKER_LIST}. "aapl", "$AAPL" and the name ("Apple") also work.`)
+  .meta({ examples: ["NVDA", "AAPL"] });
+const sellAmount = z
+  .union([z.string().max(40), z.number().positive()])
+  .describe('How many tokens (shares) to sell: 2, "2" or "0.5" (at most 18 decimals). Send amount or percent, not both.')
+  .meta({ examples: ["2"] })
+  .optional();
+const sellPercent = z
+  .union([z.string().max(8), z.number().positive().max(100)])
+  .describe('Instead of amount: a share of what the wallet holds where the tokens are (source), from 0.01 to 100. 50, "50%" or "all" (100). In the vault only free tokens count, never tokens locked as loan collateral.')
+  .meta({ examples: [50] })
+  .optional();
+const sellSource = z
+  .enum(["vault", "wallet"])
+  .describe('Where the tokens are: "vault" (the wallet\'s own SaveEZ vault, the default) or "wallet" (the wallet itself). The first sale from a vault adds a step that switches selling on for it; a sale from the wallet adds an exact token approval.')
+  .optional();
+const sellProceeds = z
+  .enum(["vault", "wallet"])
+  .describe(`Where the ${CASH_SYMBOL} goes: "vault" (the wallet's own SaveEZ vault) or "wallet" (the wallet itself). Defaults to the same place as source. No other address is possible.`)
+  .optional();
+const sellSlippage = z
+  .number()
+  .int()
+  .min(0)
+  .max(MAX_SELL_SLIPPAGE_BPS)
+  .describe(`Optional price limit in basis points: how far below the Chainlink reference price (after the exchange's pool fee) a sale may fill, 0 to ${MAX_SELL_SLIPPAGE_BPS} (default ${DEFAULT_SELL_SLIPPAGE_BPS} = 1%).`)
+  .optional();
+
 const UNTIL_LAUNCH = DEPLOYED_AT_LOAD ? "" : ` Opens at launch: the SaveEZ contracts are not deployed on ${NETWORK_INFO.name} yet, so until then it answers with code "not_deployed".`;
+/** Selling also needs SellRouter in the deployment record. */
+const SELL_UNTIL_LAUNCH = DEPLOYED_AT_LOAD && SELL_ROUTER ? "" : ` Opens when selling launches: the SaveEZ SellRouter is not deployed on ${NETWORK_INFO.name} yet, so until then it answers with code "not_deployed".`;
+/** The refusal reason while SellRouter is not deployed (the rest of SaveEZ may be live). */
+const SELL_NOT_DEPLOYED = `Selling is not live on ${NETWORK_INFO.name} yet: the SaveEZ SellRouter is not deployed. Market data tools work now.`;
 
 export const TOOL_SCHEMAS = {
   list_assets: z.strictObject({}),
@@ -153,6 +202,7 @@ export const TOOL_SCHEMAS = {
       .optional(),
   }),
   get_portfolio: z.strictObject({ wallet: portfolioWallet }),
+  get_progress: z.strictObject({ wallet: portfolioWallet.describe("The 0x address whose SaveEZ XP, level, streak and badges to work out from public on-chain data (40 hex characters). No signature or sign-in needed.") }),
   explain: z.strictObject({ topic: z.enum(AGENT_TOPICS).describe('What to explain. Synonyms such as "fee", "sip", "interest" or "chain" are accepted.') }),
   prepare_buy: z.strictObject({ wallet, ticker, usdg: cashAmount, usdc: legacyUsdc, attested }),
   prepare_sip_plan: z.strictObject({
@@ -178,6 +228,40 @@ export const TOOL_SCHEMAS = {
     usdc: legacyUsdc,
     attested,
   }),
+  get_orders: z.strictObject({ wallet: portfolioWallet.describe("The 0x address whose open SaveEZ sell orders to read (40 hex characters). No signature or sign-in needed.") }),
+  prepare_sell: z.strictObject({ wallet, ticker: sellTicker, amount: sellAmount, percent: sellPercent, source: sellSource, proceedsTo: sellProceeds, slippageBps: sellSlippage, attested: attestedIgnored }),
+  prepare_limit_sell: z.strictObject({
+    wallet,
+    ticker: sellTicker,
+    amount: sellAmount,
+    percent: sellPercent,
+    limitPrice: z
+      .union([z.string().max(32), z.number().positive()])
+      .describe(`The least ${CASH_SYMBOL} per whole token (share) the order may sell at: 400, "400" or "$400.50" (at most 6 decimals). The order fills only when the price reaches it; a fill is all or nothing.`)
+      .meta({ examples: ["400"] }),
+    expiresInDays: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_ORDER_EXPIRY_DAYS)
+      .describe(`Optional: the order expires after this many days (1 to ${MAX_ORDER_EXPIRY_DAYS}). Left out or 0: it stays open until cancelled.`)
+      .optional(),
+    source: sellSource,
+    proceedsTo: sellProceeds,
+    slippageBps: sellSlippage,
+    attested: attestedIgnored,
+  }),
+  prepare_cancel_order: z.strictObject({
+    wallet,
+    orderIds: z
+      .array(z.union([z.string().max(24), z.number().int().positive()]))
+      .min(1)
+      .max(MAX_OPEN_ORDERS)
+      .describe(`The ids of the wallet's open orders to cancel, from get_orders (1 to ${MAX_OPEN_ORDERS}). Or send all: true instead.`)
+      .meta({ examples: [["12"]] })
+      .optional(),
+    all: z.boolean().describe("true cancels every open sell order of the wallet. Send either all or orderIds.").optional(),
+  }),
 } as const;
 
 export type ToolName = keyof typeof TOOL_SCHEMAS;
@@ -187,6 +271,8 @@ export type ToolMeta = { name: ToolName; title: string; description: string; rea
 
 const UNSIGNED = "Returns UNSIGNED transactions only: an ordered `steps` list (chainId, to, data, value, a plain description and what each approval allows), a `walletSendCalls` EIP-5792 payload, `summary`, `fees`, `risks`, `nextActions` and a `review` link for a person without an agent wallet. Nothing is signed or sent; the wallet owner signs.";
 const WHO = "Only for people who are not US persons and not in a restricted country (Robinhood stock tokens are Reg S securities): ask the person to confirm before preparing, then send attested: true (without it the answer carries jurisdiction.attestationRequired and must not be signed). Requests from blocked or unknown countries are refused (code restricted_jurisdiction).";
+/** Selling is an exit (like withdraw and repay): open to everyone, whatever the country or the attestation. */
+const SELL_EXIT = "Selling is an exit: it is open to everyone and never blocked by the country check or the attestation (no attested flag needed; one sent is ignored).";
 
 export const TOOL_META: Record<ToolName, ToolMeta> = {
   list_assets: {
@@ -224,11 +310,18 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
     description: `Use to see what a wallet holds in SaveEZ on ${NET}: ${CASH_SYMBOL} in the wallet and vault, ${CASH_SYMBOL} earning interest, each asset (in the vault, in the wallet, locked as collateral), loans and recurring plans, with USD values and totals. Public on-chain data, read only, no sign-in.${UNTIL_LAUNCH}`,
     example: { wallet: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" },
   },
+  get_progress: {
+    name: "get_progress",
+    title: "Get a wallet's XP, level and badges",
+    readOnly: true,
+    description: `Use to answer "what level am I", "how much XP do I have" or "which badges are left" for a wallet on ${NET}: level and title, total XP, XP to the next level, the streak (buys in a row of the best plan) and badges earned or still locked, with an XP breakdown. Worked out with the SaveEZ app's own rules (explain { "topic": "xp" }) from public on-chain data only; nothing is stored and nothing can be bought. Gift boxes and payday share plans are not read here, so the XP can be a little lower than in the app (\`notRead\` says what). Read only, no sign-in.${UNTIL_LAUNCH}`,
+    example: { wallet: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" },
+  },
   explain: {
     name: "explain",
     title: "Explain SaveEZ",
     readOnly: true,
-    description: `Use to answer "how does it work" questions in SaveEZ's own words. Topics: ${AGENT_TOPICS.join(", ")} ("network" covers Robinhood Chain, ${CASH_SYMBOL}, the launch status and who may buy).`,
+    description: `Use to answer "how does it work" questions in SaveEZ's own words. Topics: ${AGENT_TOPICS.join(", ")} ("network" covers Robinhood Chain, ${CASH_SYMBOL}, the launch status and who may buy; "xp" covers XP, levels, titles, streaks and badges, with the rules as data in \`xp\`; "business" covers account types, business registration, team lists, invitations and payroll).`,
     example: { topic: "fees" },
   },
   prepare_buy: {
@@ -252,7 +345,43 @@ export const TOOL_META: Record<ToolName, ToolMeta> = {
     description: `Use when the person wants idle ${CASH_SYMBOL} to earn interest ("put 50 ${CASH_SYMBOL} to work"). Moves ${CASH_SYMBOL} into earning inside the wallet's own SaveEZ vault (creates the vault first if needed, exact approval, then earn). ${CASH_SYMBOL} already idle in the vault is used first. Variable interest; ${feeLabel(EARN_FEE_BPS)} a year SaveEZ fee taken only from the interest. ${WHO} ${UNSIGNED}${UNTIL_LAUNCH}`,
     example: { wallet: WALLET_PLACEHOLDER, usdg: "50" },
   },
+  get_orders: {
+    name: "get_orders",
+    title: "Get a wallet's open sell orders",
+    readOnly: true,
+    description: `Use to answer "what orders do I have" or "why has my order not sold": the wallet's open limit sell orders on ${NET}, each with its id, ticker, amount, limit price, the least ${CASH_SYMBOL} it gets, where the tokens are and where the cash goes, expiry, an \`expired\` flag and \`fillCheck\` (why it is not filled yet, in plain words, from SellRouter.canFill). Also says whether the SaveEZ keeper may fill them and whether selling is switched on for the vault. Public on-chain data, read only, no sign-in.${SELL_UNTIL_LAUNCH}`,
+    example: { wallet: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" },
+  },
+  prepare_sell: {
+    name: "prepare_sell",
+    title: "Prepare a sale now",
+    readOnly: false,
+    description: `Use when the person wants to sell a stock or ETF now ("sell 2 NVDA", "sell half my Apple"). Sells \`amount\` tokens (or \`percent\` of the holding) from the wallet's own vault (default) or the wallet itself through the SaveEZ SellRouter, for ${CASH_SYMBOL} that goes to the vault or the wallet (default: where the tokens were), never anywhere else. The minimum is the Chainlink reference value minus the exchange fee minus \`slippageBps\` (default 1%), checked on chain. The first sale from a vault adds a step that switches selling on for it (EmployeeVault.setSellRouter, a standing permission for the deployed SellRouter only, which the person can switch off on the Sell page); a sale from the wallet adds an exact token approval. ${MARKET_CLOSED_NOTE} No SaveEZ fee. ${SELL_EXIT} ${UNSIGNED}${SELL_UNTIL_LAUNCH}`,
+    example: { wallet: WALLET_PLACEHOLDER, ticker: "NVDA", amount: "2" },
+  },
+  prepare_limit_sell: {
+    name: "prepare_limit_sell",
+    title: "Prepare a limit sell order",
+    readOnly: false,
+    description: `Use when the person wants to sell only at a price ("sell my AAPL if it reaches 400"). Places a limit sell order: sell all of \`amount\` tokens (or \`percent\` of the holding) once it gets at least \`limitPrice\` ${CASH_SYMBOL} per token, optionally expiring after \`expiresInDays\` (up to ${MAX_ORDER_EXPIRY_DAYS}). ${LIMIT_NOTE} The SaveEZ keeper fills it when the price is reached (the person can switch the keeper off); a fill never goes below the limit. At most ${MAX_OPEN_ORDERS} open orders per wallet. Same first-time steps as prepare_sell. get_orders shows open orders, prepare_cancel_order cancels them. No SaveEZ fee. ${SELL_EXIT} ${UNSIGNED}${SELL_UNTIL_LAUNCH}`,
+    example: { wallet: WALLET_PLACEHOLDER, ticker: "AAPL", amount: "1", limitPrice: "400" },
+  },
+  prepare_cancel_order: {
+    name: "prepare_cancel_order",
+    title: "Prepare cancelling sell orders",
+    readOnly: false,
+    description: `Use when the person wants to cancel one, several or all of their open limit sell orders ("cancel my orders"). Takes \`orderIds\` from get_orders, or \`all: true\`. Cancelling moves nothing (the tokens never left the vault or wallet); when a wallet order is cancelled, a second step lowers the wallet's token approval to what its remaining wallet orders need. This is an exit: it is open to everyone and never blocked by the country check or the attestation (no attested flag). ${UNSIGNED}${SELL_UNTIL_LAUNCH}`,
+    example: { wallet: WALLET_PLACEHOLDER, all: true },
+  },
 };
+
+/**
+ * Prepare tools that are exits: never refused for the country check or the attestation. Selling is an
+ * exit (a sale reduces stock exposure and the cash only goes to the person's own vault or wallet), and
+ * cancelling orders moves nothing.
+ */
+export const EXIT_TOOLS: readonly ToolName[] = ["prepare_sell", "prepare_limit_sell", "prepare_cancel_order"];
+export const isExitTool = (name: unknown): boolean => typeof name === "string" && (EXIT_TOOLS as readonly string[]).includes(name);
 
 /** JSON Schema of a tool's input (draft 2020-12, without the $schema key). */
 export function inputJsonSchema(name: ToolName): Record<string, unknown> {
@@ -321,7 +450,15 @@ function acceptedFor(tool: ToolName): Record<string, unknown> {
   if (fields.includes("buys")) out.buys = LIMITS.buys;
   if (fields.includes("wallet")) out.wallet = "0x followed by 40 hex characters";
   if (fields.includes("topic")) out.topics = AGENT_TOPICS;
-  if (fields.includes("attested")) out.attested = "optional: true once the person confirmed the attestation (never set it for them)";
+  if (fields.includes("attested")) out.attested = isExitTool(tool) ? "not needed: selling is an exit (accepted and ignored)" : "optional: true once the person confirmed the attestation (never set it for them)";
+  if (fields.includes("amount")) out.amount = 'tokens to sell, such as "2" or "0.5" (or percent instead)';
+  if (fields.includes("percent")) out.percent = 'share of the holding, 0.01 to 100, such as 50 or "all" (or amount instead)';
+  if (fields.includes("source")) out.source = ["vault", "wallet"];
+  if (fields.includes("proceedsTo")) out.proceedsTo = ["vault", "wallet"];
+  if (fields.includes("slippageBps")) out.slippageBps = `0 to ${MAX_SELL_SLIPPAGE_BPS} (default ${DEFAULT_SELL_SLIPPAGE_BPS})`;
+  if (fields.includes("limitPrice")) out.limitPrice = `${CASH_SYMBOL} per token, such as "400"`;
+  if (fields.includes("expiresInDays")) out.expiresInDays = `0 to ${MAX_ORDER_EXPIRY_DAYS} (0 or left out: until cancelled)`;
+  if (fields.includes("orderIds")) out.orderIds = "ids from get_orders, or all: true";
   return out;
 }
 
@@ -436,10 +573,12 @@ export function validate(tool: ToolName, args: unknown): Valid | ToolError {
     else input.query = String(a.query);
   }
   if (tool === "explain") take("topic", normalizeTopic(a.topic));
+  if ((SELL_PREPARE_TOOLS as readonly string[]).includes(tool) || tool === "prepare_cancel_order") validateSellFields(tool, a, take, issues, input, interpreted);
   // `attested` goes into the input only, never into `good`: a corrected example must not set it for the person.
   if (allowed.includes("attested") && a.attested !== undefined && a.attested !== null) {
     const v = a.attested === true || a.attested === "true" ? true : a.attested === false || a.attested === "false" ? false : undefined;
     if (v === undefined) issues.push("attested: true once the person confirmed the attestation, or leave it out");
+    else if (isExitTool(tool)) interpreted.push(`attested: ignored (selling is an exit and needs no attestation)`);
     else {
       input.attested = v;
       if (typeof a.attested === "string") interpreted.push(`attested: "${a.attested}" -> ${v}`);
@@ -528,22 +667,56 @@ async function marketCall<T>(fn: () => Promise<T>): Promise<{ data: unknown } | 
 }
 
 /** Where the market data comes from. Same network as SaveEZ itself. */
-const MARKETS_NOTE = `Market data describes ${NET}: every Robinhood stock and ETF token (205), priced by DEX venues and aggregators, with Chainlink reference prices. SaveEZ can buy only the tokens listed in saveezAssets / list_assets; the others are shown to compare.`;
+const MARKETS_NOTE = `Market data describes ${TESTNET_NOTE ? `${MARKET_NET_LABEL}, live prices (SaveEZ on ${NET} buys test tokens, not these)` : NET}: every Robinhood stock and ETF token (205), priced by DEX venues and aggregators, with Chainlink reference prices. SaveEZ can buy only the tokens listed in saveezAssets / list_assets; the others are shown to compare.`;
 
 /** The `explain` text for "network", written here from lib/network.ts. */
 export function networkExplanation(deployed = contractsDeployed().ok): string {
   return [
     `SaveEZ runs on ${NET}, an Ethereum layer 2 where Robinhood's stock and ETF tokens trade. Gas is paid in ETH.`,
-    `Every buy, plan and deposit is counted in ${CASH_SYMBOL} (${CASH.name} by Paxos, ${CASH.decimals} decimals). There is no test network.`,
+    TESTNET_NOTE
+      ? `Every buy, plan and deposit is counted in ${CASH_SYMBOL} (${CASH.name}, ${CASH.decimals} decimals). ${TESTNET_NOTE}`
+      : `Every buy, plan and deposit is counted in ${CASH_SYMBOL} (${CASH.name} by Paxos, ${CASH.decimals} decimals). There is no test network.`,
     `SaveEZ buys ${ASSETS.length} Robinhood stock and ETF tokens (${ACCEPTED_TICKERS.join(", ")}); Markets shows all 205. Crypto is not offered.`,
     launchStatus(deployed),
     JURISDICTION_RULE,
   ].join("\n");
 }
 
-/** Topic text: "network" is written here; the others come from the chat assistant's explanations. */
+/** The `explain` text for "selling", written here from lib/sell.ts (the chat text may lag behind). */
+export function sellingExplanation(): string {
+  return [
+    `Selling on SaveEZ (${NET}) goes through the SaveEZ SellRouter: no owner, no SaveEZ fee. Only the person sells their own tokens, and the ${CASH_SYMBOL} goes only to their own vault or wallet.`,
+    `Sell now (prepare_sell): the sale must get at least the Chainlink reference value minus the exchange fee minus a price limit (1% by default, at most 10%), or it reverts.`,
+    `Limit sell (prepare_limit_sell): ${LIMIT_NOTE} The SaveEZ keeper fills it when the price is reached, unless the person switches it off; at most ${MAX_OPEN_ORDERS} open orders, expiry up to ${MAX_ORDER_EXPIRY_DAYS} days. get_orders lists them, prepare_cancel_order cancels them (always allowed).`,
+    `Selling is an exit, like withdrawing and repaying: selling, limit orders and cancelling are never blocked by the country check or the attestation.`,
+    `Selling from the vault needs a one-time switch in the person's own vault (EmployeeVault.setSellRouter), a standing permission for the deployed SellRouter only, which the person can switch off on the Sell page. Stock locked as loan collateral is never sold.`,
+    MARKET_CLOSED_NOTE,
+    `Borrowing ${CASH_SYMBOL} against an asset instead of selling keeps the position.`,
+    ...(contractsDeployed().ok && SELL_ROUTER ? [] : [SELL_NOT_DEPLOYED]),
+  ].join(" ");
+}
+
+/**
+ * Account types and the business side, for agents. Registration and team lists live in the SaveEZ
+ * account database (off chain) and are done in the app with a wallet sign-in; the agent API cannot
+ * do them. Paying people is on chain (Payroll) and never needs the database.
+ */
+export function businessExplanation(): string {
+  return [
+    `After connecting a wallet and confirming the jurisdiction self-attestation on /start, each person chooses an account: Individual (invest on a schedule from their own wallet) or Business.`,
+    `Business has two sides. "I run the business": the owner registers the business (a name, a short description, optionally a website, the industry, a team size range and a preferred payday rhythm), funds a ${CASH_SYMBOL} treasury in the Payroll contract, adds the team by SaveEZ ID or wallet address with a salary per payday, and pays once or on a recurring schedule. "I get paid by a business": the person shares their SaveEZ ID (EZ- and 8 characters) with the employer, accepts or declines the team invitation, claims each payday and can send a share of it into their vault.`,
+    `Business profiles, SaveEZ IDs, team lists and invitations are kept in the SaveEZ account database, off chain, behind a wallet sign-in (one free signature). They are done in the app at /start and /employer, not through this API. A site without the database still runs payroll on chain; it only cannot save profiles or team lists. Names are typed by the business and not checked by SaveEZ.`,
+    `Being paid never needs an invitation: a business can pay any wallet. Accepting only lets that business see the days the person checks in. A recurring schedule keeps the team it was started with; changing the team list does not change a running schedule.`,
+    `No fee is ever charged on salary paid out. Investing a share of each payday counts as a recurring buy (SIP fee); a one-time share is free.`,
+  ].join(" ");
+}
+
+/** Topic text: "network", "xp" and "business" are written here (xp from lib/game.ts); the others come from the chat assistant's explanations. */
 export function explainText(topic: string): string {
+  if (topic === "business") return businessExplanation();
   if (topic === "network") return networkExplanation();
+  if (topic === "xp") return xpExplanationText();
+  if (topic === "selling") return sellingExplanation();
   return cashLabel(own(EXPLANATIONS as Record<string, string>, topic) ?? "");
 }
 
@@ -556,6 +729,13 @@ const UNKNOWN_TOOL_ALIASES: ReadonlyMap<string, ToolName> = new Map(Object.entri
   price: "get_quote",
   get_price: "get_quote",
   portfolio: "get_portfolio",
+  progress: "get_progress",
+  xp: "get_progress",
+  get_xp: "get_progress",
+  level: "get_progress",
+  get_level: "get_progress",
+  badges: "get_progress",
+  get_badges: "get_progress",
   buy: "prepare_buy",
   prepare_purchase: "prepare_buy",
   sip: "prepare_sip_plan",
@@ -565,6 +745,20 @@ const UNKNOWN_TOOL_ALIASES: ReadonlyMap<string, ToolName> = new Map(Object.entri
   deposit: "prepare_deposit",
   earn: "prepare_deposit",
   prepare_earn: "prepare_deposit",
+  sell: "prepare_sell",
+  market_sell: "prepare_sell",
+  prepare_market_sell: "prepare_sell",
+  limit_sell: "prepare_limit_sell",
+  limit_order: "prepare_limit_sell",
+  prepare_limit_order: "prepare_limit_sell",
+  place_order: "prepare_limit_sell",
+  cancel: "prepare_cancel_order",
+  cancel_order: "prepare_cancel_order",
+  cancel_orders: "prepare_cancel_order",
+  prepare_cancel_orders: "prepare_cancel_order",
+  orders: "get_orders",
+  open_orders: "get_orders",
+  list_orders: "get_orders",
 } satisfies Record<string, ToolName>));
 
 /** True for the tools that prepare transactions (and so count against the prepare_* limit). */
@@ -596,8 +790,9 @@ export function restrictedError(geo: AgentGeo): ToolError {
   }
   return toolError("restricted_jurisdiction", geo.message ?? "SaveEZ cannot offer tokenized stocks where this request comes from.", {
     jurisdiction: geoEcho(geo),
-    availableNow: MARKET_TOOLS,
-    hint: `Read-only tools still work. Do not help this person buy Robinhood stock tokens another way and do not suggest a VPN. ${JURISDICTION_RULE}`,
+    // Read tools plus the exits: selling and cancelling orders are never refused for the country.
+    availableNow: [...MARKET_TOOLS, ...EXIT_TOOLS],
+    hint: `Read-only tools still work, and so does selling (prepare_sell, prepare_limit_sell, prepare_cancel_order: exits are never refused). Do not help this person buy Robinhood stock tokens another way and do not suggest a VPN. ${JURISDICTION_RULE}`,
   });
 }
 
@@ -610,12 +805,13 @@ export async function runTool(name: string, args: unknown, deps: AgentDeps, opts
   if (!(TOOL_NAMES as string[]).includes(name)) return unknownToolError(name);
   const tool = name as ToolName;
   // Who may buy comes first: a blocked country gets no transaction work at all (read tools stay open).
-  if (isPrepareTool(tool) && opts.geo?.blocked) return restrictedError(opts.geo);
+  // Exits (prepare_sell, prepare_limit_sell, prepare_cancel_order) are never refused for the country.
+  if (isPrepareTool(tool) && !isExitTool(tool) && opts.geo?.blocked) return restrictedError(opts.geo);
   const v = validate(tool, args);
   if ("ok" in v) {
     // Before launch, say so next to the input problems, so a corrected call is not a surprise.
     const deployed = contractsDeployed();
-    if ((isPrepareTool(tool) || tool === "get_portfolio") && !deployed.ok && v.code === "invalid_input") return { ...v, hint: `Even a corrected call answers not_deployed until launch: ${deployed.reason}` };
+    if ((isPrepareTool(tool) || tool === "get_portfolio" || tool === "get_progress" || tool === "get_orders") && !deployed.ok && v.code === "invalid_input") return { ...v, hint: `Even a corrected call answers not_deployed until launch: ${deployed.reason}` };
     return v;
   }
   const { input, interpreted } = v;
@@ -693,20 +889,20 @@ export async function runTool(name: string, args: unknown, deps: AgentDeps, opts
         ...untrusted(["summary.byIssuer", "summary.byVenue", "aggregate"]),
       });
     }
-    case "explain":
-      return ok({ ...echo, topic: input.topic, text: explainText(input.topic as string) });
+    case "explain": {
+      const topic = input.topic as string;
+      // "xp" also carries the rules as data, so an agent never has to parse the text.
+      return ok({ ...echo, topic, text: explainText(topic), ...(topic === "xp" ? { xp: xpGuide(), rulesUrl: `${site}/xp` } : {}) });
+    }
     case "get_portfolio":
       return portfolio(input.wallet as string, deps, site);
+    case "get_progress":
+      return progress(input.wallet as string, deps, site, nowSec);
     case "prepare_buy":
     case "prepare_sip_plan":
     case "prepare_deposit": {
       // The person said no (attested: false): nothing is prepared.
-      if (input.attested === false) {
-        return toolError("refused", "The person has not confirmed that they are not a US person and not in a restricted country, so SaveEZ prepares nothing for them.", {
-          availableNow: MARKET_TOOLS,
-          hint: `${ATTESTATION_RULE} Do not retry another way.`,
-        });
-      }
+      if (input.attested === false) return attestationRefused();
       const deployed = contractsDeployed();
       if (!deployed.ok) return notDeployedError(deployed.reason);
       let action: "buy" | "recurring_buy" | "earn";
@@ -726,7 +922,28 @@ export async function runTool(name: string, args: unknown, deps: AgentDeps, opts
       if (!intent.ok) return toolError("invalid_input", "Invalid input.", { issues: intent.issues.map((i) => `${i.path === "usdc" ? "usdg" : i.path}: ${i.code}`), accepted: acceptedFor(tool), example: exampleFor(tool, {}) });
       return (await prepare(intent.intent as AgentIntent, input.wallet as string, deps.chain, nowSec, { site, interpreted, tool, attested: input.attested === true })) as ToolResult;
     }
+    case "get_orders":
+    case "prepare_sell":
+    case "prepare_limit_sell":
+    case "prepare_cancel_order": {
+      // Selling is an exit: `attested` is accepted and ignored here, so false never stops a sale.
+      const deployed = contractsDeployed();
+      if (!deployed.ok) return notDeployedError(deployed.reason);
+      if (!SELL_ROUTER) return notDeployedError(SELL_NOT_DEPLOYED);
+      if (tool === "get_orders") return getOrdersTool(input.wallet as string, deps.chain, nowSec, site);
+      if (tool === "prepare_cancel_order") return prepareCancelTool({ wallet: input.wallet as string, orderIds: input.orderIds as string[] | undefined, all: input.all === true }, deps.chain, nowSec, site, interpreted);
+      if (!input.asset) return unknownTickerError(tool);
+      return prepareSellTool(tool, input as unknown as SellInput, deps.chain, nowSec, site, interpreted);
+    }
   }
+}
+
+/** The person said no (attested: false): nothing is prepared. */
+function attestationRefused(): ToolError {
+  return toolError("refused", "The person has not confirmed that they are not a US person and not in a restricted country, so SaveEZ prepares nothing for them.", {
+    availableNow: MARKET_TOOLS,
+    hint: `${ATTESTATION_RULE} Do not retry another way.`,
+  });
 }
 
 function unknownTickerError(tool: ToolName): ToolError {
@@ -870,5 +1087,90 @@ async function portfolio(walletInput: string, deps: AgentDeps, site: string): Pr
     holdings,
     viewUrl: `${site}/dashboard?view=${w}`,
     note: `Public on-chain data for this address. Amounts ending in Usdg are ${CASH_SYMBOL} (fields ending in Usdc are the same values under their old names). Token amounts are in token units; USD values use the on-chain Chainlink price. viewUrl opens the same portfolio read-only in the SaveEZ app.`,
+  });
+}
+
+/** What get_progress cannot see without new contract calls, and the badge each one affects. */
+const PROGRESS_NOT_READ: readonly { what: string; detail: string; badge?: string }[] = [
+  {
+    what: "Gift boxes",
+    detail: "sent or opened gift boxes are read by the SaveEZ app from GiftBox events, not by the agent API, so the Generous badge is listed in `badges.notChecked` and its XP is not counted here.",
+    badge: "gifter",
+  },
+  {
+    what: "Payday share plans",
+    detail: "a payday share set up through Payroll counts as one active plan in the app (and can unlock Autopilot); the agent API reads SipRouter plans only, so it is not counted here.",
+  },
+];
+
+/**
+ * get_progress: the app's XP rules (lib/game.ts gameState, streakFor) applied to the same chain read as
+ * get_portfolio (walletState: planOf already returns runsDone and lastBuyAt). No extra contract call.
+ * Inputs mirror useGameInput in components/app/progress-card.tsx: assets with a vault balance (free or
+ * locked), active SipRouter plans, lifetime recurring buys, the best plan's streak, vault value (assets
+ * at the Chainlink price plus idle and earning USDG) and whether USDG is earning.
+ */
+async function progress(walletInput: string, deps: AgentDeps, site: string, nowSec: number): Promise<ToolResult> {
+  const deployed = contractsDeployed();
+  if (!deployed.ok) return notDeployedError(`${deployed.reason} get_progress opens at launch too; explain { "topic": "xp" } explains the XP rules now.`);
+  const w = normalizeWallet(walletInput);
+  if (!w) return toolError("invalid_input", "That wallet address is not valid.", { issues: [`wallet: ${walletProblem(walletInput) ?? "invalid"}`], example: exampleFor("get_progress", {}) });
+  let s;
+  try {
+    s = await deps.chain.walletState(w);
+  } catch {
+    return toolError("chain_unavailable", `Could not read ${NETWORK_INFO.name} right now. Try again in a moment.`);
+  }
+  const held = s.positions.filter((p) => p.idle + p.collateral > 0n);
+  const plans = s.positions.map((p) => {
+    const runs: PlanRuns = { active: !!p.recurring, runsDone: p.runsDone ?? 0, lastBuyAt: p.lastBuyAt ?? 0, interval: p.recurring?.interval ?? 0, nextBuyAt: p.recurring?.nextBuyAt ?? 0 };
+    return { p, runs };
+  });
+  const streak = streakFor(
+    plans.map((x) => x.runs),
+    nowSec,
+  );
+  const best = streak > 0 ? plans.find((x) => planStreak(x.runs, nowSec) === streak)?.p : undefined;
+  const assetsValue = held.reduce((n, p) => n + (p.price ? assetValue(p.idle + p.collateral, p.price, p.asset.decimals) : 0n), 0n);
+  const earning = s.earning?.balance ?? 0n;
+  const input: GameInput = {
+    assetsHeld: held.length,
+    activePlans: s.positions.filter((p) => p.recurring).length,
+    sipRuns: s.positions.reduce((n, p) => n + (p.runsDone ?? 0), 0),
+    streak,
+    // USD to the cent: cash amounts have 6 decimals.
+    vaultUsd: Math.round(Number(assetsValue + earning + s.vaultUsdc) / 10_000) / 100,
+    // Not read here (PROGRESS_NOT_READ): counted as none, never guessed.
+    gifts: 0,
+    borrowed: s.positions.some((p) => p.debt > 0n),
+    earning: earning > 0n,
+  };
+  const g = gameState(input);
+  const notChecked = new Set(PROGRESS_NOT_READ.flatMap((n) => (n.badge ? [n.badge] : [])));
+  const card = (b: (typeof BADGES)[number]) => ({ id: b.id, name: b.name, how: b.how });
+  const counts: Record<(typeof XP_RULES)[number]["key"], number> = { perAsset: input.assetsHeld, perPlan: input.activePlans, perRun: input.sipRuns, perStreak: input.streak, perBadge: g.earned.length };
+  const toGo = Math.max(0, g.ceil - g.xp);
+  return ok({
+    wallet: w,
+    hasVault: !!s.vault,
+    summary: `${w} on ${NETWORK_INFO.name}: level ${g.level} (${g.title}), ${g.xp} XP, ${toGo} XP to level ${g.level + 1}. Streak: ${streak} buy${streak === 1 ? "" : "s"} in a row${best ? ` (${baseTicker(best.asset)} plan)` : ""}. Badges: ${g.earned.length} of ${BADGES.length} unlocked.`,
+    level: g.level,
+    title: g.title,
+    xp: g.xp,
+    levelStartsAt: g.floor,
+    nextLevel: { level: g.level + 1, title: titleFor(g.level + 1), startsAt: g.ceil, xpToGo: toGo },
+    progressPercent: Math.round(g.progress * 100),
+    streak: { buysInARow: streak, bestPlan: best ? baseTicker(best.asset) : null, graceDays: STREAK_GRACE_DAYS },
+    xpBreakdown: XP_RULES.map((r) => ({ source: r.per, count: counts[r.key], xpEach: r.xp, xp: counts[r.key] * r.xp })),
+    badges: {
+      earned: g.earned.map(card),
+      locked: g.locked.filter((b) => !notChecked.has(b.id)).map(card),
+      notChecked: g.locked.filter((b) => notChecked.has(b.id)).map(card),
+    },
+    counted: { assetsHeld: input.assetsHeld, activePlans: input.activePlans, sipRuns: input.sipRuns, streak: input.streak, vaultUsd: input.vaultUsd, earning: input.earning },
+    notRead: PROGRESS_NOT_READ.map((n) => `${n.what}: ${n.detail}`),
+    rulesUrl: `${site}/xp`,
+    viewUrl: `${site}/dashboard?view=${w}`,
+    note: `Worked out with the SaveEZ app's own XP rules from public on-chain data for this address; nothing is stored and nothing can be bought. XP rewards habits, not amounts. Full rules: explain { "topic": "xp" } or ${site}/xp.`,
   });
 }

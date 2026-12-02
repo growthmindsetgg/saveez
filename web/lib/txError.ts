@@ -1,5 +1,5 @@
-import { BaseError, ContractFunctionRevertedError, decodeErrorResult, ExecutionRevertedError, type Abi } from "viem";
-import { giftBoxAbi, payrollAbi, priceGuardAbi, routerAbi, vaultAbi } from "./abis.ts";
+import { BaseError, ContractFunctionRevertedError, decodeErrorResult, ExecutionRevertedError, parseAbi, type Abi } from "viem";
+import { giftBoxAbi, payrollAbi, priceGuardAbi, routerAbi, sellRouterAbi, vaultAbi } from "./abis.ts";
 
 /**
  * Plain words for a failed or refused transaction. Shared by useTx (when a step fails) and the chat
@@ -15,6 +15,8 @@ const KNOWN: Record<string, string> = {
   BadInterval: "That payday rhythm is shorter than this network allows.",
   BpsTooHigh: "The shares add up to more than 100%.",
   TooManyAllocations: "You can split a salary across at most 6 assets.",
+  // Testnet tUSDG faucet (lib/testnet-faucet.ts): one claim per wallet per day.
+  FaucetCooldown: "This wallet already got free test USDG today. You can ask again once a day.",
   // Price guard (recurring buys and the payroll emergency buy, audit L-06). Calm on purpose: nothing is lost.
   StalePrice: "The reference price for this asset is older than allowed right now, usually because its market is closed. Nothing was bought and nothing is lost: the buy can run once a fresh price arrives.",
   SequencerDown: "The network is paused for a moment. Buys wait until it is running again. Nothing was bought and nothing is lost.",
@@ -26,7 +28,7 @@ const KNOWN: Record<string, string> = {
   // Delta audit D-C-06: an emergency rule needs room to fill.
   EmergencySlippageTooLow: "The emergency rule needs a price limit of at least 0.5%, or the buy could never go through.",
   // SipRouter v2
-  NotExecutor: "Only you, the SaveEZ keeper (if you allow it) or an executor you approved can run this buy.",
+  NotExecutor: "Only you, the SaveEZ keeper (if you allow it) or an executor you approved can run this buy or fill this order.",
   BadBuyCount: "Choose between 1 and 520 buys.",
   BadSlippage: "The price limit can be at most 10%.",
   BadFirstBuy: "The first buy can be at most 31 days away.",
@@ -55,8 +57,20 @@ const KNOWN: Record<string, string> = {
   NotRecipient: "Only the person the gift is for can do that.",
   NotSender: "Only the sender can take this gift back.",
   Expired: "This gift has expired. It goes back to the sender.",
-  NotExpired: "This gift has not expired yet.",
+  NotExpired: "This has not expired yet.",
   BuyFailed: "One part of the gift could not be bought right now. Try again later.",
+  // SellRouter (market sells and limit sell orders) and the vault's sell switch
+  NoVault: "You have no vault yet, so there is nothing in it to sell.",
+  RouterNotApproved: "Selling is switched off for your vault. Switch it on first, then try again.",
+  NotSellRouter: "Selling is switched off for this vault, so nothing was sold.",
+  TooManyOpenOrders: "You have 50 open orders, the most allowed. Cancel one first.",
+  NotOrderOwner: "Only the person who placed this order can cancel it.",
+  NotOpen: "This order is already filled, cancelled or expired.",
+  OrderHasExpired: "This order has expired. Clean it up to close it.",
+  BelowMinimum: "The exchange would pay less than your minimum, so nothing was sold. Try again, or allow a slightly lower price.",
+  BadTransfer: "The token did not move as expected, so nothing was sold.",
+  PartialFill: "The exchange could not take the whole amount, so nothing was sold. Try a smaller amount.",
+  PageTooLarge: "That list is too long to read at once.",
 };
 
 /**
@@ -84,7 +98,10 @@ export const OTHER_CONTRACT_REFUSED = "The contract refused this transaction. No
  * these to every call so viem can name them (see withKnownErrors), and revertName decodes raw data with them.
  */
 const seen = new Set<string>();
-export const KNOWN_ERRORS_ABI = [priceGuardAbi, routerAbi, payrollAbi, vaultAbi, giftBoxAbi]
+/** Errors of the swap adapter a sale or buy goes through (not in any generated ABI the app imports). */
+const ADAPTER_ERRORS_ABI = parseAbi(["error SlippageExceeded(uint256 out, uint256 minOut)", "error PartialFill()"]);
+
+export const KNOWN_ERRORS_ABI = [priceGuardAbi, routerAbi, payrollAbi, vaultAbi, giftBoxAbi, sellRouterAbi, ADAPTER_ERRORS_ABI]
   .flatMap((abi) => (abi as readonly { type: string; name?: string; inputs?: readonly { type: string }[] }[]).filter((x) => x.type === "error"))
   .filter((x) => {
     const sig = `${x.name}(${(x.inputs ?? []).map((i) => i.type).join(",")})`;

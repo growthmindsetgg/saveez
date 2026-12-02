@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { erc20Abi } from "viem";
 import { usePublicClient } from "wagmi";
 import { hasAttested } from "./attestation";
+import { JURISDICTION_ENFORCED } from "./network";
 import { checkTxEligibility, type EligibilityBlock, type GeoResult, type RawCall } from "./tx-eligibility";
 
 /** Same cache key and answer as useGeo (components/geo-notice.tsx), so the notice and the gate share one fetch. */
@@ -29,6 +30,8 @@ export function useTxEligibility() {
     (calls: readonly RawCall[], account: string | undefined): Promise<EligibilityBlock | null> =>
       checkTxEligibility(calls, {
         account,
+        // False only on the Robinhood Chain testnet (test tokens, not securities): nothing is blocked there.
+        enforced: JURISDICTION_ENFORCED,
         attested: (a) => hasAttested(a),
         geo: () => queryClient.fetchQuery({ queryKey: GEO_KEY, queryFn: fetchGeo, staleTime: 60_000 }),
         allowance:

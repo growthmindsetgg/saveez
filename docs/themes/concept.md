@@ -25,7 +25,7 @@ Built only from Robinhood stock and ETF tokens on Robinhood Chain (`web/lib/them
 | Big tech core | AAPL, AMZN, GOOGL, MSFT, META |
 | Future movers | TSLA, SPCX (SPCX is risk bucket only) |
 | Steady core | SPY, QQQ, SGOV |
-| Real assets | SLV, USO (risk bucket only), GLD (preview) |
+| Commodities | SLV, USO (risk bucket only), GLD (preview) |
 | Crypto-linked stocks | Coinbase (COIN), Circle (CRCL), Strategy (MSTR, risk bucket only). No crypto itself |
 | Cash cushion | USDG |
 | Locked cards | Healthcare, clean energy, global stocks | 

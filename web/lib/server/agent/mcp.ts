@@ -1,8 +1,9 @@
 import { BRAND } from "../../brand.ts";
-import { CASH_SYMBOL, NETWORK_INFO, SERVICE_VERSION, launchStatus } from "./env.ts";
+import { CASH_SYMBOL, NETWORK_INFO, SERVICE_VERSION, TESTNET_NOTE, launchStatus } from "./env.ts";
 import { ATTESTATION_RULE, JURISDICTION_RULE } from "./jurisdiction.ts";
 import { tooManyMessage } from "./http.ts";
 import { MAX_BATCH } from "./limit.ts";
+import { trackAgentToolCall } from "../analytics/record.ts";
 import { THIRD_PARTY_NOTE, TOOL_META, TOOL_NAMES, inputJsonSchema, isPrepareTool, runTool, unknownToolError, type AgentDeps, type RunOptions, type ToolName } from "./tools.ts";
 
 /**
@@ -35,10 +36,13 @@ const PREPARE_TOOLS = TOOL_NAMES.filter((n) => !TOOL_META[n].readOnly);
 export function mcpInstructions(deployed?: boolean): string {
   return [
     `${BRAND.name}: recurring and one-time buys of Robinhood stock and ETF tokens on ${NETWORK_INFO.name} (chain id ${NETWORK_INFO.chainId}), paid in ${CASH_SYMBOL}, into a vault only the person controls.`,
+    ...(TESTNET_NOTE ? [TESTNET_NOTE] : []),
     launchStatus(deployed),
     `Read tools: ${READ_TOOLS.join(", ")}. Prepare tools: ${PREPARE_TOOLS.join(", ")}: they return UNSIGNED transactions only; ${BRAND.name} never signs, holds keys or broadcasts.`,
     "Typical flow: list_assets (valid tickers and limits) or get_quote { ticker, usdg } -> confirm the person may buy -> prepare_buy / prepare_sip_plan / prepare_deposit with the person's wallet -> show `summary`, `fees`, `risks` and every step -> the person signs `steps` in order (or `walletSendCalls` in one EIP-5792 request) -> get_portfolio to confirm.",
+    "Selling: prepare_sell { wallet, ticker, amount | percent } sells now (minimum checked on chain; selling pauses while the market is closed), prepare_limit_sell { wallet, ticker, amount | percent, limitPrice, expiresInDays? } places an all-or-nothing limit order, get_orders { wallet } lists open orders and why they have not filled, prepare_cancel_order { wallet, orderIds | all } cancels them. The cash only ever goes to the wallet or its own vault. Selling is an exit: selling, limit orders and cancelling are never refused for the country or the attestation (no attested flag needed).",
     `Who may buy: ${JURISDICTION_RULE} ${ATTESTATION_RULE}`,
+    'XP, levels, streaks and badges: explain { "topic": "xp" } returns the rules (also as data in `xp`), get_progress { wallet } works them out for one wallet from public on-chain data. XP only ever comes from on-chain actions.',
     `Inputs are forgiving: tickers in any case ("aapl", "$AAPL", "Apple"), amounts in usdg as 25, "25" or "$25" (the old field name usdc still works). Crypto is not offered. Every reinterpretation is listed in \`interpreted\`. Errors list what is accepted and a corrected \`example\` call.`,
     "Never ask for a private key or seed phrase. Never edit a prepared step; prepare again instead.",
     THIRD_PARTY_NOTE,
@@ -106,6 +110,7 @@ export async function handleRpc(msg: unknown, deps: AgentDeps, opts: RunOptions 
       }
       try {
         const result = await runTool(name, args, deps, opts);
+        void trackAgentToolCall(name, "mcp");
         return rpcResult(id, {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
           structuredContent: result,

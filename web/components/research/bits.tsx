@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { AssetIcon, Badge, InfoTip, Notice, cx } from "@/components/ui";
+import { AssetIcon, Badge, InfoTip, LabelTip, Notice, cx } from "@/components/ui";
 import { ASSETS } from "@/lib/contracts";
 import type {
   Certainty,
@@ -88,7 +88,7 @@ export const useWeekly = () => useLoad(() => getWeekly(), "weekly");
 
 const TABS = [
   { href: "/research", label: "Weekly report" },
-  { href: "/themes", label: "My themes" },
+  { href: "/themes", label: "Themes" },
   { href: "/research/portfolio", label: "Portfolio check" },
   { href: "/research/plans", label: "Plans" },
 ];
@@ -113,10 +113,11 @@ export function ResearchTabs() {
               href={t.href}
               aria-current={active(t.href) ? "page" : undefined}
               className={cx(
-                "inline-flex min-h-11 items-center whitespace-nowrap rounded-[10px] border-2 px-3.5 text-[13px] font-bold transition-colors duration-150 sm:min-h-9",
+                // Flat nav: the current section is ink on sunken, never chartreuse (docs/DESIGN.md section 2).
+                "inline-flex min-h-11 items-center whitespace-nowrap rounded-md border px-3.5 text-small font-semibold transition-colors duration-150 sm:min-h-9",
                 active(t.href)
-                  ? "border-outline bg-brand text-on-brand shadow-hard-1"
-                  : "border-transparent text-ink-soft hover:border-outline hover:bg-popover hover:text-ink",
+                  ? "border-line bg-sunken text-ink"
+                  : "border-transparent text-muted hover:bg-hover hover:text-ink",
               )}
             >
               {t.label}
@@ -148,7 +149,7 @@ export function SampleBanner({
   return (
     <div
       role="status"
-      className="flex items-start gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-warn-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-warn"
+      className="flex items-start gap-2.5 rounded-lg border border-current/20 bg-warn-soft px-3.5 py-3 text-small text-warn"
     >
       <Badge tone="warn">Sample data</Badge>
       {children ? (
@@ -170,9 +171,9 @@ export function BetaBanner({ show = true }: { show?: boolean }) {
   return (
     <div
       role="note"
-      className="flex items-start gap-2.5 rounded-[12px] border-2 border-outline bg-popover px-3.5 py-2.5 text-[13px] leading-relaxed text-ink-soft"
+      className="flex items-start gap-2.5 rounded-lg border border-line bg-sunken px-3.5 py-3 text-small text-ink-soft"
     >
-      <Badge tone="brand">Beta</Badge>
+      <Badge>Beta</Badge>
       <span>
         {BETA_LABEL.replace(/^Beta: (.)/, (_, c: string) => c.toUpperCase())}
       </span>
@@ -182,7 +183,7 @@ export function BetaBanner({ show = true }: { show?: boolean }) {
 
 export function Disclaimer({ className = "" }: { className?: string }) {
   return (
-    <p className={cx("text-xs leading-relaxed text-muted", className)}>
+    <p className={cx("max-w-[68ch] text-caption text-muted", className)}>
       {/* The shared wording, with its first sentence picked out. */}
       <span className="font-medium text-warn">
         {RESEARCH_DISCLAIMER.split(". ")[0]}.
@@ -192,9 +193,13 @@ export function Disclaimer({ className = "" }: { className?: string }) {
   );
 }
 
-/** Marks text written by the model. */
+/** Marks text written by the model. Neutral, not chartreuse: it is a label, not a call to act. */
 export function AiLabel() {
-  return <Badge tone="brand">AI analysis</Badge>;
+  return (
+    <span title="Written by an AI model from the cited facts. It can be wrong." className="inline-flex">
+      <Badge>AI-written</Badge>
+    </span>
+  );
 }
 
 /** Marks numbers made by code, each with a source and time. */
@@ -235,7 +240,7 @@ export const fmtPct = (x: number, signed = false) =>
 
 export function AsOf({ at, label = "As of" }: { at: string; label?: string }) {
   return (
-    <span className="text-xs text-muted">
+    <span className="text-caption text-muted">
       {label} <time dateTime={at}>{fmtTime(at)}</time>
     </span>
   );
@@ -292,16 +297,16 @@ export function ConvictionMeter({
   const n = CONF_N[conviction];
   return (
     <span
-      className="inline-flex items-center gap-1.5 text-xs text-muted"
+      className="inline-flex items-center gap-1.5 text-caption text-muted"
       role="img"
       aria-label={`${label} ${conviction}`}
     >
-      <span aria-hidden className="inline-flex gap-[3px]">
+      <span aria-hidden className="inline-flex gap-0.5">
         {[1, 2, 3].map((i) => (
           <i
             key={i}
             className={cx(
-              "h-2.5 w-1.5 rounded-[2px]",
+              "h-2.5 w-1.5 rounded-xs",
               i <= n ? "bg-ink-soft" : "bg-press",
             )}
           />
@@ -374,7 +379,7 @@ export function LevelsRow({
     <div
       className={cx(
         "flex flex-wrap items-center gap-x-4 gap-y-1",
-        compact ? "text-xs" : "text-[13px]",
+        compact ? "text-caption" : "text-small",
       )}
     >
       <span className="whitespace-nowrap">
@@ -447,7 +452,7 @@ export function CertaintyBadge({ certainty }: { certainty?: string }) {
 /** One fact with its value, source (linked when there is a link) and time. */
 export function FactLine({ fact }: { fact: Fact }) {
   return (
-    <li className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs text-muted">
+    <li className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-caption text-muted">
       <CertaintyBadge certainty={fact.certainty} />
       <span className="text-ink-soft">{fact.label}:</span>
       <span className="font-medium tabular-nums text-ink">
@@ -486,12 +491,12 @@ export function CitedFacts({ ids, facts }: { ids: string[]; facts: Fact[] }) {
   if (cited.length === 0) return null;
   return (
     <details className="group mt-1.5">
-      <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 text-xs text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-caption text-muted hover:text-ink sm:min-h-8 [&::-webkit-details-marker]:hidden">
         <Badge tone="neutral">Data</Badge>
         <span>
           {cited.length} {cited.length === 1 ? "source" : "sources"}
         </span>
-        <span aria-hidden className="transition-transform group-open:rotate-90">
+        <span aria-hidden className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none">
           ›
         </span>
       </summary>
@@ -515,12 +520,13 @@ export function ReasonList({
   empty?: string;
 }) {
   if (items.length === 0)
-    return <p className="text-[13px] text-muted">{empty}</p>;
+    return <p className="text-small text-muted">{empty}</p>;
   return (
     <ul className="divide-y divide-line-soft">
       {items.map((r, i) => (
         <li key={i} className="py-3 first:pt-0 last:pb-0">
-          <p className="text-[13px] leading-relaxed text-ink">{r.text}</p>
+          {/* Body text at a readable measure, like a printed research note. */}
+          <p className="max-w-[68ch] text-body text-ink">{r.text}</p>
           <CitedFacts ids={r.factIds} facts={facts} />
         </li>
       ))}
@@ -528,23 +534,104 @@ export function ReasonList({
   );
 }
 
-/** A small heading row inside a card: title, then the AI or Data label. */
+/** A small heading row inside a card or part: title, then the AI or Data label. */
 export function SubHead({
   children,
   ai = false,
   data = false,
   dataTip,
+  level = 3,
 }: {
   children: ReactNode;
   ai?: boolean;
   data?: boolean;
   dataTip?: ReactNode;
+  /** Heading level: 3 under a section heading, 4 inside a part that has its own h3. */
+  level?: 3 | 4;
 }) {
+  const H = level === 4 ? "h4" : "h3";
   return (
-    <div className="mb-2.5 flex flex-wrap items-center gap-2">
-      <h3 className="text-[13px] font-semibold text-ink">{children}</h3>
+    <div className="mb-2 flex flex-wrap items-center gap-2">
+      <H className="text-small font-semibold text-ink">{children}</H>
       {ai && <AiLabel />}
       {data && <DataLabel tip={dataTip} />}
+    </div>
+  );
+}
+
+/**
+ * A section of a research page, like a heading in a printed weekly report: a display heading, the
+ * AI or Data label, an optional dated line, then the content. Cards go inside only where they help
+ * (a table, the view).
+ */
+export function ReportSection({
+  id,
+  title,
+  ai = false,
+  data = false,
+  dataTip,
+  tip,
+  meta,
+  children,
+}: {
+  /** Used for aria-labelledby, so it must be unique on the page. */
+  id: string;
+  title: string;
+  ai?: boolean;
+  data?: boolean;
+  dataTip?: ReactNode;
+  /** A short explanation behind an (i) after the title. */
+  tip?: ReactNode;
+  /** A muted line under the heading, for example the date it was written. */
+  meta?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="min-w-0 pt-2">
+      <div className="mb-4">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2 id={id} className="font-display text-title text-ink">
+            <LabelTip label={title} tip={tip} />
+          </h2>
+          {ai && <AiLabel />}
+          {data && <DataLabel tip={dataTip} />}
+        </div>
+        {meta && <p className="mt-1.5 text-caption text-muted">{meta}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** One part inside a ReportSection: a hairline above, an h3 with its label, then the content. */
+export function ReportPart({
+  title,
+  ai = false,
+  data = false,
+  dataTip,
+  tip,
+  first = false,
+  children,
+}: {
+  title: string;
+  ai?: boolean;
+  data?: boolean;
+  dataTip?: ReactNode;
+  tip?: ReactNode;
+  /** The first part right under the section heading has no hairline above it. */
+  first?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cx("min-w-0", !first && "mt-6 border-t border-line pt-6")}>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className="text-subhead font-semibold text-ink">
+          <LabelTip label={title} tip={tip} />
+        </h3>
+        {ai && <AiLabel />}
+        {data && <DataLabel tip={dataTip} />}
+      </div>
+      {children}
     </div>
   );
 }

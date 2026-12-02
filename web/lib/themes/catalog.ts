@@ -87,9 +87,11 @@ export const THEMES: Theme[] = [
     tickers: ["SPY", "QQQ", "SGOV"],
   },
   {
+    // The id stays "real-assets" (the old name) so anything that stored or linked it keeps working.
+    // Gold (GLD) is a preview only: a buy-once token, never a vault asset, never added to a plan.
     id: "real-assets",
-    name: "Real assets",
-    thesis: "Funds that follow silver, oil and gold prices. Oil swings a lot, so it is kept small.",
+    name: "Commodities",
+    thesis: "Funds that follow silver and oil prices. Oil swings a lot, so it is kept small. Gold is shown as a preview only.",
     tickers: ["SLV", "USO", "GLD"],
   },
   {
