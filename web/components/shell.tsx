@@ -18,7 +18,7 @@ import { RailTestFunds } from "./app/testnet-faucet";
 import { GeoNotice } from "./geo-notice";
 import { GiftBadge } from "./gifts/gift-waiting";
 import { useViewer } from "./providers";
-import { ThemeToggle } from "./theme";
+import { ThemeButton, ThemeToggle } from "./theme";
 import { Button, cx } from "./ui";
 import { SiteNotices } from "./site-notices";
 import { ConnectButton, pickerJustCancelled, SwitchWalletButton, useDisconnectAll } from "./wallet/connect-button";
@@ -1213,6 +1213,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="ml-auto flex shrink-0 items-center gap-2.5">
               {/* First in the group on purpose: it appears after loading and must not push the rest. */}
               {viewer.readOnly && <ReadOnlyChip address={viewer.address} size="full" />}
+              <ThemeButton />
               {isConnected ? <ChainSwitch /> : <WalletButton />}
             </div>
           </header>
@@ -1225,6 +1226,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 {viewer.readOnly && <ReadOnlyChip size="phone" />}
                 <ChainSwitch compact />
                 <NetworkChip short />
+                <ThemeButton />
                 <PhoneMenu groups={groups} />
               </div>
             </div>

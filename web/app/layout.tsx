@@ -4,6 +4,7 @@ import "./globals.css";
 import { JsonLd } from "@/components/agent/json-ld";
 import { WebMcp } from "@/components/agent/webmcp";
 import { Providers } from "@/components/providers";
+import { THEME_BOOT } from "@/lib/theme-boot";
 import { BRAND } from "@/lib/brand";
 
 // One family for the UI, headings and figures (DIRECTION-V3 4.1). Variable weight; tabular figures via tnum.
@@ -56,6 +57,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${sans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        {/* A saved Light or Dark choice, applied before the first paint (components/theme.tsx). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+      </head>
       <body className="min-h-full">
         <a href="#main" className="skip-link">
           Skip to content

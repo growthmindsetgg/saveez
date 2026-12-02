@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { LaunchBanner, LogoMark, TestnetBanner } from "@/components/shell";
 import { SiteNotices } from "@/components/site-notices";
 import { buttonClass, cx } from "@/components/styles";
-import { ThemeToggle } from "@/components/theme";
+import { ThemeButton, ThemeToggle } from "@/components/theme";
 import { BRAND } from "@/lib/brand";
 import { NETWORK_NAME } from "@/lib/network";
 
@@ -74,6 +74,7 @@ export function MarketingHeader({ nav = HOME_NAV }: { nav?: MarketingNavItem[] }
             </nav>
           </div>
           <div className="flex items-center gap-2">
+            <ThemeButton />
             <span className="hidden sm:block">
               <Link href="/dashboard" className={buttonClass("secondary", "sm")}>
                 Open app

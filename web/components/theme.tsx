@@ -1,18 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { THEME_KEY } from "@/lib/theme-boot";
 import { cx } from "./styles";
 
 /**
  * Light, dark, or follow the system.
  *
- * The site follows the operating system through CSS alone, so there is no inline script (it keeps
- * a strict Content Security Policy simple). Choosing Light or Dark here sets data-theme on <html>
- * and remembers it in this browser. Someone who picked the opposite of their system theme may see
- * the system theme for a moment while the page loads.
+ * The site follows the operating system through CSS. Choosing Light or Dark here sets data-theme on
+ * <html> and remembers it in this browser. THEME_BOOT (lib/theme-boot.ts, rendered in <head> by app/layout.tsx) applies a
+ * saved choice before the first paint (lib/theme-boot.ts), so the page never flashes the other theme while it loads. The
+ * Content-Security-Policy already allows inline scripts (lib/security-headers.ts).
  */
 export type ThemeChoice = "system" | "light" | "dark";
-const KEY = "theme";
+const KEY = THEME_KEY;
 /**
  * Phone status bar colours: the canvas token values (--canvas in globals.css, light and dark). Hex on
  * purpose: a <meta name="theme-color"> cannot read a CSS variable. Keep in step with globals.css and
@@ -79,6 +80,46 @@ export function useTheme() {
     window.dispatchEvent(new Event(EVENT));
   }, []);
   return { choice, set };
+}
+
+/** True while the system prefers dark, kept in step with the setting. The server render assumes light. */
+function subscribeSystem(onChange: () => void) {
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+const systemDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
+
+/**
+ * One visible sun or moon button for the headers: flips between light and dark from whatever is showing
+ * now (a "Match system" page flips to the opposite of the system). The three-way control with "Match
+ * system" stays in the account menu and the landing footer. Both icons are in the markup and globals.css
+ * (.theme-flip) shows the right one from the theme itself, so the icon is right before hydration too.
+ */
+export function ThemeButton({ className = "" }: { className?: string }) {
+  const { choice, set } = useTheme();
+  const sysDark = useSyncExternalStore(subscribeSystem, systemDark, () => false);
+  const dark = choice === "dark" || (choice === "system" && sysDark);
+  const label = dark ? "Switch to light theme" : "Switch to dark theme";
+  return (
+    <button
+      type="button"
+      onClick={() => set(dark ? "light" : "dark")}
+      aria-label={label}
+      title={label}
+      className={cx(
+        "theme-flip press-flat inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-soft transition-colors duration-150 hover:bg-hover hover:text-ink sm:h-9 sm:w-9",
+        className,
+      )}
+    >
+      <svg viewBox="0 0 24 24" className="theme-flip-moon h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={ICONS.dark} />
+      </svg>
+      <svg viewBox="0 0 24 24" className="theme-flip-sun h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={ICONS.light} />
+      </svg>
+    </button>
+  );
 }
 
 const ICONS: Record<ThemeChoice, string> = {
