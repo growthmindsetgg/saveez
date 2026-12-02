@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeFunctionData, encodeFunctionData, type Abi } from "viem";
+import { decodeFunctionData, encodeFunctionData, formatUnits, type Abi } from "viem";
 import { routerAbi, vaultAbi } from "../abis.ts";
 import { ADDR, ASSETS, GIFT_BOX, MAX_UINT, SIP_FEE_BPS, ZERO } from "../contracts.ts";
+import { approvalIfNeeded } from "../actions.ts";
+import { vaultBatch } from "../batch.ts";
+import { basketOf, repayAndUnlockCalls, type BorrowPos } from "../borrow-legs.ts";
+import { allowanceKey, classifyCalls, toRaw } from "../tx-eligibility.ts";
+import { withdrawLimit } from "../withdraw-limit.ts";
 import { assetValue, WAD } from "../format.ts";
 import { CASH } from "../network.ts";
 import type { Call } from "../useTx.ts";
@@ -310,7 +315,8 @@ test("earn: vault cash first, approve only the shortfall from the wallet, then v
   assert.deepEqual(fresh.calls.map((x) => x.functionName), ["createVault", "approve", "earn"]);
   assertOnlyMine(fresh.calls);
   refused(buildPlan({ action: "earn", params: { usdc: "10" } }, ctx({ yieldAdapter: "0x0000000000000000000000000000000000000000" })), /not available/);
-  refused(buildPlan({ action: "earn", params: { usdc: "10" } }, ctx()), /not available/);
+  // The factory read failed (undefined): say so, never "not available on this network".
+  refused(buildPlan({ action: "earn", params: { usdc: "10" } }, ctx()), /Could not check/);
   refused(buildPlan({ action: "earn", params: { usdc: "10" } }, ctx({ yieldAdapter: YIELD, walletUsdc: usd(1) })), /from your wallet/);
 });
 
@@ -324,7 +330,9 @@ test("stop earning: all sends MAX to my wallet; a part is checked against the ba
   const part = ok(buildPlan({ action: "stop_earning", params: { usdc: "10.4" } }, c));
   assert.deepEqual(part.calls[0].args, [usd(10.4), ME]);
   refused(buildPlan({ action: "stop_earning", params: { usdc: "10.45" } }, c), /up to 10\.40/);
-  refused(buildPlan({ action: "stop_earning", params: { usdc: "all" } }, ctx({ yieldAdapter: YIELD })), /nothing earning/);
+  // Earning reads that failed (undefined) are never reported as "nothing earning" (red audit C-03).
+  refused(buildPlan({ action: "stop_earning", params: { usdc: "all" } }, ctx({ yieldAdapter: YIELD })), /Could not read your earning balance/);
+  refused(buildPlan({ action: "stop_earning", params: { usdc: "all" } }, ctx({ yieldAdapter: YIELD, earning: { balance: 0n, principal: 0n, feeOwed: 0n } })), /nothing earning/);
   // Not capped: 2,000 USDG earning comes back on one card.
   ok(buildPlan({ action: "stop_earning", params: { usdc: "all" } }, ctx({ yieldAdapter: YIELD, earning: { balance: usd(2000), principal: usd(2000), feeOwed: 0n } })));
 });
@@ -577,7 +585,11 @@ test("balances that could not be read refuse every card (audit C-03)", () => {
 
 test("R2-B09: chat unlock with an unread liquidation limit (0 with stock locked) and a loan open unlocks nothing", () => {
   const c = ctx({ positions: positions({ NVDA: { collateral: shares(1), debt: usd(10), maxDebt: 0n } }) });
-  refused(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "1", unit: "percent" } }, c), /price for NVDA is not available/);
+  // The price is refused with the loan open: the card is the Borrow page's "Repay this loan and unlock", not a dead end.
+  const un = ok(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "1", unit: "percent" } }, c));
+  assert.match(un.title, /Repay your NVDA loan and unlock/);
+  // ...and with too little USDG in the wallet to close the loan, it says so instead.
+  refused(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "1", unit: "percent" } }, { ...c, walletUsdc: usd(1) }), /Not enough USDG in your wallet/);
   // With the limit read, the same small unlock goes through, and health comes from the basket leg.
   const ok2 = ok(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "1", unit: "percent" } }, ctx({ positions: positions({ NVDA: { collateral: shares(1), debt: usd(10), maxDebt: usd(118.75) } }) })));
   assert.ok(ok2.health!.before! > ok2.health!.after!);
@@ -612,4 +624,66 @@ test("R2-B01: chat borrow leaves out a market whose liquidation limit read faile
     borrows.map((b) => b.args[0]),
     [asset("NVDA").token],
   );
+});
+
+// ---- repay and unlock, and withdraw with a loan open (the Borrow page's limit and card)
+
+test("withdraw with a loan open offers free stock plus the unlockable amount (the page's withdrawLimit), nothing more", () => {
+  const nv = asset("NVDA");
+  const pos = { idle: shares(1), collateral: shares(2), debt: usd(100), fee: usd(0.05), maxDebt: usd(1000) };
+  const c = ctx({ positions: positions({ NVDA: pos }) });
+  const lim = withdrawLimit({ idle: pos.idle, collateral: pos.collateral, debt: pos.debt, fee: pos.fee, maxDebt: pos.maxDebt, capBps: 5000n });
+  assert.ok(lim.unlockable > 0n && lim.withdrawable > pos.idle);
+  // Free stock alone is still fine, and more than free but within the limit now works (it was refused before).
+  assert.deepEqual(ok(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "1", unit: "tokens" } }, c)).calls[0].args, [nv.token, shares(1), ME]);
+  const planMore = ok(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: formatUnits(lim.withdrawable, 18), unit: "tokens" } }, c));
+  assert.equal(planMore.calls[0].functionName, "withdraw");
+  assert.ok((planMore.calls[0].args![1] as bigint) > pos.idle);
+  // Percent is of what can come out now.
+  assert.equal(ok(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "100", unit: "percent" } }, c)).calls[0].args![1], lim.withdrawable);
+  // Beyond the limit: refused in plain words, with the amount that can come out.
+  refused(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "3", unit: "tokens" } }, c), /Only .* NVDA can come out now/);
+});
+
+test("withdraw or unlock with a loan open and the price refused: the page's repay-and-unlock card, an exit, approval as the page does it", () => {
+  const nv = asset("NVDA");
+  const loan = { idle: shares(1), collateral: shares(2), debt: usd(100), fee: usd(0.05), maxDebt: 0n };
+  const c = ctx({ positions: positions({ NVDA: loan }) });
+  const bp = basketOf(c.positions as BorrowPos[], c.nowSec).positions.find((x) => x.asset.symbol === "NVDA")!;
+  const page = repayAndUnlockCalls(VAULT, bp, c.nowSec);
+  const want = vaultBatch(VAULT, [...approvalIfNeeded(ADDR.cash, VAULT, page.approve, 0n, "x"), ...page.calls], "x");
+  const sig = (calls: Call[]) => flatten(calls).map((x) => [x.address, x.functionName, x.args]);
+  for (const intent of [
+    { action: "withdraw", params: { asset: "NVDA", amount: "2", unit: "tokens" } },
+    { action: "unlock", params: { asset: "NVDA", amount: "100", unit: "percent" } },
+  ] as const) {
+    const p = ok(buildPlan(intent, c));
+    assert.deepEqual(sig(p.calls), sig(want), intent.action);
+    assert.match(p.title, /Repay your NVDA loan and unlock/);
+    assert.equal(p.calls[0].functionName, "approve");
+    assert.equal(p.calls[0].args?.[1], page.approve);
+    // The unlock is of everything locked, the repay is MAX (the vault takes only what is owed).
+    const inner = flatten(p.calls);
+    assert.deepEqual(inner.slice(-2).map((x) => [x.functionName, x.args]), [["repay", [nv.token, MAX_UINT]], ["removeCollateral", [nv.token, shares(2)]]]);
+    // An exit: no call is an "entry", so the jurisdiction gate never blocks it, with or without the allowance.
+    for (const allowance of [0n, page.approve]) {
+      const kinds = classifyCalls(p.calls.map(toRaw), { account: ME, allowances: new Map([[allowanceKey(ADDR.cash, VAULT), allowance]]) });
+      assert.deepEqual(kinds.filter((k) => k.kind === "entry"), []);
+    }
+    assert.equal(capFor(p.action), undefined);
+    for (const t of [p.title, p.headline, p.fee, p.doneMessage, ...p.notes, ...p.rows.flatMap((r) => [r.label, r.value])]) assert.doesNotMatch(t, /—/);
+  }
+  // Allowance already enough: no approval step, just the vault batch.
+  const enough = ok(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "100", unit: "percent" } }, { ...c, vaultUsdcAllowance: page.approve }));
+  assert.deepEqual(enough.calls.map((x) => x.functionName), ["multicall"]);
+  // Percent is of what can come out now, so 100% withdraws the free stock plainly; so does free stock by amount.
+  assert.deepEqual(ok(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "100", unit: "percent" } }, c)).calls[0].args, [nv.token, shares(1), ME]);
+  const plain = ok(buildPlan({ action: "withdraw", params: { asset: "NVDA", amount: "1", unit: "tokens" } }, c));
+  assert.deepEqual(plain.calls[0].args, [nv.token, shares(1), ME]);
+  // No loan open: no card of this kind (the unlock refusal stays what it was).
+  const none = ctx({ positions: positions({ NVDA: { collateral: shares(2), debt: 0n, maxDebt: 0n } }) });
+  assert.equal(ok(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "100", unit: "percent" } }, none)).title, "Unlock NVDA");
+  // The token's oracle flag counts as a refused price too.
+  const flagged = ctx({ positions: positions({ NVDA: { collateral: shares(2), debt: usd(100), maxDebt: usd(200) } }), oraclePaused: { [nv.token.toLowerCase()]: true } });
+  assert.match(ok(buildPlan({ action: "unlock", params: { asset: "NVDA", amount: "100", unit: "percent" } }, flagged)).title, /Repay your NVDA loan and unlock/);
 });

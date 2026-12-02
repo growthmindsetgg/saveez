@@ -75,3 +75,12 @@ test("diffRows: missing, extra and different wallets, sorted", () => {
   assert.equal(d2.different[0].sameBreakdown, false);
   assert.deepEqual(diffRows(stored, stored), { missing: [], extra: [], different: [] });
 });
+
+test("compareEpoch also checks the cluster flags hash, only when the stored epoch has one", () => {
+  const stored: EpochFacts = { ...facts, flagsHash: "f1" };
+  assert.equal(compareEpoch(stored, { ...facts, flagsHash: "f1" }).ok, true);
+  const bad = compareEpoch(stored, { ...facts, flagsHash: "f2" });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.checks.some((c) => !c.ok && c.name.startsWith("flags hash")));
+  assert.equal(compareEpoch(facts, { ...facts, flagsHash: "f2" }).ok, true, "an epoch stored before the detector existed has no flags hash to compare");
+});

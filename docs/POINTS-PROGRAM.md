@@ -1,6 +1,6 @@
 # SaveEZ weekly points program: research and design
 
-Status: built (rules version 2) and live on testnet. Updated 2 December 2026 after the round 2 audit (R2-D01 to D12): points now need real money moved and kept. Code: web/lib/points (rules, scoring, epochs, hashes), web/lib/server/points (chain reads, job, store, API), web/app/(app)/points, web/scripts/verify-points.mjs.
+Status: built (rules version 3) and live on testnet. Updated 2 December 2026: rules version 2 (round 2 audit R2-D01 to D12: points need real money moved and kept) and version 3 (cluster detection and vault log batching, section 2.11). Code: web/lib/points (rules, scoring, epochs, hashes), web/lib/server/points (chain reads, job, store, API), web/app/(app)/points, web/scripts/verify-points.mjs.
 
 ## 1. Did a points program exist? What happened to it
 
@@ -101,7 +101,7 @@ Points have no cash value, so the aim is a fair leaderboard and clean data, not 
 4. Buy then sell of the same asset by the same address inside 24 hours: the sell scores 0 (the buy already scored). Markets buys are not SaveEZ events, so they are not seen (open item).
 5. Loops net out: borrow repaid in the same week scores once (the repayment); a repayment inside 24 hours of the borrow scores 0; cash taken out of earning the same week does not count; a gift counts only once opened.
 6. Contract and keeper addresses never score (SaveEZ contracts, keeper, fee recipient, `executor` field when not the user).
-7. Cluster flag only, never auto-ban: `flagged=true` hides a wallet from the public leaderboards but keeps its data. It is set by a human; detection is NOT built (SaveEZ events cannot show a funding source), and a recompute never clears the flag.
+7. Cluster flag only, never auto-ban: `flagged=true` hides a wallet's week from the public leaderboards and the all-time total while a person reviews it, and keeps its data and its points. Detection is built (rules version 3, section 2.11): a deterministic heuristic in the weekly job sets the flag with a machine-readable reason, never bans, and never overrides a person's decision (unflag included).
 8. Faucet money: test USDG from the faucet counts on testnet, tagged `chain=46630`, labelled "test" everywhere, kept out of any mainnet total.
 9. Points never move between addresses. There is no claim step, so nothing to phish.
 
@@ -127,7 +127,7 @@ A person who signs an agent-prepared transaction is still a person using an agen
 - Input: `eth_getLogs` for the SaveEZ addresses and event topics in `[from_block, to_block]`, paged in chunks (public RPCs cap ranges; follow the paging used in `web/lib/research/data/onchain.ts`). Vault events are filtered by the list of vault addresses from `VaultCreated`. No `eth_call` at old blocks, so the "historical state is not available" problem does not apply.
 - Pure function `scoreEpoch(events, rules, vaultOwners, agentPrepares) -> rows`. No clock, no randomness, no network. Sort events by `(blockNumber, logIndex)`. Output rows are sorted by address.
 - Verifiable: the epoch row stores `rules_version`, `from_block`, `to_block`, `events_hash` (sha256 of the canonical event list) and `scores_hash` (sha256 of the canonical score list). A script `web/scripts/points-verify.ts <chain> <epoch>` recomputes from any RPC and compares hashes. Agent-assisted tags depend on the prepare log (server data), so the score is split in two numbers: `chain_points` (fully reproducible from logs) and the track label (server data, shown separately). Points never depend on the prepare log.
-- Rules are versioned (`rules_version = 1`). A change applies from the next epoch and old epochs are never rescored.
+- Rules are versioned (`RULES_VERSION` in rules.ts, now 3). A change applies from the next epoch and closed (final) epochs are never rescored. A provisional epoch stored under an older version is simply recomputed by the next run (a provisional epoch is always replaced), and reading progress saved under another version is thrown away. A final epoch scored under version 2 stays as it is: it has no cluster flags and the verify script refuses to check it with version 3 code (old rule sets are not kept), see section 2.11.
 
 ### 2.6 Storage (Supabase)
 
@@ -157,7 +157,7 @@ create table if not exists points_scores (
   track         text not null check (track in ('person','agent')),
   agent_share   numeric(4,3) not null default 0,
   breakdown     jsonb not null,           -- per category: count, usd, points
-  flagged       boolean not null default false,
+  flagged       boolean not null default false,   -- under review (cluster detector or a person), see 2.11
   primary key (chain_id, epoch, wallet)
 );
 create index on points_scores (chain_id, epoch, points desc);
@@ -222,6 +222,68 @@ Recommendation on XP: **keep XP and points as separate numbers but present them 
 - Points are records, so they do not change who may invest. The country check and attestation stay exactly as they are. A blocked wallet cannot buy, so it earns nothing new; its old rows stay.
 - Never block exits and never reduce points for selling. Selling is a normal scored action.
 - A weekly program that rewards trading activity in securities tokens can read as an inducement in some places. Keep the copy habit-based, keep the dollar part capped, do not advertise points on marketing pages that are shown to restricted countries, and ask the legal reviewer (already required before launch) to approve the copy and the "no promise of a token" line. If a token or airdrop is ever planned, that is a new decision and a new document, not an extension of this one.
+
+### 2.11 Rules version 3: cluster detection and scaling (2 December 2026)
+
+**Cluster detection** (`web/lib/points/cluster.ts`, thresholds in `rules.ts` as `CLUSTER`, `CLUSTER_RULES_VERSION = 1`). A pure function of data the job already has for the epoch: the decoded events, the gift records (sender and amount) and the payroll run employers. It runs inside `computeEpoch`, so the weekly job and `verify-points.mjs` produce the same flags. It never changes a score and never bans. It returns, per wallet, a flag with a reason such as `{"v":1,"hits":[{"rule":"value_ring","group":"9f2c...","size":5}]}` (`group` is the first 12 hex characters of the sha256 of the sorted member list).
+
+What it can and cannot see. SaveEZ logs show gifts (sender to receiver, once opened) and payroll (employer to employee). They do NOT show where a wallet got its money from outside SaveEZ (a plain USDG or ETH transfer is not a SaveEZ event), so "funded by the same wallet" is visible only through gifts and payroll. Reading token transfers would need new log reads (open item).
+
+| Rule | Fires when | Does not fire for |
+| --- | --- | --- |
+| `value_ring` | A loop of 3 or more wallets in the gift and payroll graph (A pays B, B pays C, C pays A), found as strongly connected components. | A swap between 2 wallets (a family, two co-founders). A business paying many people (a star, not a ring). |
+| `gift_fan_out` | One sender whose gifts were opened by 10 or more wallets, at least 70% of which do nothing else on SaveEZ. The sender and those wallets are flagged. | 9 receivers, or receivers who also invest. |
+| `gift_closed_group` | 6 or more connected wallets whose only activity is sending and opening gifts. | 5 wallets, or a group where any member invests. |
+| `fingerprint_linked` | 3 or more wallets with the same person-driven actions (same kind, asset, exact USDG amount and same 5 minute window; at least 3 actions of at least 2 kinds each), at least 3 of them connected by gifts or payroll. | An identical fingerprint with no link. |
+| `fingerprint_bulk` | 8 or more wallets with one identical fingerprint and no link. | 7 or fewer. |
+
+Scheduled buys (`PlanExecuted`, recurring `Invested`) and limit fills are NOT part of a fingerprint, because the keeper runs many people's plans in one batch, so identical timing there says nothing. Excluded addresses (SaveEZ contracts, keeper, fee recipient) are never nodes. Only wallets that have a score row are flagged. Known limits: a business that pays employees who all claim and invest looks like a star, so it never flags; a sybil farm funded from outside SaveEZ and acting at different times is not seen.
+
+**Review flow.** The job writes `flagged`, `flag_reason` and `flag_source = 'auto'`. A person reviews and decides with SQL (below), which sets `flag_source = 'human'`. After that the job never changes that row: the job leaves it out of its write, and a database trigger (`points_scores_keep_human_flag`) refuses an automatic update on a human decision. A new week's row for a wallet a person already decided inherits the decision (cleared stays cleared, kept stays kept). A flag set by the job is removed by the job when the evidence is gone (the next recompute of a provisional epoch). A final epoch's rows are written once, at the moment it becomes final.
+
+```sql
+-- Look at what is flagged and why (one chain, one epoch)
+select wallet, points, flag_reason, flag_source from points_scores where chain_id = 46630 and epoch = 1 and flagged;
+-- Clear a wallet (all its weeks on this chain). The job will never flag it again.
+update points_scores set flagged = false, flag_source = 'human', flag_reason = '{"note":"reviewed, not a cluster"}' where chain_id = 46630 and wallet = '0x...lowercase...';
+-- Keep a wallet hidden (all its weeks on this chain).
+update points_scores set flagged = true, flag_source = 'human', flag_reason = '{"note":"reviewed, same person"}' where chain_id = 46630 and wallet = '0x...lowercase...';
+```
+
+(Updating all rows of a wallet also records the decision for future weeks, because the job reads the latest human row.)
+
+What people see. The leaderboards leave flagged weeks out and show the plain note "Some wallets are left off this list while they are checked" (API: `hidden`, a count, never names). A person's own page says "Under review" in the rank column and explains that it is a routine check and not a finding; the points are still recorded; the flag reason is never shown or served. A flagged week is not in the all-time total (the `points_totals` view already skips flagged rows).
+
+**Hashes.** The flags are an output of the same events that are already in `events_hash`, so they are reproducible. `inputs_hash` now also covers the cluster version and every threshold, so changing a number shows up in a verification. `points_epochs.flags_hash` is the hash of the detector output alone (never a reviewer's decisions); `verify-points.mjs` compares it when the stored epoch has one.
+
+**Scaling above 200 vaults.** The vault events are always read by address. `lib/server/points/vault-logs.ts` sorts and de-duplicates the real vault list (from the factory's `VaultCreated` logs), cuts it into batches of 150 addresses (`POINTS_VAULT_BATCH`, 20 to 500), and reads each batch with the usual paging: bounded block windows (`POINTS_LOGS_CHUNK`), a refused range halved, a 429 waited out with growing pauses. Batches run one after the other, so request concurrency stays at the paging limit. Cost therefore grows with real vaults only, and a contract that copies a vault event is in no filter, so it cannot inflate a result page. The old behaviour above 200 vaults (filter by event only, drop foreign emitters afterwards) is gone. The result is identical to one unbatched query (tested with 1,000 fake vaults and 300 copycat emitters), so `events_hash` does not change.
+
+**Why version 3.** Scoring is unchanged, but flags change the leaderboards and the all-time totals, so totals can change. What happens at the upgrade: provisional epochs recompute on the next run (they always do) and get flags; reading progress saved under version 2 is discarded; final epochs scored under version 2 are never rewritten, so they have no flags and cannot be verified with version 3 code (the verify script says so and exits 2). Run the schema statements below BEFORE the new code runs.
+
+**Schema statements to run on production** (all idempotent, in this order; they are the last block of `supabase/schema.sql`):
+
+```sql
+alter table points_epochs add column if not exists flags_hash text;
+alter table points_scores add column if not exists flag_reason jsonb;
+alter table points_scores add column if not exists flag_source text check (flag_source in ('auto', 'human'));
+update points_scores set flag_source = 'human' where flagged and flag_source is null;
+create or replace function points_scores_keep_human_flag() returns trigger language plpgsql as $$
+begin
+  if old.flag_source = 'human' and new.flag_source is distinct from 'human' then
+    new.flagged := old.flagged;
+    new.flag_reason := old.flag_reason;
+    new.flag_source := old.flag_source;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists points_scores_keep_human_flag on points_scores;
+create trigger points_scores_keep_human_flag before update on points_scores for each row execute function points_scores_keep_human_flag();
+```
+
+The `update` line turns every flag set before this change (all were set by a person) into a protected human decision. Without it the job would treat them as its own and clear them.
+
+Open items: token-transfer funding graph (needs new log reads); Markets buys through aggregators are still invisible; a payroll "farm" where one business pays many self-owned wallets that all claim and invest looks like a normal business; the thresholds are a first proposal to tune on real data; a legal reviewer should read the "under review" wording.
 
 ## 3. Implementation plan (file by file, new files preferred)
 

@@ -130,7 +130,7 @@ function Step({
       )}
       <div className="min-w-0 flex-1">
         <h2 className={cx("text-subhead font-semibold", state === "done" ? "text-ink" : "text-muted")}>{title}</h2>
-        {state === "done" && summary && <p className="truncate text-small text-muted">{summary}</p>}
+        {state === "done" && summary && <p className="truncate text-small text-muted" title={typeof summary === "string" ? summary : undefined}>{summary}</p>}
       </div>
       {state === "done" && onChange && (
         <Button variant="ghost" size="sm" disabled={changeDisabled} onClick={onChange}>

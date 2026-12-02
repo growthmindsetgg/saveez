@@ -3,8 +3,8 @@
 import { PrivatePaySetup, PrivatePayWaiting } from "@/components/private-collect";
 import { GiftWaitingCard } from "@/components/gifts/gift-waiting";
 import { useGameInput } from "@/components/app/progress-card";
-import { AchievementToasts, ProgressSummary } from "@/components/fx/game-ui";
-import { PointsRow } from "@/components/points/points-row";
+import { AchievementToasts } from "@/components/fx/game-ui";
+import { RewardsRow } from "@/components/rewards/rewards-row";
 import { CompareBars } from "@/components/charts/compare-bars";
 import { DotGrid, dotScaleNote } from "@/components/charts/dot-grid";
 import { Donut, DonutLegend, rampColor, foldParts, type DonutPart } from "@/components/charts/donut";
@@ -653,9 +653,12 @@ export default function DashboardPage() {
       <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
 
       {/* KPI row (DIRECTION-V3 6.6): the net worth is the hero tile; the rest are real figures only. */}
-      <section aria-label="Summary" className={cx("grid gap-4 sm:grid-cols-2", tiles === 3 ? "xl:grid-cols-5" : "xl:grid-cols-4")}>
+      {/* Columns drop instead of squeezing: with three small tiles, 768 to 1399px shows the vault card on its own
+          row and the three tiles in one row of three (five across only from 1400px, where every label fits on
+          one line), and 640 to 767px lets the third tile take the full row, so no tile is left alone on half a row. */}
+      <section aria-label="Summary" className={cx("grid gap-4 sm:grid-cols-2", tiles === 3 ? "md:grid-cols-3 min-[87.5rem]:grid-cols-5" : "xl:grid-cols-4")}>
         <KpiTile
-          className={cx("sm:col-span-2", loading && "vault-busy")}
+          className={cx("sm:col-span-2", tiles === 3 && "md:col-span-3 min-[87.5rem]:col-span-2", loading && "vault-busy")}
           material="vault"
           aside={
             topPlan ? (
@@ -747,6 +750,7 @@ export default function DashboardPage() {
         )}
         {canBorrow && (
           <KpiTile
+            className="sm:col-span-2 md:col-span-1"
             label="Available to borrow"
             tip={`How much more ${CASH.symbol} you can borrow now, within your borrow limit.`}
             icon={<TileIcon d="M3 9.5 12 4.5l9 5M5.5 11v6M10 11v6M14 11v6M18.5 11v6M3.5 20h17" />}
@@ -968,13 +972,10 @@ export default function DashboardPage() {
 
       {businessMode && p.positions.some((x) => x.recurring) && <RecurringCard p={p} now={now} />}
 
-      {/* Progress: one quiet row below Holdings and plans, never above the total (DB-3). Only once the
-          portfolio and prices are in, so it never flashes "level 1, 0 XP" before real data. */}
-      {p.ready && p.positions.some((x) => x.price !== undefined) && <ProgressSummary input={game.input} />}
-
-      {/* Weekly points (docs/POINTS-PROGRAM.md): renders nothing without a wallet, before points start, or
-          without the account database. */}
-      <PointsRow className="px-1" />
+      {/* Rewards: one quiet row below Holdings and plans, never above the total (DB-3): level, badges to
+          claim and this week's points, linking to the Rewards hub. Only once the portfolio and prices are in,
+          so it never flashes "level 1, 0 XP" before real data. */}
+      {p.ready && p.positions.some((x) => x.price !== undefined) && <RewardsRow input={game.input} />}
 
       {businessMode && <Invitations canAct={viewer.canAct} />}
 

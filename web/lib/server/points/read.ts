@@ -63,6 +63,21 @@ export function supabasePointsReader(): PointsReader {
       fail("points rank failed", error);
       return count ?? 0;
     },
+    async hiddenCount(chainId, scope, track) {
+      let q = c().from("points_scores").select("wallet", { count: "exact", head: true }).eq("chain_id", chainId).eq("track", track).eq("flagged", true).gte("points", LEADERBOARD_MIN_POINTS);
+      if (scope === "all") {
+        // Finished weeks are final in order, so every epoch up to the last final one is final.
+        const { data, error } = await c().from("points_epochs").select("epoch").eq("chain_id", chainId).eq("status", "final").order("epoch", { ascending: false }).limit(1);
+        fail("points epochs read failed", error);
+        if (!data || data.length === 0) return 0;
+        q = q.lte("epoch", Number((data[0] as { epoch: number }).epoch));
+      } else {
+        q = q.eq("epoch", scope.epoch);
+      }
+      const { count, error } = await q;
+      fail("points hidden count failed", error);
+      return count ?? 0;
+    },
   };
 }
 

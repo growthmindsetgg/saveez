@@ -6,6 +6,7 @@ import { byPosition, decodeLog, decodeVaultCreated, TOPICS_BY_SOURCE, VAULT_CREA
 import type { Clock } from "../../points/epoch.ts";
 import { pointsContracts } from "./addresses.ts";
 import { DEFAULT_CHUNK, fetchPaged, OutOfTimeError } from "./paging.ts";
+import { fetchVaultLogs, vaultBatchSize } from "./vault-logs.ts";
 
 /**
  * Everything the points job reads from the chain, behind one small interface so the job and the verify
@@ -41,8 +42,6 @@ export interface PointsChain {
 /** The RPC the job uses: POINTS_RPC_URL, else KEEPER_RPC_URL, else the site RPC (use a paid one on mainnet). */
 export const pointsRpcUrl = (env: Record<string, string | undefined> = process.env) => env.POINTS_RPC_URL || env.KEEPER_RPC_URL || RPC_URL;
 
-/** Vault addresses small enough to filter logs by address; above this the filter is by event only. */
-export const VAULT_ADDRESS_FILTER_MAX = 200;
 const FACTORY_STEP = 2_000_000;
 
 export function createRpcChain(opts: { rpcUrl?: string; chunk?: number } = {}): PointsChain | null {
@@ -64,19 +63,15 @@ export function createRpcChain(opts: { rpcUrl?: string; chunk?: number } = {}): 
   };
 
   const hex = (n: number) => `0x${n.toString(16)}` as const;
+  const rawRange = async (r: { from: number; to: number }, params: { address?: string[]; topics: (string[] | null)[] }): Promise<RawLog[]> => {
+    const logs = (await client.request({
+      method: "eth_getLogs",
+      params: [{ fromBlock: hex(r.from), toBlock: hex(r.to), ...(params.address ? { address: params.address as `0x${string}`[] } : {}), topics: params.topics as `0x${string}`[][] }],
+    })) as { address: string; topics: string[]; data: string; blockNumber: string; logIndex: string; transactionHash: string }[];
+    return logs.map((l) => ({ ...l, blockNumber: BigInt(l.blockNumber), logIndex: Number(BigInt(l.logIndex)) }));
+  };
   const rawLogs = async (from: number, to: number, params: { address?: string[]; topics: (string[] | null)[] }, size: number, shouldStop?: () => boolean) =>
-    fetchPaged<RawLog>(
-      async (r) => {
-        const logs = (await client.request({
-          method: "eth_getLogs",
-          params: [{ fromBlock: hex(r.from), toBlock: hex(r.to), ...(params.address ? { address: params.address as `0x${string}`[] } : {}), topics: params.topics as `0x${string}`[][] }],
-        })) as { address: string; topics: string[]; data: string; blockNumber: string; logIndex: string; transactionHash: string }[];
-        return logs.map((l) => ({ ...l, blockNumber: BigInt(l.blockNumber), logIndex: Number(BigInt(l.logIndex)) }));
-      },
-      from,
-      to,
-      { chunk: size, concurrency, shouldStop },
-    );
+    fetchPaged<RawLog>((r) => rawRange(r, params), from, to, { chunk: size, concurrency, shouldStop });
 
   async function syncVaults(reg: VaultRegistry, upTo: number, o: ChainOpts = {}) {
     const first = Number(process.env.POINTS_VAULT_START_BLOCK) || 0;
@@ -94,11 +89,13 @@ export function createRpcChain(opts: { rpcUrl?: string; chunk?: number } = {}): 
   async function logs(fromBlock: number, toBlock: number, reg: VaultRegistry, o: ChainOpts = {}): Promise<ChainEvent[]> {
     const fixed = [addresses.router, addresses.sellRouter, addresses.payroll, addresses.giftBox];
     const fixedTopics = [...TOPICS_BY_SOURCE.router, ...TOPICS_BY_SOURCE.sellRouter, ...TOPICS_BY_SOURCE.payroll, ...TOPICS_BY_SOURCE.giftBox];
+    // Vault events are always read by address, in batches of real vaults (vault-logs.ts), at any number of vaults.
     const vaultAddrs = Object.keys(reg.vaults);
-    const vaultParams = vaultAddrs.length > 0 && vaultAddrs.length <= VAULT_ADDRESS_FILTER_MAX ? { address: vaultAddrs, topics: [TOPICS_BY_SOURCE.vault] } : { topics: [TOPICS_BY_SOURCE.vault] };
     const [fixedLogs, vaultLogs] = await Promise.all([
       rawLogs(fromBlock, toBlock, { address: fixed, topics: [fixedTopics] }, chunk, o.shouldStop),
-      vaultAddrs.length === 0 ? Promise.resolve([] as RawLog[]) : rawLogs(fromBlock, toBlock, vaultParams, chunk, o.shouldStop),
+      vaultAddrs.length === 0
+        ? Promise.resolve([] as RawLog[])
+        : fetchVaultLogs<RawLog>((r, address) => rawRange(r, { address, topics: [TOPICS_BY_SOURCE.vault] }), vaultAddrs, fromBlock, toBlock, { batch: vaultBatchSize(), chunk, concurrency, shouldStop: o.shouldStop }),
     ]);
     const ctx = { addresses, vaultOwner: (v: string) => reg.vaults[v.toLowerCase()] };
     const decoded = [...fixedLogs, ...vaultLogs].map((l) => decodeLog(l, ctx)).filter((x): x is Omit<ChainEvent, "ts"> => !!x);

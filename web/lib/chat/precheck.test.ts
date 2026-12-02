@@ -4,7 +4,7 @@ import { AbiDecodingZeroDataError, encodeErrorResult, getContractError, RawContr
 import { priceGuardAbi } from "../abis.ts";
 import { explainTxError } from "../txError.ts";
 import { buildPlan, type Plan } from "./buildCalls.ts";
-import { confirmAllowed, decidePrecheck, needsPrecheck, precheckLine, type SimOutcome } from "./precheck.ts";
+import { confirmAllowed, decidePrecheck, needsPrecheck, precheckLine, PRECHECK_NETWORK_LINE, type SimOutcome } from "./precheck.ts";
 import { ctx, positions, shares } from "./test-fixtures.ts";
 import { CASH, NETWORK_NAME } from "../network.ts";
 
@@ -152,4 +152,45 @@ test("hints speak Robinhood Chain: a borrow names the lending market and USDG, a
   const sell = buildPlan({ action: "sell", params: { asset: "AAPL", amount: "50", unit: "percent" } }, ctx({ positions: positions({ AAPL: { idle: shares(1) } }) }));
   assert.equal(needsPrecheck(sell), false);
   assert.match(precheckLine({ status: "checking" }), new RegExp(NETWORK_NAME));
+});
+
+// ---- network and node failures are not the contract's answer
+
+/** What viem hands over for a node's own failure, per the shared classification in lib/txError.ts. */
+const nodeFailures: [string, unknown][] = [
+  ["-32603 internal error", Object.assign(new Error("Internal error"), { name: "InternalRpcError", code: -32603 })],
+  ["historical state", Object.assign(new Error("historical state is not available"), { name: "RpcRequestError" })],
+  ["429", Object.assign(new Error("Too many requests"), { name: "HttpRequestError", status: 429 })],
+  ["timeout", new Error("pre-check timed out")],
+  ["failed to fetch", new TypeError("Failed to fetch")],
+];
+
+test("a call that failed because of the node says 'network problem' and keeps Confirm on, never 'would refuse'", () => {
+  const plan = buyPlan();
+  for (const [name, err] of nodeFailures) {
+    // As one failed call of the simulation...
+    const s = decidePrecheck({ kind: "results", results: plan.calls.map((_, i) => (i === 0 ? fail(err) : ok)) }, plan);
+    assert.deepEqual(s, { status: "unavailable", network: true }, name);
+    assert.equal(precheckLine(s), "Could not pre-check this right now (network problem). You can still review it.", name);
+    assert.equal(precheckLine(s), PRECHECK_NETWORK_LINE);
+    assert.equal(confirmAllowed(s), true, name);
+    assert.doesNotMatch(precheckLine(s), /refuse|would fail/i);
+    // ...and as the whole request failing.
+    assert.deepEqual(decidePrecheck({ kind: "rpc-error", error: err }, plan), { status: "unavailable", network: true }, name);
+  }
+});
+
+test("a real revert, a gas failure and an unknown error keep their own lines; a bare rpc-error stays the generic could-not-check", () => {
+  const plan = buyPlan();
+  // A real revert with data still blocks, with the contract's reason.
+  const rev = decidePrecheck({ kind: "results", results: plan.calls.map((_, i) => (i === 0 ? fail(custom("StalePrice")) : ok)) }, plan);
+  assert.equal(rev.status, "blocked");
+  // A bare revert (no data) is a revert, not the network.
+  assert.equal(decidePrecheck({ kind: "results", results: plan.calls.map((_, i) => (i === 0 ? fail(reverted("0x")) : ok)) }, plan).status, "blocked");
+  // An error nobody can classify, and no error at all, do not claim a network problem.
+  assert.equal(decidePrecheck({ kind: "results", results: plan.calls.map((_, i) => (i === 0 ? fail(new Error("something odd")) : ok)) }, plan).status, "blocked");
+  assert.deepEqual(decidePrecheck({ kind: "rpc-error" }, plan), { status: "unavailable" });
+  assert.deepEqual(decidePrecheck({ kind: "rpc-error", error: new Error("something odd") }, plan), { status: "unavailable" });
+  assert.match(precheckLine({ status: "unavailable" }), /^Could not pre-check right now\./);
+  assert.doesNotMatch(PRECHECK_NETWORK_LINE, /—/);
 });

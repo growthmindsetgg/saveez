@@ -5,7 +5,7 @@ import { LaunchingSoon } from "@/components/app/launching-soon";
 import { AmountInput } from "@/components/app/amount-input";
 import { AssetSelect } from "@/components/asset-select";
 import { GeoNotice } from "@/components/geo-notice";
-import { CollateralBasket, type Tab } from "@/components/collateral-basket";
+import { CollateralBasket, RepayUnlockOffer, type Tab } from "@/components/collateral-basket";
 import { ConnectButton } from "@/components/wallet/connect-button";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useId, useState, type ReactNode } from "react";
@@ -13,12 +13,15 @@ import { useViewer } from "@/components/providers";
 import { useAccountState } from "@/lib/useAccount";
 import { Badge, Button, Card, Field, FillAmount, Notice, PageHeader, ReviewPanel, Select, TxStatus, type ReviewItem } from "@/components/ui";
 import { EMERGENCY_SLIPPAGE_BPS, MIN_EMERGENCY_SLIPPAGE_BPS, emergencyRuleCall, emergencySlippageError, withdrawCall } from "@/lib/actions";
-import { ASSETS, BORROWABLE, CASH, SIP_FEE_BPS, assetByToken, feeLabel } from "@/lib/contracts";
+import { ADDR, ASSETS, BORROWABLE, CASH, SIP_FEE_BPS, assetByToken, feeLabel } from "@/lib/contracts";
 import { amountProblem, fmtAsset, fmtHealth, fmtPct, fmtUsdc, parseAmount } from "@/lib/format";
 import { PortfolioReadNotice } from "@/components/portfolio-read-notice";
 import { IS_TESTNET, NETWORK_NAME } from "@/lib/network";
 import { cancelOrdersCall, ordersLeftShort, ordersWord } from "@/lib/sell";
 import { healthOf, summarize } from "@/lib/basket";
+import { needsRepayToUnlock, repayAllApproval, repayAllPlan, repayAndUnlockCalls } from "@/lib/borrow-legs";
+import { vaultBatch } from "@/lib/batch";
+import { portfolioReady } from "@/lib/portfolio-ready";
 import { useBorrowBasket } from "@/lib/useBorrowBasket";
 import { usePortfolio, type Portfolio } from "@/lib/usePortfolio";
 import { useSellState } from "@/lib/useSellState";
@@ -91,6 +94,10 @@ function BorrowPageInner() {
   const idleAfter = withdraw >= pos.idle ? 0n : pos.idle - withdraw;
   const leftShort = ready && sell.known && withdraw > 0n && !overHeld && !overLimit ? ordersLeftShort(sell.orders, asset.token, "vault", idleAfter, now) : [];
   const cancelIds = cancelShort ? leftShort.map((o) => o.id) : [];
+  // This asset's market price is refused (paused or stale) while its loan is open: locked stock cannot come out on its
+  // own (the health check needs that price), so offer one step that repays this loan and unlocks it (lib/borrow-legs.ts).
+  const repayUnlock = ready && needsRepayToUnlock(pos, limit.limitUnknown);
+  const repayUnlockPlan = repayUnlock ? repayAllPlan([pos], now) : undefined;
 
   // ---- emergency rule: defaults to the weakest loan (docs/BORROW-BASKET.md 2.7)
   const sum = summarize(b.basket.legs, p.borrowCapBps);
@@ -116,6 +123,14 @@ function BorrowPageInner() {
     const calls: Call[] = [withdrawCall(vault, asset, withdraw, me), ...(cancelIds.length > 0 ? [cancelOrdersCall(cancelIds)] : [])];
     const ok = await withdrawTx.run(calls, `${asset.symbol} sent to your wallet.${cancelIds.length ? ` ${ordersWord(cancelIds.length).replace("open ", "")} cancelled.` : ""}`);
     if (ok) setWithdrawAmt("");
+  }
+
+  async function doRepayUnlock() {
+    if (!vault || !repayUnlock) return;
+    const { approve, calls } = repayAndUnlockCalls(vault, pos, now);
+    const steps: Call[] = [...(await withdrawTx.withApproval(ADDR.usdc, vault, approve, `Allow your vault to take the ${CASH.symbol}`)), ...calls];
+    if (await withdrawTx.run(vaultBatch(vault, steps, `Repay your ${asset.symbol} loan and unlock`), `${asset.symbol} loan repaid. All your ${asset.symbol} is free: you can withdraw it now.`))
+      setWithdrawAmt("");
   }
 
   const saveRule = (off: boolean, stock = ruleToken) =>
@@ -148,6 +163,11 @@ function BorrowPageInner() {
             : overLimit
               ? "More than your loan allows"
               : undefined);
+  // Judged on what is expected to be owed (never on the upper bound allowed for a fee that could not be read).
+  const walletKnown = portfolioReady(p) || p.walletUsdc > 0n;
+  const repayUnlockReason =
+    connectReason ??
+    (!vault ? "No vault yet" : repayUnlockPlan && walletKnown && repayAllApproval(repayUnlockPlan.owed) > p.walletUsdc ? `Not enough ${CASH.symbol} in your wallet` : undefined);
   const fromHint = limit.limitedByLoan
     ? `${fmtAsset(pos.idle, asset.decimals)} free, ${fmtAsset(limit.unlockable, asset.decimals)} can be unlocked, ${fmtAsset(limit.stays, asset.decimals)} stays locked for your loan`
     : `${fmtAsset(pos.idle, asset.decimals)} free, ${fmtAsset(pos.collateral, asset.decimals)} locked`;
@@ -309,11 +329,22 @@ function BorrowPageInner() {
                   )
                 }
               />
-              {limit.limitUnknown && pos.collateral > 0n && (
-                <Notice tone="warn">
-                  The price for {asset.symbol} is paused or not available right now, so locked {asset.symbol} can only come out once the {asset.symbol} loan is
-                  repaid. Repay it in full to take everything, or wait for the price to return. Free {asset.symbol} can be withdrawn now.
-                </Notice>
+              {repayUnlock && repayUnlockPlan ? (
+                <RepayUnlockOffer
+                  pos={pos}
+                  plan={repayUnlockPlan}
+                  reason={repayUnlockReason}
+                  onGo={doRepayUnlock}
+                  network={{ label: "Network", value: NETWORK_NAME, hint: GAS_NOTE }}
+                />
+              ) : (
+                limit.limitUnknown &&
+                pos.collateral > 0n && (
+                  <Notice tone="warn">
+                    The price for {asset.symbol} is paused or not available right now, so locked {asset.symbol} can only come out once the {asset.symbol} loan is
+                    repaid. Repay it in full to take everything, or wait for the price to return. Free {asset.symbol} can be withdrawn now.
+                  </Notice>
+                )
               )}
               {leftShort.length > 0 && (
                 <Notice tone="warn">

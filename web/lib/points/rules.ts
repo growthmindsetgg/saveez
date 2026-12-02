@@ -7,7 +7,14 @@ import type { NetworkKey } from "../network-config.ts";
  * Points are a record of activity. They have no cash value, are not a token and are not a promise of one.
  * Rules are versioned: a change applies from the next epoch and a closed epoch is never rescored.
  */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
+/*
+ * Version history (a closed epoch is never rescored; old rule sets are not kept):
+ * 1 first build. 2 round 2 audit: points need real money moved and kept (D01 to D12).
+ * 3 cluster detection (docs/POINTS-PROGRAM.md 2.3 rule 7): the scoring is unchanged, but the job now sets `flagged`
+ *   on suspected clusters, which changes the leaderboards and the all-time totals (flagged weeks are left out).
+ *   Provisional epochs stored under an older version are recomputed on the next run; final epochs are left as they are.
+ */
 
 /** One week in seconds. An epoch runs Monday 00:00:00 UTC (included) to the next Monday 00:00:00 UTC (excluded). */
 export const WEEK_SECONDS = 7 * 86_400;
@@ -56,6 +63,31 @@ export const LOOKBACK_SECONDS = DAY_SECONDS;
 export const PREPARE_MATCH_SECONDS = DAY_SECONDS;
 /** A closed epoch is final only when the chain head is this many seconds past its end (and the finalized block, when the node reports one, has passed its last block). Time, not blocks: block time differs per chain. */
 export const FINALITY_SECONDS = 3_600;
+
+/**
+ * Cluster detection (lib/points/cluster.ts). It only SETS A FLAG for a human to review, never bans, and its
+ * numbers are part of the inputs hash, so a change here shows up in a verification.
+ * Bump CLUSTER_RULES_VERSION together with RULES_VERSION when any number or rule changes.
+ */
+export const CLUSTER_RULES_VERSION = 1;
+export const CLUSTER = {
+  /** A loop of gifts or payroll pay of at least this many wallets (a loop of 2 is a family or two co-founders and never flags). */
+  ringMin: 3,
+  /** One gift sender with at least this many receivers in a week ... */
+  fanOutMin: 10,
+  /** ... and at least this percent of them do nothing on SaveEZ but open that gift. */
+  fanOutDeadEndPercent: 70,
+  /** A connected group of at least this many wallets whose only activity is sending and opening gifts among themselves. */
+  closedGroupMin: 6,
+  /** Wallets with the same non-keeper actions (same kind, asset, exact amount, same 5 minute window) ... */
+  fingerprintBucketSeconds: 300,
+  /** ... at least this many actions of at least 2 kinds each ... */
+  fingerprintMinActions: 3,
+  /** ... flag when at least this many of them are linked by gifts or payroll pay ... */
+  fingerprintLinkedMin: 3,
+  /** ... or, with no link at all, when this many wallets share one fingerprint. */
+  fingerprintBulkMin: 8,
+} as const;
 
 export const CATEGORIES = [
   "recurringBuy",

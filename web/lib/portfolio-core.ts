@@ -15,6 +15,10 @@
  *   withdraw). The loan limit (maxDebt, 7) is separate (`limitKnown`): MorphoLendingAdapter.maxDebt
  *   asks the market oracle for a price even with no collateral, so one paused or stale oracle must only
  *   turn off borrowing on that market, never repay, unlock or withdraw anywhere (R2-B01).
+ * - `feeKnown`: the SaveEZ borrow fee built up on the loan (EmployeeVault.borrowFeeOf, 13). Also kept out
+ *   of `known`: a failed fee read must never take a loan out of Repay all or Unlock. Repay all then
+ *   approves a safe upper bound for the fee instead (lib/borrow-legs.ts repayAllPlan); the vault only
+ *   pulls what is owed.
  *
  * One asset failing never turns `ready` off for the others (R2-A04): that asset is marked unknown, the
  * page says so with a retry, and every other asset keeps working.
@@ -38,7 +42,7 @@ export type CoreReadsInput = {
 };
 
 export const BASE_CORE = [0, 6, 7, 10, 11] as const;
-export const ASSET_CORE = { wallet: 4, idle: 3, collateral: 5, debt: 6, maxDebt: 7 } as const;
+export const ASSET_CORE = { wallet: 4, idle: 3, collateral: 5, debt: 6, maxDebt: 7, fee: 13 } as const;
 
 const okAt = (data: Results, i: number) => data?.[i]?.status === "success";
 
@@ -60,17 +64,23 @@ export function coreReadsOk(input: CoreReadsInput): boolean {
 
 /**
  * One asset's own reads: `known` when everything an exit needs came back, `limitKnown` when the loan
- * limit did too (only matters for borrowing).
+ * limit did too (only matters for borrowing), `feeKnown` when the SaveEZ borrow fee did (only matters
+ * for the exact repay amount; Repay all works without it).
  */
-export function assetReads(input: Pick<CoreReadsInput, "detail" | "hasUser" | "hasVault" | "per">, n: number, borrowable: boolean): { known: boolean; limitKnown: boolean } {
+export function assetReads(
+  input: Pick<CoreReadsInput, "detail" | "hasUser" | "hasVault" | "per">,
+  n: number,
+  borrowable: boolean,
+): { known: boolean; limitKnown: boolean; feeKnown: boolean } {
   const { detail, hasUser, hasVault, per } = input;
   const o = n * per;
-  if (!detail) return { known: false, limitKnown: false };
+  if (!detail) return { known: false, limitKnown: false, feeKnown: false };
   const need: number[] = [];
   if (hasUser) need.push(o + ASSET_CORE.wallet);
   if (hasUser && hasVault) need.push(o + ASSET_CORE.idle);
   if (borrowable && hasVault) need.push(o + ASSET_CORE.collateral, o + ASSET_CORE.debt);
   const known = need.every((i) => okAt(detail, i));
   const limitKnown = !borrowable || !hasVault || okAt(detail, o + ASSET_CORE.maxDebt);
-  return { known, limitKnown };
+  const feeKnown = !borrowable || !hasVault || okAt(detail, o + ASSET_CORE.fee);
+  return { known, limitKnown, feeKnown };
 }

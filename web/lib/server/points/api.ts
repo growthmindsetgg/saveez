@@ -29,6 +29,8 @@ export interface PointsReader {
   allTime(chainId: number, wallet: string, track?: Track): Promise<{ points: number; weeks: number }>;
   /** Number of listed wallets of that track in the all-time list with more points. */
   countAboveAllTime(chainId: number, track: Track, points: number): Promise<number>;
+  /** Listings left off a board because they are under review (flagged) and would otherwise be listed: one epoch, or all final epochs. */
+  hiddenCount(chainId: number, scope: { epoch: number } | "all", track: Track): Promise<number>;
 }
 
 export type ApiDeps = {
@@ -119,7 +121,7 @@ export async function walletPoints(d: ApiDeps, address: string): Promise<WalletP
 /** A leaderboard: top rows for one week or all time, plus the asked wallet's own row. */
 export async function leaderboard(d: ApiDeps, track: Track, scope: BoardScope, wallet: string | null, limit = 50): Promise<Board> {
   const meta = metaOf(d);
-  const base: Board = { ...meta, track, scope, epoch: null, provisional: false, rows: [], you: null };
+  const base: Board = { ...meta, track, scope, epoch: null, provisional: false, rows: [], hidden: 0, you: null };
   if (!d.configured || !d.reader || !meta.started || !meta.currentEpoch) return base;
   const r = d.reader;
   const me = wallet ? wallet.toLowerCase() : null;
@@ -133,7 +135,7 @@ export async function leaderboard(d: ApiDeps, track: Track, scope: BoardScope, w
       const mine = await r.allTime(d.chainId, me, track);
       if (mine.points >= LEADERBOARD_MIN_POINTS) you = { rank: (await r.countAboveAllTime(d.chainId, track, mine.points)) + 1, wallet: me, points: mine.points, weeks: mine.weeks };
     }
-    return { ...base, rows, you };
+    return { ...base, rows, hidden: await r.hiddenCount(d.chainId, "all", track), you };
   }
 
   const cur = meta.currentEpoch.epoch;
@@ -146,7 +148,8 @@ export async function leaderboard(d: ApiDeps, track: Track, scope: BoardScope, w
   let you = rows.find((x) => x.wallet === me) ?? null;
   if (me && !you) {
     const mine = (await r.walletScores(d.chainId, me, 60)).find((s) => s.epoch === epoch && s.track === track);
-    if (mine && mine.points >= LEADERBOARD_MIN_POINTS) you = { rank: (await r.countAbove(d.chainId, epoch, track, mine.points)) + 1, wallet: me, points: mine.points };
+    // A week under review has no place: it is not on the list, so it is not ranked against it.
+    if (mine && !mine.flagged && mine.points >= LEADERBOARD_MIN_POINTS) you = { rank: (await r.countAbove(d.chainId, epoch, track, mine.points)) + 1, wallet: me, points: mine.points };
   }
-  return { ...base, epoch, provisional: row ? row.status !== "final" : true, rows, you };
+  return { ...base, epoch, provisional: row ? row.status !== "final" : true, rows, hidden: await r.hiddenCount(d.chainId, { epoch }, track), you };
 }

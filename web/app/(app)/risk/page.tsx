@@ -146,7 +146,7 @@ function RiskPageInner() {
             <Field label="Example: amount borrowed" inputMode="decimal" suffix={CASH.symbol} value={simLoan} onChange={(e) => setSimLoan(e.target.value)} />
           </div>
         )}
-        <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4">
+        <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-6 md:grid-cols-4">
           <Stat label="Loan" value={<DimCents text={`$${fmtUsdc(debt)}`} />} />
           <Stat label="Collateral value" value={<DimCents text={`$${fmtUsdc(collateralValue)}`} />} />
           <Stat

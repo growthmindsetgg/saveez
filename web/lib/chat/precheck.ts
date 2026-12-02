@@ -1,4 +1,4 @@
-import { isArithmeticPanic, revertName, revertText } from "../txError.ts";
+import { isArithmeticPanic, revertName, revertText, txFailureKind } from "../txError.ts";
 import { CASH, NETWORK_NAME } from "../network.ts";
 import type { BuildResult, Plan } from "./buildCalls.ts";
 
@@ -18,12 +18,12 @@ export type PrecheckState =
   | { status: "checking" }
   | { status: "passes" }
   | { status: "blocked"; reason: string; hint?: string }
-  | { status: "unavailable" };
+  | { status: "unavailable"; network?: true };
 
 /** What the simulation returned: one result per call in order, or no answer at all. */
 export type SimOutcome =
   | { kind: "results"; results: readonly { status: "success" | "failure"; error?: unknown }[] }
-  | { kind: "rpc-error" };
+  | { kind: "rpc-error"; error?: unknown };
 
 /** A pre-check that takes longer than this counts as "could not pre-check". */
 export const PRECHECK_TIMEOUT_MS = 12_000;
@@ -67,6 +67,10 @@ const NOT_ABOUT_AMOUNT = new Set([
   "BadSlippage",
 ]);
 
+const NETWORK_UNAVAILABLE: PrecheckState = { status: "unavailable", network: true };
+/** The card line when the pre-check failed because of the network or the node. */
+export const PRECHECK_NETWORK_LINE = "Could not pre-check this right now (network problem). You can still review it.";
+
 const UNREADABLE = "The contract would refuse it as it stands.";
 
 function hintFor(action: Plan["action"], name: string | undefined): string | undefined {
@@ -78,13 +82,16 @@ function hintFor(action: Plan["action"], name: string | undefined): string | und
 
 /** Simulation answer to card state. The first failing call, in order, decides. */
 export function decidePrecheck(outcome: SimOutcome, plan: Pick<Plan, "action" | "calls">): PrecheckState {
-  if (outcome.kind === "rpc-error") return { status: "unavailable" };
+  if (outcome.kind === "rpc-error") return outcome.error !== undefined && txFailureKind(outcome.error) === "network" ? NETWORK_UNAVAILABLE : { status: "unavailable" };
   const n = plan.calls.length;
   // An answer that does not match the calls one to one is not a check.
   if (outcome.results.length !== n || n === 0) return { status: "unavailable" };
   const i = outcome.results.findIndex((r) => r.status !== "success");
   if (i === -1) return { status: "passes" };
   const error = outcome.results[i].error;
+  // A node or network failure is not the contract's answer (viem can wrap a node's -32603 as a revert with no data):
+  // never say "would refuse" for it. The shared classification in lib/txError.ts decides.
+  if (txFailureKind(error) === "network") return NETWORK_UNAVAILABLE;
   const why = revertText(error) ?? UNREADABLE;
   const where = n > 1 ? `Step ${i + 1} of ${n} (${plan.calls[i].label}) would fail.` : "This would fail.";
   // An underflow means the numbers moved under the card: a smaller amount is not the fix, so no hint.
@@ -105,6 +112,7 @@ export function precheckLine(check: PrecheckState): string {
     case "blocked":
       return `Pre-checked on ${NETWORK_NAME}: ${check.reason}`;
     case "unavailable":
+      if (check.network) return PRECHECK_NETWORK_LINE;
       return "Could not pre-check right now. You can still confirm and review it in your wallet.";
   }
 }

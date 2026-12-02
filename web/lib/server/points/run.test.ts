@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ChainEvent } from "../../points/events.ts";
 import { epochStart } from "../../points/epoch.ts";
-import { FINALITY_SECONDS, WEEK_SECONDS } from "../../points/rules.ts";
+import { FINALITY_SECONDS, RULES_VERSION, WEEK_SECONDS } from "../../points/rules.ts";
 import type { AgentPrepare } from "../../points/score.ts";
 import type { PointsChain } from "./chain.ts";
 import { OutOfTimeError } from "./paging.ts";
@@ -29,7 +29,7 @@ function buy(person: string, epoch: number, sec: number, usd = 50): ChainEvent {
 }
 
 /** A fake chain: block n has time T0 + 2n; the head is at `headTs`. Events come from `events`. */
-function fakeChain(events: ChainEvent[], headTs: number, hooks: { failCollect?: (from: number, to: number) => boolean; onLogs?: () => void } = {}): PointsChain & { collects: number } {
+function fakeChain(events: ChainEvent[], headTs: number, hooks: { failCollect?: (from: number, to: number) => boolean; onLogs?: () => void; giftInfo?: Map<string, { sender: string; usd: bigint }> } = {}): PointsChain & { collects: number } {
   const state = { collects: 0 };
   return {
     get collects() {
@@ -53,7 +53,7 @@ function fakeChain(events: ChainEvent[], headTs: number, hooks: { failCollect?: 
       return events.filter((e) => e.block >= from && e.block <= to);
     },
     async resolve() {
-      return { runEmployer: new Map(), giftInfo: new Map() };
+      return { runEmployer: new Map(), giftInfo: new Map(hooks.giftInfo ?? []) };
     },
     async inputHashes() {
       return new Map();
@@ -66,6 +66,8 @@ function fakeStore() {
   const epochs = new Map<string, EpochRecord>();
   const scores = new Map<string, ScoreRecord>();
   const flagged = new Set<string>();
+  /** Who set each row's flag (flag_source), keyed like `scores`. */
+  const flagSource = new Map<string, string>();
   const log: string[] = [];
   const states = new Map<string, unknown>();
   const store: PointsStore = {
@@ -78,7 +80,23 @@ function fakeStore() {
     },
     async upsertScores(c, e, rows) {
       log.push(`scores:${e}:${rows.length}`);
-      for (const r of rows) scores.set(`${c}:${e}:${r.wallet}`, { ...r, flagged: scores.get(`${c}:${e}:${r.wallet}`)?.flagged ?? false });
+      for (const r of rows) {
+        const key = `${c}:${e}:${r.wallet}`;
+        let isFlagged = scores.get(key)?.flagged ?? false;
+        // What the database does: a flag written with the row, except that the trigger keeps a human's decision.
+        if (r.flag && !(flagSource.get(key) === "human" && r.flag.source !== "human")) {
+          isFlagged = r.flag.flagged;
+          if (r.flag.source) flagSource.set(key, r.flag.source);
+          else flagSource.delete(key);
+        }
+        scores.set(key, { ...r, flagged: isFlagged, flag: r.flag ?? scores.get(key)?.flag });
+      }
+    },
+    async humanDecisions(c, e) {
+      const out = new Map<string, { flagged: boolean; here: boolean }>();
+      const keys = [...scores.keys()].filter((k) => flagSource.get(k) === "human" && k.startsWith(`${c}:`) && Number(k.split(":")[1]) <= e);
+      for (const k of keys.sort((a, b) => Number(a.split(":")[1]) - Number(b.split(":")[1]))) out.set(k.split(":")[2], { flagged: !!scores.get(k)?.flagged, here: Number(k.split(":")[1]) === e });
+      return out;
     },
     async deleteScoresExcept(c, e, keep) {
       log.push(`prune:${e}`);
@@ -103,7 +121,13 @@ function fakeStore() {
       states.set(key, value);
     },
   };
-  return { store, epochs, scores, flagged, log, states };
+  /** A reviewer decides on one row (flag_source = human). */
+  const decide = (c: number, e: number, wallet: string, isFlagged: boolean) => {
+    const key = `${c}:${e}:${wallet}`;
+    scores.set(key, { ...(scores.get(key) as ScoreRecord), flagged: isFlagged });
+    flagSource.set(key, "human");
+  };
+  return { store, epochs, scores, flagged, flagSource, decide, log, states };
 }
 
 const opts = (over: Partial<RunOptions> & Pick<RunOptions, "chain" | "store" | "now">): RunOptions => ({ chainId: CHAIN_ID, zero: ZERO, excluded: new Set([ROUTER]), log: () => {}, ...over });
@@ -162,7 +186,7 @@ test("a provisional recompute replaces the rows and removes a wallet that no lon
   const now = mid(0);
   await runPoints(opts({ chain: fakeChain([buy(A, 0, 1000), buy(B, 0, 2000)], now), store: f.store, now }));
   assert.equal(f.scores.size, 2);
-  f.scores.set(`${CHAIN_ID}:0:${A}`, { ...(f.scores.get(`${CHAIN_ID}:0:${A}`) as ScoreRecord), flagged: true });
+  f.decide(CHAIN_ID, 0, A, true);
   await runPoints(opts({ chain: fakeChain([buy(A, 0, 1000, 80)], now), store: f.store, now }));
   assert.equal(f.scores.size, 1);
   assert.ok(f.scores.has(`${CHAIN_ID}:0:${A}`));
@@ -342,4 +366,132 @@ test("a changed epoch numbering is refused, never overwritten", async () => {
   assert.ok(r.current?.error?.includes("numbering"));
   assert.equal(f.scores.size, 0);
   assert.equal(f.epochs.get(`${CHAIN_ID}:1`)?.scoresHash, "y");
+});
+
+// ---- cluster flags: set for review, a reviewer's decision is never overwritten ----
+
+const W = (n: number) => `0x${n.toString(16).padStart(40, "0")}`;
+const GIFTBOX = "0x00000000000000000000000000000000000000f4";
+let giftSeq = 5000;
+/** A ring W1 to W(size): each wallet's gift is opened by the next one, an hour apart, in `epoch`. */
+function ring(epoch: number, size = 5): { events: ChainEvent[]; giftInfo: Map<string, { sender: string; usd: bigint }> } {
+  const events: ChainEvent[] = [];
+  const giftInfo = new Map<string, { sender: string; usd: bigint }>();
+  for (let i = 1; i <= size; i++) {
+    giftSeq += 1;
+    const id = String(giftSeq);
+    giftInfo.set(id, { sender: W(i), usd: usdg(10) });
+    const ts = epochStart(ZERO, epoch) + 3600 * i;
+    events.push({ kind: "GiftOpened", block: blockAt(ts), logIndex: giftSeq, tx: `0x${giftSeq}`, ts: T0 + blockAt(ts) * 2, contract: GIFTBOX, person: W((i % size) + 1), usd: 0n, ref: id });
+  }
+  return { events, giftInfo };
+}
+const key = (e: number, who: string) => `${CHAIN_ID}:${e}:${who}`;
+const noContracts = { excluded: new Set([ROUTER, GIFTBOX]) };
+
+test("a ring is flagged by the job for review, with a reason, and the points stay", async () => {
+  const f = fakeStore();
+  const now = mid(0);
+  const r = ring(0);
+  const rep = await runPoints(opts({ chain: fakeChain(r.events, now, { giftInfo: r.giftInfo }), store: f.store, now, ...noContracts }));
+  assert.equal(rep.status, "ok");
+  assert.equal(f.scores.size, 5);
+  for (let i = 1; i <= 5; i++) {
+    const row = f.scores.get(key(0, W(i)));
+    assert.equal(row?.flagged, true);
+    assert.equal(f.flagSource.get(key(0, W(i))), "auto");
+    assert.equal(row?.flag?.reason?.hits[0].rule, "value_ring");
+    assert.ok((row?.points ?? 0) > 0, "the points are untouched");
+  }
+  const epoch = f.epochs.get(`${CHAIN_ID}:0`);
+  assert.equal(epoch?.rulesVersion, RULES_VERSION);
+  assert.match(epoch?.flagsHash ?? "", /^[0-9a-f]{64}$/);
+});
+
+test("the same input gives the same flags hash on a fresh store, whatever the event order (reproducible for the verify script)", async () => {
+  const now = mid(0);
+  const r = ring(0);
+  const a = fakeStore();
+  const b = fakeStore();
+  await runPoints(opts({ chain: fakeChain(r.events, now, { giftInfo: r.giftInfo }), store: a.store, now, ...noContracts }));
+  await runPoints(opts({ chain: fakeChain([...r.events].reverse(), now, { giftInfo: r.giftInfo }), store: b.store, now, ...noContracts }));
+  assert.equal(a.epochs.get(`${CHAIN_ID}:0`)?.flagsHash, b.epochs.get(`${CHAIN_ID}:0`)?.flagsHash);
+  assert.equal(a.epochs.get(`${CHAIN_ID}:0`)?.inputsHash, b.epochs.get(`${CHAIN_ID}:0`)?.inputsHash);
+});
+
+test("a reviewer's unflag is never overwritten: not by a recompute, and not in a later week's new row", async () => {
+  const f = fakeStore();
+  const r0 = ring(0);
+  const r1 = ring(1);
+  const events = [...r0.events, ...r1.events];
+  const giftInfo = new Map([...r0.giftInfo, ...r1.giftInfo]);
+  await runPoints(opts({ chain: fakeChain(events, mid(0), { giftInfo }), store: f.store, now: mid(0), ...noContracts }));
+  assert.equal(f.scores.get(key(0, W(1)))?.flagged, true);
+  // A person reviews wallet 1 and clears it.
+  f.decide(CHAIN_ID, 0, W(1), false);
+  // Same epoch again: the cleared wallet stays cleared, the others stay flagged by the job.
+  await runPoints(opts({ chain: fakeChain(events, mid(0), { giftInfo }), store: f.store, now: mid(0), ...noContracts }));
+  assert.equal(f.scores.get(key(0, W(1)))?.flagged, false);
+  assert.equal(f.flagSource.get(key(0, W(1))), "human");
+  assert.equal(f.scores.get(key(0, W(2)))?.flagged, true);
+  // The next week: the same ring again. Wallet 1's new row inherits the decision, the rest are flagged afresh.
+  await runPoints(opts({ chain: fakeChain(events, mid(1), { giftInfo }), store: f.store, now: mid(1), ...noContracts }));
+  assert.equal(f.epochs.get(`${CHAIN_ID}:0`)?.status, "final");
+  assert.equal(f.scores.get(key(0, W(1)))?.flagged, false, "the closed week keeps the decision");
+  assert.equal(f.scores.get(key(1, W(1)))?.flagged, false, "a new row of a cleared wallet is not flagged again");
+  assert.equal(f.flagSource.get(key(1, W(1))), "human");
+  assert.equal(f.scores.get(key(1, W(3)))?.flagged, true);
+  assert.equal(f.flagSource.get(key(1, W(3))), "auto");
+});
+
+test("the database refuses to let an automatic write change a human decision (the trigger, modelled by the fake)", async () => {
+  const f = fakeStore();
+  const now = mid(0);
+  const r = ring(0);
+  await runPoints(opts({ chain: fakeChain(r.events, now, { giftInfo: r.giftInfo }), store: f.store, now, ...noContracts }));
+  f.decide(CHAIN_ID, 0, W(1), false);
+  const row = f.scores.get(key(0, W(1))) as ScoreRecord;
+  await f.store.upsertScores(CHAIN_ID, 0, [{ ...row, flag: { flagged: true, reason: null, source: "auto" } }]);
+  assert.equal(f.scores.get(key(0, W(1)))?.flagged, false);
+});
+
+test("a reviewer's flag is kept too, and in a later week it carries over", async () => {
+  const f = fakeStore();
+  const events = [buy(A, 0, 1000), buy(A, 1, 1000)];
+  await runPoints(opts({ chain: fakeChain(events, mid(0)), store: f.store, now: mid(0) }));
+  f.decide(CHAIN_ID, 0, A, true);
+  await runPoints(opts({ chain: fakeChain(events, mid(1)), store: f.store, now: mid(1) }));
+  assert.equal(f.scores.get(key(0, A))?.flagged, true);
+  assert.equal(f.scores.get(key(1, A))?.flagged, true);
+});
+
+test("the job clears its own flag when the evidence goes away, and a normal pair is never flagged", async () => {
+  const f = fakeStore();
+  const now = mid(0);
+  const r = ring(0);
+  await runPoints(opts({ chain: fakeChain(r.events, now, { giftInfo: r.giftInfo }), store: f.store, now, ...noContracts }));
+  assert.equal(f.scores.get(key(0, W(1)))?.flagged, true);
+  // The ring is broken (only a pair is left): the job's own flags are cleared.
+  const pair = ring(0, 2);
+  await runPoints(opts({ chain: fakeChain(pair.events, now, { giftInfo: pair.giftInfo }), store: f.store, now, ...noContracts }));
+  assert.equal(f.scores.get(key(0, W(1)))?.flagged, false);
+  assert.equal(f.flagSource.has(key(0, W(1))), false);
+});
+
+test("reading progress saved under another rules version is not reused", async () => {
+  const now = late(0);
+  const lookback = blockAt(epochStart(ZERO, 0) - 86_400);
+  const reached = blockAt(epochStart(ZERO, 1)) - 1;
+  const stale = (version: number) => ({ rulesVersion: version, lookback, reached, events: [] });
+  // Progress of the current rules that already covers the whole epoch (with no events) is trusted ...
+  const trusted = fakeStore();
+  trusted.states.set(`points:progress:${CHAIN_ID}:0`, stale(RULES_VERSION));
+  await runPoints(opts({ chain: fakeChain([buy(A, 0, 1000)], now), store: trusted.store, now, mode: "close" }));
+  assert.equal(trusted.scores.size, 0);
+  // ... progress of another version is thrown away and the epoch is read from the chain again.
+  const old = fakeStore();
+  old.states.set(`points:progress:${CHAIN_ID}:0`, stale(RULES_VERSION - 1));
+  const rep = await runPoints(opts({ chain: fakeChain([buy(A, 0, 1000)], now), store: old.store, now, mode: "close" }));
+  assert.equal(rep.closed[0].result, "final");
+  assert.equal(old.scores.size, 1);
 });

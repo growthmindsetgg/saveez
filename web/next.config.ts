@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import { parseNetworkKey } from "./lib/network-config.ts";
 import { DEFAULT_RPC_URL, securityHeaders } from "./lib/security-headers.ts";
+import { walletConnectProjectId } from "./lib/walletconnect-env.ts";
 
 /**
  * Agent discovery (docs/AGENTS-API.md). Requests that ask for markdown (`Accept: text/markdown`) get
@@ -52,6 +53,8 @@ const nextConfig: NextConfig = {
     const headers = securityHeaders({
       isDev: process.env.NODE_ENV === "development",
       rpcUrl: process.env.NEXT_PUBLIC_RPC_URL || DEFAULT_RPC_URL,
+      // WalletConnect's hosts only when its project id is set (lib/walletconnect.ts); otherwise the policy is unchanged.
+      walletConnect: !!walletConnectProjectId(),
     });
     return [
       { source: "/:path*", headers },

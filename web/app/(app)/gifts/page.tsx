@@ -87,7 +87,7 @@ function GiftRow({
             {state === "pending" && <span>expires {expiresIn(g.expiresAt, now)}</span>}
             <span className="font-mono">#{g.id.toString()}</span>
           </div>
-          {message && <p className="mt-1 truncate text-caption italic text-ink-soft">&ldquo;{message}&rdquo;</p>}
+          {message && <p className="mt-1 truncate text-caption italic text-ink-soft" title={message}>&ldquo;{message}&rdquo;</p>}
         </div>
       </div>
       {actions && <div className="flex gap-2">{actions}</div>}

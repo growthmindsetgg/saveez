@@ -78,6 +78,9 @@ function reader(): PointsReader {
     async countAboveAllTime(_c, t, p) {
       return totals(t).filter((x) => x.points > p).length;
     },
+    async hiddenCount(_c, scope, t) {
+      return SCORES.filter((s) => s.track === t && s.flagged && s.points >= LEADERBOARD_MIN_POINTS && (scope === "all" ? EPOCHS.find((e) => e.epoch === s.epoch)?.status === "final" : s.epoch === scope.epoch)).length;
+    },
   };
 }
 
@@ -299,4 +302,16 @@ test("the prepare log: rows only for a successful prepare, hash only, never call
   assert.deepEqual(prepareRows({ ok: true, transactions: [tx] }, { surface: "rest", tool: "get_portfolio" }), []);
   assert.deepEqual(prepareRows({ ok: true, transactions: [{ ...tx, from: "nope" }] }, { surface: "rest", tool: "prepare_buy" }), []);
   assert.deepEqual(prepareRows(null, { surface: "rest", tool: "prepare_buy" }), []);
+});
+
+test("a week under review is counted in a note on the board, never named, and the wallet is not ranked against the list", async () => {
+  const E5 = "0x00000000000000000000000000000000000000e5";
+  const last = await leaderboard(deps(), "person", "last", E5);
+  assert.equal(last.hidden, 1);
+  assert.equal(last.you, null, "a wallet under review has no place on the list");
+  assert.ok(!last.rows.some((r) => r.wallet === E5));
+  const all = await leaderboard(deps(), "person", "all", E5);
+  assert.equal(all.hidden, 1);
+  assert.equal((await leaderboard(deps(), "agent", "last", null)).hidden, 0);
+  assert.equal((await leaderboard(deps({ configured: false, reader: null }), "person", "last", null)).hidden, 0);
 });

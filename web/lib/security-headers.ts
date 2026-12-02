@@ -26,6 +26,11 @@ export type HeaderOptions = {
   rpcUrl: string;
   /** NEXT_PUBLIC_NETWORK value; defaults to the build's own (unset means testnet). */
   network?: string;
+  /**
+   * True only when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set (lib/walletconnect-env.ts): allows the
+   * WalletConnect hosts below. Off (the default) leaves the policy exactly as it was.
+   */
+  walletConnect?: boolean;
 };
 
 /**
@@ -52,6 +57,31 @@ export const explorerApi = (network?: string) => selected(network).explorer;
  */
 export const TRADINGVIEW_FRAMES = ["https://s.tradingview.com"];
 
+/**
+ * WalletConnect (phone wallets, lib/walletconnect.ts), allowed only when its project id is set. Its SDK
+ * (@walletconnect/ethereum-provider 2.21 with the @reown/appkit QR window) talks to its relay (a
+ * websocket) and RPC, sends anonymous usage events (pulse), loads the wallet list and wallet logos
+ * (api.web3modal.org, fetched then shown as blob: images, which img-src already allows), checks this site
+ * through the Verify API (an iframe), and its QR window imports the Inter font from Google Fonts (a
+ * stylesheet plus font files; no script). Checked in the browser with the QR window open (the hosts it
+ * reached and the CSP errors it logged); tested in walletconnect.test.ts. Nothing here allows a script.
+ */
+export const WALLETCONNECT_CSP = {
+  connect: [
+    "wss://relay.walletconnect.org",
+    "wss://relay.walletconnect.com",
+    "https://rpc.walletconnect.org",
+    "https://rpc.walletconnect.com",
+    "https://pulse.walletconnect.org",
+    "https://api.web3modal.org",
+    "https://verify.walletconnect.org",
+    "https://verify.walletconnect.com",
+  ],
+  frame: ["https://verify.walletconnect.org", "https://verify.walletconnect.com"],
+  style: ["https://fonts.googleapis.com"],
+  font: ["https://fonts.gstatic.com"],
+} as const;
+
 /** Origin (scheme, host, port) of a URL, or null if it is not a valid http(s) or ws(s) URL. */
 export function originOf(url: string): string | null {
   try {
@@ -62,7 +92,7 @@ export function originOf(url: string): string | null {
   }
 }
 
-export function contentSecurityPolicy({ isDev, rpcUrl, network }: HeaderOptions): string {
+export function contentSecurityPolicy({ isDev, rpcUrl, network, walletConnect = false }: HeaderOptions): string {
   // The selected network's public RPC and its Blockscout explorer (read only): mainnet's on a mainnet
   // build, the testnet's on a testnet build. Plus NEXT_PUBLIC_RPC_URL below (a paid RPC, or
   // http://127.0.0.1:8545 for a local fork in development).
@@ -71,17 +101,21 @@ export function contentSecurityPolicy({ isDev, rpcUrl, network }: HeaderOptions)
   const rpc = originOf(rpcUrl);
   if (rpc) connect.add(rpc);
   if (isDev) connect.add("ws://localhost:*").add("ws://127.0.0.1:*");
+  if (walletConnect) for (const h of WALLETCONNECT_CSP.connect) connect.add(h);
+  const wcFrames = walletConnect ? ` ${WALLETCONNECT_CSP.frame.join(" ")}` : "";
+  const wcFonts = walletConnect ? ` ${WALLETCONNECT_CSP.font.join(" ")}` : "";
+  const wcStyles = walletConnect ? ` ${WALLETCONNECT_CSP.style.join(" ")}` : "";
 
   const directives = [
     "default-src 'self'",
     // No third-party script origin at all. 'unsafe-inline' remains for Next's inline bootstrap (see the top of this file).
     // No 'wasm-unsafe-eval': it was only for the Fairblock proof engine, and private pay is off on Robinhood Chain.
     `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-    "style-src 'self' 'unsafe-inline'",
+    `style-src 'self' 'unsafe-inline'${wcStyles}`,
     "img-src 'self' blob: data:",
-    "font-src 'self'",
-    // TradingView's chart page, in a sandboxed iframe only.
-    `frame-src ${TRADINGVIEW_FRAMES.join(" ")}`,
+    `font-src 'self'${wcFonts}`,
+    // TradingView's chart page, in a sandboxed iframe only (and WalletConnect's Verify frame when it is on).
+    `frame-src ${TRADINGVIEW_FRAMES.join(" ")}${wcFrames}`,
     `connect-src ${[...connect].join(" ")}`,
     "object-src 'none'",
     "base-uri 'self'",

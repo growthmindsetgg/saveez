@@ -1,5 +1,6 @@
 import { BaseError, ContractFunctionRevertedError, decodeErrorResult, ExecutionRevertedError, parseAbi, type Abi } from "viem";
 import { giftBoxAbi, payrollAbi, priceGuardAbi, routerAbi, sellRouterAbi, vaultAbi } from "./abis.ts";
+import { isWaitTimeout, STILL_WAITING } from "./tx-timeouts.ts";
 
 /**
  * Plain words for a failed or refused transaction. Shared by useTx (when a step fails) and the chat
@@ -158,6 +159,9 @@ export function isArithmeticPanic(e: unknown): boolean {
 export function revertText(e: unknown): string | undefined {
   const revert = revertOf(e);
   if (!revert) return undefined;
+  // viem files a node's -32603 "internal error" (no revert data) as a revert whose reason is the node's text:
+  // that is the network failing, not a contract refusing, so there is no revert text (explainTxError says so).
+  if (!hasRevertData(e) && txFailureKind(e) === "network") return undefined;
   if (isArithmeticPanic(e)) return BALANCES_CHANGED;
   const name = revertName(e);
   if (name && KNOWN[name]) return KNOWN[name];
@@ -173,12 +177,160 @@ export function isRevert(e: unknown): boolean {
   return e instanceof BaseError && !!e.walk((x) => x instanceof ContractFunctionRevertedError || x instanceof ExecutionRevertedError);
 }
 
-/** Plain words for any failure while sending: the revert if there is one, else the error's own message. */
-export function explainTxError(e: unknown): string {
-  const text = revertText(e);
-  if (text) return text;
-  // viem writes a revert's reason into its own message ("Execution reverted with reason: ..."): never pass that text on.
-  if (isRevert(e)) return OTHER_CONTRACT_REFUSED;
-  if (e instanceof BaseError) return e.shortMessage || e.message;
-  return e instanceof Error ? e.message : String(e);
+// ---- one shared mapping for every failed send (useTx, the Markets buy, the chat card's Confirm)
+//
+// Why (red audit, owner report): viem turns a node's -32603 "internal error" (also "historical state is not
+// available", "header not found", a timeout behind a gateway) into a ContractFunctionRevertedError whose reason
+// is the node's text and whose data is empty (viem getContractError). That looked like a revert, so a flaky RPC
+// said "The contract refused this transaction. Nothing changed." Infrastructure failures now get their own
+// words, real reverts keep their decoded reason, and no message says "nothing was sent" once a transaction
+// hash exists.
+
+/** What kind of failure a send hit. */
+export type TxFailureKind = "rejected" | "revert" | "network" | "gas" | "other";
+
+/** What was already sent when the failure happened (useTx and the Markets buy know this, the error does not). */
+export type TxSendContext = {
+  /** Transaction hashes already sent in this run (earlier steps, or the failing step itself). */
+  hashes?: readonly string[];
+  /** True once the failing step itself reached the network: its hash exists, or the wallet accepted the batch. */
+  inFlight?: boolean;
+  /**
+   * True while the wallet itself was asked to send (eth_sendTransaction / wallet_sendCalls) and had not answered
+   * yet. A network failure then may come after the wallet broadcast (a phone wallet over WalletConnect, for
+   * example), so the message never says that nothing was sent.
+   */
+  submitting?: boolean;
+};
+
+/** The person closed or refused the wallet request. */
+export const REJECTED = "You closed the request in your wallet. Nothing was sent.";
+/** Same, after earlier steps of the run were already sent. */
+export const REJECTED_AFTER_EARLIER = "You closed the request in your wallet. The steps before it were already sent: see the transaction links.";
+/** The network did not answer and nothing reached it. */
+export const NETWORK_NOT_SENT = "Network problem: the network did not answer. Nothing was sent. Try again.";
+/** The network stopped answering after this step was sent. It may still confirm. */
+export const NETWORK_AFTER_SEND =
+  "Network problem: the network stopped answering after your transaction was sent. It may still confirm: check it with the transaction link before you try again.";
+/** The network stopped answering after the wallet accepted a batch whose hash is not known yet. */
+export const NETWORK_AFTER_WALLET =
+  "Network problem: the network stopped answering after your wallet accepted the request. It may still go through: check your wallet's activity before you try again.";
+/** The network did not answer for this step; earlier steps of the run were already sent. */
+export const NETWORK_AFTER_EARLIER =
+  "Network problem: the network did not answer, so this step was not sent. The steps before it were already sent: see the transaction links. Try again.";
+/** The network failed while the wallet was sending: it may or may not have gone out. */
+export const NETWORK_WHILE_SENDING =
+  "Network problem: the connection dropped while your wallet was sending. It may still have gone through: check your wallet's activity before you try again.";
+/** The wallet has too little ETH for gas. */
+export const NO_GAS = "Your wallet does not have enough ETH to pay the network fee. Nothing was sent.";
+const NO_GAS_AFTER_EARLIER = "Your wallet does not have enough ETH to pay the network fee for this step. The steps before it were already sent: see the transaction links.";
+
+type ErrNode = { name?: unknown; code?: unknown; status?: unknown; message?: unknown; shortMessage?: unknown; details?: unknown; reason?: unknown; cause?: unknown };
+
+/** Every error in a cause chain (viem and wagmi wrap the node's or wallet's own error), at most 10 deep. */
+function causeChain(e: unknown): ErrNode[] {
+  const out: ErrNode[] = [];
+  let cur: unknown = e;
+  for (let i = 0; i < 10 && cur && typeof cur === "object" && !out.includes(cur as ErrNode); i++) {
+    out.push(cur as ErrNode);
+    cur = (cur as ErrNode).cause;
+  }
+  return out;
+}
+
+/** Wrappers whose message only repeats their causes' (a contract error says "reverted" whatever the cause was). */
+const WRAPPERS = new Set(["ContractFunctionExecutionError", "CallExecutionError", "EstimateGasExecutionError", "TransactionExecutionError"]);
+
+/** The words a node or wallet put in one error (never a wrapper's own sentence). */
+function wordsOf(x: ErrNode): string {
+  const name = typeof x.name === "string" ? x.name : "";
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  if (name === "ContractFunctionRevertedError") return str(x.reason);
+  if (WRAPPERS.has(name)) return "";
+  if (x instanceof BaseError) return `${x.shortMessage} ${str(x.details)}`;
+  return `${str(x.shortMessage)} ${str(x.message)} ${str(x.details)}`;
+}
+
+const REJECT_RE = /user (rejected|denied|cancel)|rejected the request|request rejected|denied transaction|connection request reset/i;
+const REVERT_RE = /revert/i;
+const GAS_RE = /insufficient funds/i;
+/** Node, gateway and browser words for "the network did not answer" (never a contract's). */
+const INFRA_RE =
+  /internal (json-rpc )?error|historical state|header not found|missing trie node|state (is )?not available|timed? ?out|timeout|took too long|rate.?limit|too many requests|request limit|capacity exceeded|failed to fetch|fetch failed|networkerror|network error|load failed|econn(refused|reset)|socket (hang up|closed|has been closed)|service unavailable|bad gateway|gateway timeout|disconnected|could not coalesce|unknown block|block not found|upstream|server error/i;
+/** viem errors that only ever mean the request did not get through (the request, not the contract). */
+const INFRA_NAMES = new Set([
+  "HttpRequestError",
+  "TimeoutError",
+  "WebSocketRequestError",
+  "SocketClosedError",
+  "ChainDisconnectedError",
+  "ProviderDisconnectedError",
+  "InternalRpcError",
+  "LimitExceededRpcError",
+  "ResourceUnavailableRpcError",
+]);
+/** JSON-RPC and HTTP codes for the same: internal error, limit exceeded, resource unavailable, too many requests, disconnected. */
+const INFRA_CODES = new Set([-32603, -32005, -32002, 429, 4900, 4901]);
+
+/** True when a revert came with data a contract wrote (a custom error, a require message or a panic). */
+function hasRevertData(e: unknown): boolean {
+  const revert = revertOf(e);
+  if (!revert) return false;
+  if (revert.data?.errorName) return true;
+  const raw = revert.raw;
+  return typeof raw === "string" && raw.length > 2;
+}
+
+/**
+ * What kind of failure this was, read from viem's error classes, JSON-RPC codes and the node's words, in
+ * this order: the person said no; a revert that carries a contract's own data; no ETH for gas; a revert in
+ * words ("execution reverted"); the network did not answer; a bare revert; anything else.
+ */
+export function txFailureKind(e: unknown): TxFailureKind {
+  const errs = causeChain(e);
+  if (errs.some((x) => x.code === 4001 || x.code === 5000 || x.name === "UserRejectedRequestError" || REJECT_RE.test(wordsOf(x)))) return "rejected";
+  if (hasRevertData(e)) return "revert";
+  if (errs.some((x) => x.name === "InsufficientFundsError" || GAS_RE.test(wordsOf(x)))) return "gas";
+  if (errs.some((x) => x.name === "ExecutionRevertedError" || x.code === 3 || REVERT_RE.test(wordsOf(x)))) return "revert";
+  if (
+    errs.some(
+      (x) =>
+        (typeof x.name === "string" && INFRA_NAMES.has(x.name)) ||
+        (typeof x.code === "number" && INFRA_CODES.has(x.code)) ||
+        (typeof x.status === "number" && (x.status === 429 || x.status >= 500)) ||
+        // -32000 is the catch-all server error: a revert or "insufficient funds" were taken above, the rest is the node.
+        x.code === -32000 ||
+        INFRA_RE.test(wordsOf(x)),
+    )
+  )
+    return "network";
+  if (isRevert(e)) return "revert";
+  return "other";
+}
+
+/**
+ * Plain words for any failure while sending. Real reverts keep their decoded reason; a refusal in the wallet,
+ * a network failure and missing gas get fixed words (never the node's or a contract's free text). `ctx` says
+ * what was already sent: once a hash exists, the message never says that nothing was sent.
+ */
+export function explainTxError(e: unknown, ctx: TxSendContext = {}): string {
+  const earlier = (ctx.hashes?.length ?? 0) > 0;
+  // Sent, then the receipt (or the batch status) did not come in time: it may still land.
+  if (ctx.inFlight && isWaitTimeout(e)) return STILL_WAITING;
+  switch (txFailureKind(e)) {
+    case "rejected":
+      return earlier ? REJECTED_AFTER_EARLIER : REJECTED;
+    case "network":
+      if (ctx.inFlight) return earlier ? NETWORK_AFTER_SEND : NETWORK_AFTER_WALLET;
+      if (ctx.submitting) return NETWORK_WHILE_SENDING;
+      return earlier ? NETWORK_AFTER_EARLIER : NETWORK_NOT_SENT;
+    case "gas":
+      return earlier ? NO_GAS_AFTER_EARLIER : NO_GAS;
+    case "revert":
+      // viem writes a revert's reason into its own message ("Execution reverted with reason: ..."): never pass that text on.
+      return revertText(e) ?? OTHER_CONTRACT_REFUSED;
+    default:
+      if (e instanceof BaseError) return e.shortMessage || e.message;
+      return e instanceof Error ? e.message : String(e);
+  }
 }

@@ -456,9 +456,11 @@ create table if not exists points_epochs (
 );
 
 -- One row per chain, epoch and wallet. `breakdown` is the per-category count, USDG amount and points plus
--- the bonuses. `flagged` hides a wallet from the public leaderboards (set by a human, never by the job;
--- a recompute does not touch it). `track` and `agent_share` come from the agent prepare log below and
--- never change `points`.
+-- the bonuses. `flagged` hides a wallet's week from the public leaderboards and the all-time total while it is
+-- under review. It is set by the weekly job's cluster detector (flag_source 'auto', with a machine-readable
+-- flag_reason) or by a person (flag_source 'human'). The job never overwrites a 'human' decision (a trigger
+-- below enforces it). Nothing is ever banned and `points` is never changed by a flag. `track` and
+-- `agent_share` come from the agent prepare log below and never change `points`.
 create table if not exists points_scores (
   chain_id      integer not null,
   epoch         integer not null check (epoch >= 0),
@@ -507,3 +509,42 @@ revoke all on points_totals from anon, authenticated;
 -- Points round 2 (December 2, 2026). Safe to run again. The hash of the settings an epoch was scored with
 -- (rules version, exclusion list, epoch 0, streak inputs), so a verifier can check them too.
 alter table points_epochs add column if not exists inputs_hash text;
+
+-- Points round 3 (December 2, 2026): cluster detection. Safe to run again, in this order.
+-- The hash of the flags the detector set (a reviewer's decisions are not in it), for the verify script.
+alter table points_epochs add column if not exists flags_hash text;
+-- Why a week is flagged (machine readable, for a person to review) and who set the flag.
+alter table points_scores add column if not exists flag_reason jsonb;
+alter table points_scores add column if not exists flag_source text check (flag_source in ('auto', 'human'));
+-- Flags set before this change were all set by a person: keep them as human decisions.
+update points_scores set flag_source = 'human' where flagged and flag_source is null;
+-- The job may flag and unflag its own ('auto') flags but never changes a person's decision: if an update
+-- comes from the job (flag_source not 'human') on a row a person decided, the old flag columns are kept.
+create or replace function points_scores_keep_human_flag() returns trigger language plpgsql as $$
+begin
+  if old.flag_source = 'human' and new.flag_source is distinct from 'human' then
+    new.flagged := old.flagged;
+    new.flag_reason := old.flag_reason;
+    new.flag_source := old.flag_source;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists points_scores_keep_human_flag on points_scores;
+create trigger points_scores_keep_human_flag before update on points_scores for each row execute function points_scores_keep_human_flag();
+
+-- Rewards hub (December 2, 2026). Safe to run again. One row per network, wallet and badge the wallet has
+-- claimed: an off-chain acknowledgement only. No token, no money, no XP. Whether a badge is earned is worked
+-- out from the chain in the app (web/lib/game.ts), so a row here never makes an unearned badge show as earned.
+-- Written only by the server (POST /api/rewards/claims, wallet sign-in required) with an insert that ignores
+-- duplicates, so the first claimed_at is kept. Keyed by chain_id so test-money claims never show on mainnet.
+create table if not exists badge_claims (
+  chain_id    integer not null,
+  wallet      text not null check (wallet = lower(wallet) and wallet ~ '^0x[0-9a-f]{40}$'),
+  badge_id    text not null check (badge_id ~ '^[a-z0-9-]{1,40}$'),
+  claimed_at  timestamptz not null default now(),
+  primary key (chain_id, wallet, badge_id)
+);
+alter table badge_claims enable row level security;
+revoke all on badge_claims from anon, authenticated;
+-- No policies: only the server (service role) reads or writes it, like every table above.

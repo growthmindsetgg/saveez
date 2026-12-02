@@ -29,7 +29,21 @@ import {
 import { BRAND } from "@/lib/brand";
 import { LEVELS, createVaultCall, lockCalls, raiseCapCall, repayCalls, type Level } from "@/lib/actions";
 import { addValue, apyPpm, healthOf, liquidationCost, loanReduction, roomOf, splitRebalance, splitRepay, summarize, yearly, type Leg } from "@/lib/basket";
-import { basketLeg, borrowPartCalls, freeTokens, legStatus, liquidationPrice, maxBorrowOf, planBorrow, rebalanceCalls, repayAllApproval, type BorrowPos } from "@/lib/borrow-legs";
+import {
+  basketLeg,
+  borrowPartCalls,
+  freeTokens,
+  legStatus,
+  liquidationPrice,
+  maxBorrowOf,
+  needsRepayToUnlock,
+  planBorrow,
+  rebalanceCalls,
+  repayAllApproval,
+  repayAllPlan,
+  repayAndUnlockCalls,
+  type BorrowPos,
+} from "@/lib/borrow-legs";
 import { ADDR, BORROW_FEE_BPS, feeLabel, type Address } from "@/lib/contracts";
 import { CASH, IS_TESTNET, NETWORK_NAME } from "@/lib/network";
 import { amountProblem, assetForUsdc, assetValue, fmtAsset, fmtHealth, fmtPrice, fmtUsdc, parseAmount, parseUsdc, usdcInput } from "@/lib/format";
@@ -134,7 +148,22 @@ function liquidationLine(positions: readonly BorrowPos[]): string {
 }
 
 /** What a collateral row offers: lock more, unlock, or its status. */
-function UseAction({ x, free, unlockable, onAdd, onUnlock }: { x: Position; free: bigint; unlockable: bigint; onAdd: () => void; onUnlock: () => void }) {
+function UseAction({
+  x,
+  free,
+  unlockable,
+  repayFirst = false,
+  onAdd,
+  onUnlock,
+}: {
+  x: Position;
+  free: bigint;
+  unlockable: bigint;
+  /** The loan is open and the price refused: unlocking goes through "Repay this loan and unlock". */
+  repayFirst?: boolean;
+  onAdd: () => void;
+  onUnlock: () => void;
+}) {
   if (x.transfersPaused && x.collateral === 0n) return <span className="text-caption text-warn">Transfers paused by the issuer</span>;
   const from = x.idle === 0n ? "from wallet" : x.wallet === 0n ? "" : "from vault and wallet";
   return (
@@ -144,13 +173,65 @@ function UseAction({ x, free, unlockable, onAdd, onUnlock }: { x: Position; free
           {x.collateral > 0n ? "Lock more" : from ? `Lock ${from}` : "Lock"}
         </button>
       )}
-      {unlockable > 0n && (
-        <button type="button" onClick={onUnlock} className="hit text-caption font-medium text-brand-ink underline-offset-4 hover:underline" aria-label={`Unlock ${x.asset.symbol}`}>
-          Unlock
+      {(unlockable > 0n || repayFirst) && (
+        <button
+          type="button"
+          onClick={onUnlock}
+          className="hit text-caption font-medium text-brand-ink underline-offset-4 hover:underline"
+          aria-label={repayFirst ? `Repay the ${x.asset.symbol} loan and unlock` : `Unlock ${x.asset.symbol}`}
+        >
+          {repayFirst ? "Repay and unlock" : "Unlock"}
         </button>
       )}
       {free === 0n && unlockable === 0n && x.collateral === 0n && <span className="text-caption text-muted">None free</span>}
     </span>
+  );
+}
+
+/**
+ * "Repay this loan and unlock" (Unlock tab and Take assets out): shown only while a loan is open and its
+ * market's price is refused, so a plain unlock would fail the on-chain health check. One vault batch repays
+ * that loan in full and unlocks all of its stock; repaying never needs a price. Plain repay stays available.
+ */
+export function RepayUnlockOffer({
+  pos,
+  plan,
+  reason,
+  onGo,
+  network,
+}: {
+  pos: Pick<BorrowPos, "asset" | "debt" | "collateral" | "fee">;
+  plan: ReturnType<typeof repayAllPlan>;
+  reason?: string;
+  onGo: () => void;
+  network: ReviewItem;
+}) {
+  const sym = pos.asset.symbol;
+  const items: ReviewItem[] = [
+    { label: "You repay", value: `$${fmtUsdc(plan.owed)}`, hint: `All of your ${sym} loan, in ${CASH.symbol} from your wallet`, emphasis: true },
+    plan.feeUnknown.length > 0
+      ? {
+          label: `${BRAND.name} fee`,
+          value: "Could not be read",
+          tone: "warn" as const,
+          hint: `Paid first, inside the amount above. The approval allows up to $${feeUsd(plan.feeRoom)} for it; your vault takes only what is owed.`,
+        }
+      : { label: `${BRAND.name} fee`, value: `$${feeUsd(pos.fee ?? 0n)}`, hint: "Built up on this loan, paid first. Included above" },
+    { label: "You unlock", value: `${fmtAsset(pos.collateral, pos.asset.decimals)} ${sym}`, hint: "All of it, free again in your vault" },
+    { label: "Unlocking", value: "No fee" },
+    network,
+  ];
+  return (
+    <div className="grid gap-3">
+      <Notice tone="warn">
+        The price for {sym} is paused or out of date right now, so the lending market cannot check your {sym} loan, and locked {sym} cannot come out on
+        its own. Repaying the {sym} loan works without a price, so you can repay it and unlock in one step.
+      </Notice>
+      <ReviewPanel title="Repay and unlock" items={items} note="Or repay only part, or wait for the price to return. Your other loans are not touched." />
+      <Button size="lg" variant="secondary" className="w-full" disabled={reason !== undefined} onClick={onGo}>
+        {reason ?? "Repay this loan and unlock"}
+      </Button>
+    </div>
   );
 }
 
@@ -281,6 +362,10 @@ export function CollateralBasket({
   const repaySplit = splitRepay(repay, repayLegs, cap);
   const repayAllAmounts = positions.map((x) => (loanKnown(x) && x.debt > 0n ? x.debt + x.fee : 0n));
   const repayAllTotal = repayAllAmounts.reduce((a, v) => a + v, 0n);
+  // What Repay all approves: each loan plus its fee, or a safe upper bound for a fee that could not be read
+  // (lib/borrow-legs.ts repayAllPlan). The vault only pulls what is owed, so a failed fee read never fails it.
+  const repayPlan = repayAllPlan(positions.filter((x) => loanKnown(x)), b.now);
+  const feeUnknownNames = listNames(repayPlan.feeUnknown);
   // Red audit R2-B06: a repayment above the wallet's cash would revert (only judged once the wallet read came back).
   const walletKnown = portfolioReady(p) || p.walletUsdc > 0n;
   const shortOfCash = (need: bigint) => walletKnown && need > p.walletUsdc;
@@ -302,6 +387,10 @@ export function CollateralBasket({
   const unlockIssue = unlockPos ? amountProblem(unlockAmt, unlockPos.asset.decimals) : undefined;
   const unlockKnown = !!unlockPos && loanKnown(unlockPos);
   const unlockOver = !!unlockLim && unlock > unlockLim.unlockable;
+  // The market's price is refused (paused or stale): the loan's health cannot be checked, so locked stock only
+  // comes out with the loan repaid. One batch does both; repaying never needs a price (lib/borrow-legs.ts).
+  const repayUnlock = !!unlockPos && unlockKnown && needsRepayToUnlock(unlockPos, !!unlockLim?.limitUnknown);
+  const repayUnlockPlan = repayUnlock && unlockPos ? repayAllPlan([unlockPos], b.now) : undefined;
 
   const parts = positions
     .map((x, i) => ({ key: x.asset.symbol, value: Number(legs[i].value), color: x.asset.color, label: x.asset.symbol }))
@@ -376,8 +465,9 @@ export function CollateralBasket({
     // builds up until the transaction lands. Repay is an exit: never gated, whatever the price says.
     const amounts = all ? repayAllAmounts : repaySplit;
     const total = amounts.reduce((a, b) => a + b, 0n);
-    // Repay all: a small margin for interest until it lands, so little is left approved afterwards (R2-B14).
-    const approve = all ? repayAllApproval(total) : total;
+    // Repay all: a small margin for interest until it lands, so little is left approved afterwards (R2-B14),
+    // and an upper bound for any fee that could not be read (the vault still takes only what is owed).
+    const approve = all ? repayPlan.approve : total;
     const calls: Call[] = [
       ...(await tx.withApproval(ADDR.usdc, vault, approve, `Allow your vault to take the ${CASH.symbol}`)),
       ...repayCalls(vault, positions.map((x, i) => ({ asset: x.asset, usdc: amounts[i] })), all),
@@ -396,6 +486,14 @@ export function CollateralBasket({
     const approve = await tx.withApproval(ADDR.usdc, vault, reb.x, `Allow your vault to take the ${CASH.symbol} it repays`);
     const calls = [...approve, ...rebalanceCalls(vault, basket.positions, reb.from, reb.x, reb.to, me, reb.x)];
     await tx.run(vaultBatch(vault, calls, "Move part of your weakest loan to your other loans"), "Moved. Your weakest loan is safer now.");
+  }
+
+  async function doRepayUnlock() {
+    if (!vault || !unlockPos || !repayUnlock) return;
+    const { approve, calls } = repayAndUnlockCalls(vault, unlockPos, b.now);
+    const steps: Call[] = [...(await tx.withApproval(ADDR.usdc, vault, approve, `Allow your vault to take the ${CASH.symbol}`)), ...calls];
+    if (await tx.run(vaultBatch(vault, steps, `Repay your ${unlockPos.asset.symbol} loan and unlock`), `${unlockPos.asset.symbol} loan repaid. Your ${unlockPos.asset.symbol} is free in your vault.`))
+      setUnlockAmt("");
   }
 
   async function doUnlock() {
@@ -478,8 +576,11 @@ export function CollateralBasket({
           : shortOfCash(repayAll ? repayAllTotal : repay)
             ? `Not enough ${CASH.symbol} in your wallet`
             : undefined);
+  // "Not enough" is judged on what is expected to be owed, never on the upper bound for an unread fee.
   const repayAllReason =
-    walletReason ?? (!vault ? "No vault yet" : repayAllTotal === 0n ? "No loan to repay" : shortOfCash(repayAllApproval(repayAllTotal)) ? `Not enough ${CASH.symbol}` : undefined);
+    walletReason ?? (!vault ? "No vault yet" : repayAllTotal === 0n ? "No loan to repay" : shortOfCash(repayAllApproval(repayPlan.owed)) ? `Not enough ${CASH.symbol}` : undefined);
+  const repayUnlockReason =
+    walletReason ?? (!vault ? "No vault yet" : repayUnlockPlan && shortOfCash(repayAllApproval(repayUnlockPlan.owed)) ? `Not enough ${CASH.symbol} in your wallet` : undefined);
   const lockIssue = Object.values(lockUsd).map((v) => amountProblem(v, CASH.decimals)).find((x) => x !== undefined);
   const lockReason = entryReason ?? (!(vault ?? p.predictedVault) ? "Loading your vault…" : lockIssue ? "Fix the dollar amounts" : lockTotal === 0n ? "Enter an amount to lock" : undefined);
   const unlockReason =
@@ -580,7 +681,19 @@ export function CollateralBasket({
         ),
       hint: now.weakest !== undefined ? "Goes up as you repay" : undefined,
     },
-    ...(feesOwed >= 100n ? [{ label: `${BRAND.name} fee`, value: `$${fmtUsdc(feesOwed, 4)}`, hint: "Paid first on each loan, before the loan itself" }] : []),
+    ...(repayPlan.feeUnknown.length > 0
+      ? [
+          {
+            label: `${BRAND.name} fee`,
+            value: "Could not be read",
+            tone: "warn" as const,
+            hint: `On your ${feeUnknownNames} loan${repayPlan.feeUnknown.length > 1 ? "s" : ""}. Repay all allows up to $${feeUsd(repayPlan.feeRoom)} for it; your vault takes only what is owed.`,
+            tip: `The fee is ${feeLabel(BORROW_FEE_BPS)} a year, paid first on each loan. We could not read the amount just now, so the approval for Repay all includes a safe upper bound. Anything not needed stays unused.`,
+          },
+        ]
+      : feesOwed >= 100n
+        ? [{ label: `${BRAND.name} fee`, value: `$${fmtUsdc(feesOwed, 4)}`, hint: "Paid first on each loan, before the loan itself" }]
+        : []),
     ...(repay > 0n && !repayAll ? [{ label: "Split", value: splitRow(repaySplit), tip: "Pays down the riskiest loans first, counting each loan's fee." }] : []),
     network,
   ];
@@ -626,11 +739,11 @@ export function CollateralBasket({
   const lockedSorted = [...lockedRows].sort((a, c) => (c.leg.value > a.leg.value ? 1 : -1));
 
   return (
-    <div className="grid gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_384px] lg:grid-rows-[auto_1fr] lg:items-start">
+    <div className="grid gap-x-8 gap-y-8 xl:grid-cols-[minmax(0,1fr)_384px] xl:grid-rows-[auto_1fr] xl:items-start">
       {/* Market header and figures */}
-      <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+      <div className="min-w-0 xl:col-start-1 xl:row-start-1">
         {head}
-        <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-6 sm:mt-8 sm:grid-cols-4">
+        <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-6 sm:mt-8 md:grid-cols-4">
           <Stat big label="Your loans" value={<DimCents text={`$${fmtUsdc(now.debt)}`} />} hint={`${fmtUsdc(owedTotal)} ${CASH.symbol} owed in total`} />
           <Stat
             big
@@ -710,7 +823,7 @@ export function CollateralBasket({
       <aside
         ref={panelRef}
         aria-label="Borrow and repay"
-        className="min-w-0 scroll-mt-32 rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-28 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+        className="min-w-0 scroll-mt-32 rounded-lg border border-line bg-surface p-4 xl:sticky xl:top-28 xl:col-start-2 xl:row-span-2 xl:row-start-1"
       >
         {/* The main mode switch: the "strong" tone (primary fill), DIRECTION-V3 6.3. */}
         <Segmented<Tab>
@@ -1075,44 +1188,51 @@ export function CollateralBasket({
                     </Chip>
                   ))}
                 </div>
-                <div id="unlock-amount">
-                  <AmountInput
-                    label={`Amount of ${unlockPos.asset.symbol} to unlock`}
-                    unit={unlockPos.asset.symbol}
-                    quick={[]}
-                    value={unlockAmt}
-                    onChange={setUnlockAmt}
-                    invalid={unlockOver || !!unlockIssue}
-                    hint={
-                      unlockIssue ? (
-                        <span className="font-medium text-danger">{unlockIssue}</span>
-                      ) : unlockOver ? (
-                        <span className="font-medium text-danger">
-                          Your {unlockPos.asset.symbol} loan needs this collateral. You can unlock up to {fmtAsset(unlockLim?.unlockable, unlockPos.asset.decimals)}{" "}
-                          {unlockPos.asset.symbol} now. Repay first to unlock more.
-                        </span>
-                      ) : (
-                        <>
-                          You can unlock up to{" "}
-                          <FillAmount onFill={() => setUnlockAmt(tokenInput(unlockLim?.unlockable ?? 0n, unlockPos.asset.decimals))} label={`Unlock the most ${unlockPos.asset.symbol} you can`}>
-                            {fmtAsset(unlockLim?.unlockable, unlockPos.asset.decimals)} {unlockPos.asset.symbol}
-                          </FillAmount>{" "}
-                          now.
-                        </>
-                      )
-                    }
-                  />
-                </div>
-                {unlockLim?.limitUnknown && (
-                  <Notice tone="warn">
-                    The price for {unlockPos.asset.symbol} is paused or not available, so locked {unlockPos.asset.symbol} can only come out once the{" "}
-                    {unlockPos.asset.symbol} loan is repaid. Repay it in full to unlock everything, or wait for the price to return.
-                  </Notice>
+                {/* One clear path while this market's price is refused: the plain unlock cannot pass the health check. */}
+                {repayUnlock && repayUnlockPlan ? (
+                  <RepayUnlockOffer pos={unlockPos} plan={repayUnlockPlan} reason={repayUnlockReason} onGo={doRepayUnlock} network={network} />
+                ) : (
+                  <>
+                    <div id="unlock-amount">
+                      <AmountInput
+                        label={`Amount of ${unlockPos.asset.symbol} to unlock`}
+                        unit={unlockPos.asset.symbol}
+                        quick={[]}
+                        value={unlockAmt}
+                        onChange={setUnlockAmt}
+                        invalid={unlockOver || !!unlockIssue}
+                        hint={
+                          unlockIssue ? (
+                            <span className="font-medium text-danger">{unlockIssue}</span>
+                          ) : unlockOver ? (
+                            <span className="font-medium text-danger">
+                              Your {unlockPos.asset.symbol} loan needs this collateral. You can unlock up to {fmtAsset(unlockLim?.unlockable, unlockPos.asset.decimals)}{" "}
+                              {unlockPos.asset.symbol} now. Repay first to unlock more.
+                            </span>
+                          ) : (
+                            <>
+                              You can unlock up to{" "}
+                              <FillAmount onFill={() => setUnlockAmt(tokenInput(unlockLim?.unlockable ?? 0n, unlockPos.asset.decimals))} label={`Unlock the most ${unlockPos.asset.symbol} you can`}>
+                                {fmtAsset(unlockLim?.unlockable, unlockPos.asset.decimals)} {unlockPos.asset.symbol}
+                              </FillAmount>{" "}
+                              now.
+                            </>
+                          )
+                        }
+                      />
+                    </div>
+                    {unlockLim?.limitUnknown && (
+                      <Notice tone="warn">
+                        The price for {unlockPos.asset.symbol} is paused or not available, so locked {unlockPos.asset.symbol} can only come out once the{" "}
+                        {unlockPos.asset.symbol} loan is repaid. Repay it in full to unlock everything, or wait for the price to return.
+                      </Notice>
+                    )}
+                    <ReviewPanel title="Your unlock" items={unlockItems} note="Unlocked stock is free again: you can sell, withdraw or send it." />
+                    <Button size="lg" className="w-full" disabled={unlockReason !== undefined} onClick={doUnlock}>
+                      {unlockReason ?? `Unlock ${fmtAsset(unlock, unlockPos.asset.decimals)} ${unlockPos.asset.symbol}`}
+                    </Button>
+                  </>
                 )}
-                <ReviewPanel title="Your unlock" items={unlockItems} note="Unlocked stock is free again: you can sell, withdraw or send it." />
-                <Button size="lg" className="w-full" disabled={unlockReason !== undefined} onClick={doUnlock}>
-                  {unlockReason ?? `Unlock ${fmtAsset(unlock, unlockPos.asset.decimals)} ${unlockPos.asset.symbol}`}
-                </Button>
               </>
             )}
           </div>
@@ -1125,7 +1245,7 @@ export function CollateralBasket({
       </aside>
 
       {/* Collateral table and yearly estimate */}
-      <div className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-2">
+      <div className="min-w-0 space-y-6 xl:col-start-1 xl:row-start-2">
         <Card flush>
           <div className="flex min-h-13 flex-wrap items-center gap-x-5 gap-y-1 border-b border-line px-4 py-2 sm:px-6">
             <div className="flex items-center gap-4 text-small">
@@ -1204,6 +1324,7 @@ export function CollateralBasket({
                           x={x}
                           free={freeTokens(x)}
                           unlockable={unlockable[i]?.unlockable ?? 0n}
+                    repayFirst={loanKnown(x) && needsRepayToUnlock(x, !!unlockable[i]?.limitUnknown)}
                           onAdd={() => openPanel("lock", `lock-${x.asset.symbol}`)}
                           onUnlock={() => {
                             setUnlockSym(x.asset.symbol);
@@ -1235,6 +1356,7 @@ export function CollateralBasket({
                     x={x}
                     free={freeTokens(x)}
                     unlockable={unlockable[i]?.unlockable ?? 0n}
+                    repayFirst={loanKnown(x) && needsRepayToUnlock(x, !!unlockable[i]?.limitUnknown)}
                     onAdd={() => openPanel("lock", `lock-${x.asset.symbol}`)}
                     onUnlock={() => {
                       setUnlockSym(x.asset.symbol);

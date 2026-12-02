@@ -2,12 +2,13 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BaseError, UserRejectedRequestError, createPublicClient, http, type Hex } from "viem";
+import { createPublicClient, http, type Hex } from "viem";
 import { useAccount, useWalletClient } from "wagmi";
 import * as network from "@/lib/network";
 import { CHAIN, CHAIN_ID, RPC_URL } from "@/lib/network";
 import { refreshAll } from "@/lib/refresh";
-import { isRevert } from "@/lib/txError";
+import { explainTxError, txFailureKind, type TxSendContext } from "@/lib/txError";
+import { isWaitTimeout } from "@/lib/tx-timeouts";
 import type { TxState } from "@/lib/useTx";
 import { useTxEligibility } from "@/lib/useTxEligibility";
 import type { TxStep } from "@/lib/server/aggregator/types";
@@ -35,12 +36,21 @@ const NETWORK_NAME = typeof (network as unknown as Record<string, unknown>).NETW
 /** An error SaveEZ itself throws while sending; only these messages are shown as they are. */
 class SendError extends Error {}
 
-/** Plain words for a failed send, never the router's or the RPC's own text. */
-function sendErrorText(e: unknown): string {
+/**
+ * Plain words for a failed send, never the router's or the RPC's own text. The shared mapping
+ * (lib/txError.ts) decides the kind: a refusal in the wallet, a network failure, missing gas and a
+ * receipt that did not come in time get its words (which never say "nothing was sent" once a hash
+ * exists); a router revert gets this page's own sentence.
+ */
+function sendErrorText(e: unknown, ctx: TxSendContext = {}): string {
   if (e instanceof SendError) return e.message;
-  if (e instanceof BaseError && e.walk((x) => x instanceof UserRejectedRequestError)) return "You cancelled in your wallet. Nothing was sent.";
-  if (isRevert(e)) return "The router refused this swap, usually because the price moved. Nothing was bought. Review the buy again.";
-  return "The buy could not be sent. Check your wallet, then review the buy again.";
+  if (ctx.inFlight && isWaitTimeout(e)) return explainTxError(e, ctx);
+  const kind = txFailureKind(e);
+  if (kind === "rejected" || kind === "network" || kind === "gas") return explainTxError(e, ctx);
+  if (kind === "revert") return "The router refused this swap, usually because the price moved. Nothing was bought. Review the buy again.";
+  return (ctx.hashes?.length ?? 0) > 0
+    ? "The buy did not finish. Part of it was already sent: check the transaction links before you review the buy again."
+    : "The buy could not be sent. Check your wallet, then review the buy again.";
 }
 export function useSendSteps() {
   const { address, chainId } = useAccount();
@@ -87,6 +97,10 @@ export function useSendSteps() {
       }
       const reader = createPublicClient({ chain: CHAIN, transport: http(RPC_URL) });
       const hashes: `0x${string}`[] = [];
+      // Set once the failing step itself reached the network (see lib/txError.ts TxSendContext).
+      let inFlight = false;
+      // Set while the wallet itself is sending (it may broadcast and then lose the connection).
+      let submitting = false;
       try {
         if ((await walletClient.getChainId()) !== CHAIN_ID) throw new SendError(`Your wallet is on another network. Switch it to ${NETWORK_NAME}, then try again.`);
         let atomic = false;
@@ -100,15 +114,22 @@ export function useSendSteps() {
         }
         if (atomic) {
           setState({ busy: true, step: `${calls.length} steps in one signature` });
+          submitting = true;
           const { id } = await walletClient.sendCalls({ account: address, chain: CHAIN, forceAtomic: true, calls });
+          submitting = false;
+          inFlight = true;
           const result = await walletClient.waitForCallsStatus({ id, timeout: 180_000 });
           for (const r of result.receipts ?? []) if (r.transactionHash && !hashes.includes(r.transactionHash)) hashes.push(r.transactionHash);
           if (result.status !== "success") throw new SendError("The batch failed on-chain. Nothing in it was applied.");
         } else {
           for (const [i, step] of steps.entries()) {
+            inFlight = false;
             setState({ busy: true, step: `Step ${i + 1} of ${steps.length}: ${step.description}`, hashes: [...hashes] });
+            submitting = true;
             const hash = await walletClient.sendTransaction({ account: address, chain: CHAIN, ...calls[i] });
             hashes.push(hash);
+            submitting = false;
+            inFlight = true;
             const receipt = await reader.waitForTransactionReceipt({ hash, timeout: 180_000 });
             if (receipt.status !== "success") throw new SendError(i === 0 ? "The approval failed on-chain. Nothing was bought." : "The swap failed on-chain. Nothing was bought; only gas was spent.");
           }
@@ -117,7 +138,7 @@ export function useSendSteps() {
         setState({ busy: false, hash: hashes.at(-1), hashes, done: doneMessage });
         return true;
       } catch (e) {
-        setState({ busy: false, error: sendErrorText(e), hash: hashes.at(-1), hashes });
+        setState({ busy: false, error: sendErrorText(e, { hashes, inFlight, submitting }), hash: hashes.at(-1), hashes });
         return false;
       }
     },

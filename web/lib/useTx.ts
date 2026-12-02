@@ -12,7 +12,7 @@ import { explainTxError, withKnownErrors } from "./txError";
 import { useTxEligibility } from "./useTxEligibility";
 import { actionOfCalls, trackEvent } from "@/components/analytics-beacon";
 import { WRONG_NETWORK } from "./walletChain";
-import { atomicBatchSupported, CAPABILITIES_TIMEOUT_MS, isWaitTimeout, RECEIPT_TIMEOUT_MS, STILL_WAITING, withTimeout } from "./tx-timeouts";
+import { atomicBatchSupported, CAPABILITIES_TIMEOUT_MS, RECEIPT_TIMEOUT_MS, withTimeout } from "./tx-timeouts";
 
 export type Call = {
   label: string;
@@ -114,6 +114,11 @@ export function useTx() {
         lastHashes.current = hashes;
         // Set once a batch went to the wallet, so a failure or timeout afterwards still refreshes (X-02).
         let sent = false;
+        // Set once the failing step itself reached the network (its hash exists, or the wallet accepted the
+        // batch), so the error never says "nothing was sent" for it (lib/txError.ts explainTxError).
+        let inFlight = false;
+        // Set while the wallet itself is sending (it may broadcast and then lose the connection).
+        let submitting = false;
         try {
           if (calls.length > 1 && walletClient && (await canBatchAtomically(walletClient, address))) {
             setState({ busy: true, step: `${calls.length} steps in one signature` });
@@ -121,12 +126,15 @@ export function useTx() {
             // must honour it), so read the wallet's live network right before asking it to sign.
             if ((await walletClient.getChainId()) !== CHAIN_ID) throw new Error(WRONG_NETWORK);
             sent = true;
+            submitting = true;
             const { id } = await walletClient.sendCalls({
               account: address,
               chain: CHAIN,
               forceAtomic: true,
               calls: calls.map((c) => ({ to: c.address, abi: withKnownErrors(c.abi), functionName: c.functionName, args: c.args ?? [] })),
             });
+            submitting = false;
+            inFlight = true;
             const result = await walletClient.waitForCallsStatus({ id, timeout: RECEIPT_TIMEOUT_MS });
             hash = result.receipts?.at(-1)?.transactionHash;
             for (const r of result.receipts ?? []) if (r.transactionHash && !hashes.includes(r.transactionHash)) hashes.push(r.transactionHash);
@@ -137,6 +145,7 @@ export function useTx() {
             return hash ?? true;
           }
           for (const [i, call] of calls.entries()) {
+            inFlight = false;
             setState({ busy: true, step: calls.length > 1 ? `Step ${i + 1} of ${calls.length}: ${call.label}` : call.label, hashes: [...hashes] });
             // The call's ABI plus every SaveEZ error, so a revert from a contract it calls (PriceGuard's
             // StalePrice / SequencerDown inside SipRouter.executePlan, for example) gets a plain message.
@@ -149,6 +158,7 @@ export function useTx() {
             };
             await publicClient.simulateContract(request);
             const gas = await publicClient.estimateContractGas(request);
+            submitting = true;
             hash = await writeContractAsync({
               address: request.address,
               abi: request.abi,
@@ -158,6 +168,8 @@ export function useTx() {
               gas: (gas * 16n) / 10n,
             });
             hashes.push(hash);
+            submitting = false;
+            inFlight = true;
             const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
             if (receipt.status !== "success") throw new Error(`"${call.label}" failed on-chain.`);
           }
@@ -169,8 +181,10 @@ export function useTx() {
           // Red audit X-02: an earlier step may have gone through (an approval, the sell switch), so read
           // the chain again now instead of showing the old allowance until the next poll.
           if (hashes.length > 0 || sent) void refreshAll(queryClient);
-          // Sent but not confirmed in time: hand control back with a calm note, never a failure (R2-A06).
-          setState({ busy: false, error: isWaitTimeout(e) ? STILL_WAITING : explainTxError(e), hash, hashes });
+          // One shared mapping (lib/txError.ts): sent but not confirmed in time is a calm note, never a failure
+          // (R2-A06); a network failure is "Network problem", never "the contract refused"; and once a hash
+          // exists the message never says that nothing was sent (the hashes are linked under it by TxStatus).
+          setState({ busy: false, error: explainTxError(e, { hashes, inFlight, submitting }), hash, hashes });
           return false;
         }
       } finally {

@@ -5,7 +5,7 @@ import { streakPriorFromSets } from "../../points/score.ts";
 import type { PointsChain } from "./chain.ts";
 import { computeEpoch, type EpochComputation, type Progress } from "./compute.ts";
 import { OutOfTimeError } from "./paging.ts";
-import type { EpochRecord, EpochStatus, PointsStore } from "./store.ts";
+import type { EpochRecord, EpochStatus, FlagWrite, PointsStore, ScoreRecord } from "./store.ts";
 
 /**
  * The points job (docs/POINTS-PROGRAM.md 2.7). One entry point for both crons, so a missed Monday heals
@@ -19,6 +19,9 @@ import type { EpochRecord, EpochStatus, PointsStore } from "./store.ts";
  * - a provisional epoch is replaced: the new scores are upserted, wallets that no longer score are removed,
  *   and the epoch row is written LAST (it is the commit point: a crash before it leaves the old status);
  * - an epoch becomes final only when it is over, the chain has moved far enough past it, and the epoch before it is final;
+ * - cluster flags (lib/points/cluster.ts) are set for review, never a ban, and a person's decision is never overwritten:
+ *   a wallet a reviewer cleared or kept flagged (flag_source = human) is left as decided, in this epoch's row and in
+ *   every later week's new row; the job only writes the flag of wallets nobody has reviewed;
  * - an epoch whose stored start time differs from the one computed (POINTS_EPOCH0 was changed) is refused, never overwritten.
  * Running out of time is not a failure: the reading progress is saved (see compute.ts) and the report says `partial`.
  * Every write is an upsert, so running twice changes nothing.
@@ -147,7 +150,7 @@ export async function runPoints(o: RunOptions): Promise<RunReport> {
         report.alerts.push(msg);
         return { ...outcome, result: "skipped_final" };
       }
-      const same = existing.eventsHash === comp.eventsHash && existing.scoresHash === comp.scoresHash && (!existing.inputsHash || existing.inputsHash === comp.inputsHash);
+      const same = existing.eventsHash === comp.eventsHash && existing.scoresHash === comp.scoresHash && (!existing.inputsHash || existing.inputsHash === comp.inputsHash) && (!existing.flagsHash || existing.flagsHash === comp.flagsHash);
       if (same) return { ...outcome, result: "final_ok" };
       const msg = `final epoch ${epoch} on chain ${o.chainId} recomputes differently (stored ${existing.scoresHash}, now ${comp.scoresHash}); nothing was changed`;
       log(msg);
@@ -161,7 +164,17 @@ export async function runPoints(o: RunOptions): Promise<RunReport> {
     const previousFinal = epoch === 0 || (await o.store.getEpoch(o.chainId, epoch - 1))?.status === "final";
     const status: EpochStatus = closed && comp.finalizable && previousFinal ? "final" : "provisional";
 
-    await o.store.upsertScores(o.chainId, epoch, comp.rows.map((r) => ({ wallet: r.wallet, points: r.points, track: r.track, agentShare: r.agentShare, breakdown: r.breakdown })));
+    const decisions = await o.store.humanDecisions(o.chainId, epoch);
+    const detected = new Map(comp.flags.map((f) => [f.wallet, f.reason]));
+    const records: ScoreRecord[] = comp.rows.map((r) => {
+      const base = { wallet: r.wallet, points: r.points, track: r.track, agentShare: r.agentShare, breakdown: r.breakdown };
+      const human = decisions.get(r.wallet);
+      // A reviewed wallet: this epoch's row already carries the decision (leave it), a new week's row inherits it.
+      if (human) return human.here ? base : { ...base, flag: { flagged: human.flagged, reason: null, source: "human" } satisfies FlagWrite };
+      const reason = detected.get(r.wallet) ?? null;
+      return { ...base, flag: { flagged: reason !== null, reason, source: reason ? "auto" : null } satisfies FlagWrite };
+    });
+    await o.store.upsertScores(o.chainId, epoch, records);
     await o.store.deleteScoresExcept(o.chainId, epoch, comp.rows.map((r) => r.wallet));
     const rec: EpochRecord = {
       chainId: o.chainId,
@@ -175,6 +188,7 @@ export async function runPoints(o: RunOptions): Promise<RunReport> {
       eventsHash: comp.eventsHash,
       scoresHash: comp.scoresHash,
       inputsHash: comp.inputsHash,
+      flagsHash: comp.flagsHash,
     };
     await o.store.upsertEpoch(rec);
     if (status === "final") {

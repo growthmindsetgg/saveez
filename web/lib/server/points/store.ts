@@ -1,4 +1,5 @@
 import { db } from "../backend.ts";
+import type { ClusterReason } from "../../points/cluster.ts";
 import { hadRecurringBuy, type AgentPrepare, type Breakdown } from "../../points/score.ts";
 
 /**
@@ -24,8 +25,16 @@ export type EpochRecord = {
   scoresHash: string | null;
   /** Hash of the settings the epoch was scored with (rules version, exclusion list, epoch 0, streak inputs). */
   inputsHash?: string | null;
+  /** Hash of the flags the cluster detector set (see lib/points/cluster.ts), null for an epoch scored before it existed. */
+  flagsHash?: string | null;
   computedAt?: string;
 };
+
+/** Who set a wallet's flag: the weekly job (`auto`) or a person reviewing it (`human`). The job never overwrites `human`. */
+export type FlagSource = "auto" | "human";
+
+/** What the job writes for a wallet's flag. Left out entirely, the flag columns are not touched. */
+export type FlagWrite = { flagged: boolean; reason: ClusterReason | null; source: FlagSource | null };
 
 export type ScoreRecord = {
   wallet: string;
@@ -34,12 +43,20 @@ export type ScoreRecord = {
   agentShare: number;
   breakdown: Breakdown;
   flagged?: boolean;
+  /** Written with the row when present. A row without it keeps whatever flag it already has. */
+  flag?: FlagWrite;
 };
 
 export interface PointsStore {
   getEpoch(chainId: number, epoch: number): Promise<EpochRecord | null>;
   lastFinalEpoch(chainId: number): Promise<number | null>;
   upsertScores(chainId: number, epoch: number, rows: ScoreRecord[]): Promise<void>;
+  /**
+   * The wallets a person has reviewed (flag_source = human): true = kept flagged, false = cleared. The decision of
+   * this epoch's own row wins, else the latest earlier epoch's, so a cleared wallet stays cleared in later weeks.
+   * `here` says whether this epoch's own row carries the decision (the job then leaves that row alone).
+   */
+  humanDecisions(chainId: number, epoch: number): Promise<Map<string, { flagged: boolean; here: boolean }>>;
   /** Removes the rows of this epoch whose wallet is not in `keep` (a provisional recompute that lost a wallet). */
   deleteScoresExcept(chainId: number, epoch: number, keep: string[]): Promise<void>;
   /** Writes the epoch row. It NEVER replaces a row that is already final (the guard is in the write itself). */
@@ -77,6 +94,7 @@ type EpochRow = {
   events_hash: string | null;
   scores_hash: string | null;
   inputs_hash?: string | null;
+  flags_hash?: string | null;
   computed_at?: string;
 };
 
@@ -92,6 +110,7 @@ export const epochFromRow = (r: EpochRow): EpochRecord => ({
   eventsHash: r.events_hash,
   scoresHash: r.scores_hash,
   inputsHash: r.inputs_hash ?? null,
+  flagsHash: r.flags_hash ?? null,
   computedAt: r.computed_at,
 });
 
@@ -109,16 +128,36 @@ export function supabasePointsStore(): PointsStore {
       return data && data.length ? Number((data[0] as { epoch: number }).epoch) : null;
     },
     async upsertScores(chainId, epoch, rows) {
-      // `flagged` is never in the payload: a recompute must not clear a reviewer's flag.
-      for (const part of chunks(rows, CHUNK)) {
+      // Two groups, because every row of one upsert must have the same columns: rows with a flag to write and rows
+      // without (those keep their flag). A reviewer's decision is protected twice: the job leaves those rows
+      // out of `flag` (run.ts) and a database trigger (supabase/schema.sql) refuses to change a human flag from `auto`.
+      const base = (r: ScoreRecord) => ({ chain_id: chainId, epoch, wallet: r.wallet, points: r.points, track: r.track, agent_share: r.agentShare, breakdown: r.breakdown });
+      const withFlag = rows.filter((r) => r.flag);
+      const without = rows.filter((r) => !r.flag);
+      for (const part of chunks(without, CHUNK)) {
+        const { error } = await c().from("points_scores").upsert(part.map(base), { onConflict: "chain_id,epoch,wallet" });
+        fail("points scores not saved", error);
+      }
+      for (const part of chunks(withFlag, CHUNK)) {
         const { error } = await c()
           .from("points_scores")
           .upsert(
-            part.map((r) => ({ chain_id: chainId, epoch, wallet: r.wallet, points: r.points, track: r.track, agent_share: r.agentShare, breakdown: r.breakdown })),
+            part.map((r) => ({ ...base(r), flagged: (r.flag as FlagWrite).flagged, flag_reason: (r.flag as FlagWrite).reason, flag_source: (r.flag as FlagWrite).source })),
             { onConflict: "chain_id,epoch,wallet" },
           );
         fail("points scores not saved", error);
       }
+    },
+    async humanDecisions(chainId, epoch) {
+      const out = new Map<string, { flagged: boolean; here: boolean }>();
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await c().from("points_scores").select("wallet, epoch, flagged").eq("chain_id", chainId).eq("flag_source", "human").lte("epoch", epoch).order("epoch", { ascending: true }).order("wallet", { ascending: true }).range(from, from + PAGE - 1);
+        fail("points reviews read failed", error);
+        const part = (data ?? []) as { wallet: string; epoch: number; flagged: boolean }[];
+        for (const r of part) out.set(r.wallet, { flagged: r.flagged, here: Number(r.epoch) === epoch }); // ascending: the latest epoch wins
+        if (part.length < PAGE) break;
+      }
+      return out;
     },
     async deleteScoresExcept(chainId, epoch, keep) {
       const keepSet = new Set(keep);
@@ -146,6 +185,7 @@ export function supabasePointsStore(): PointsStore {
         events_hash: rec.eventsHash,
         scores_hash: rec.scoresHash,
         inputs_hash: rec.inputsHash ?? null,
+        flags_hash: rec.flagsHash ?? null,
         computed_at: new Date().toISOString(),
       };
       // Insert if missing, then update only a row that is not final: a run that started earlier can never

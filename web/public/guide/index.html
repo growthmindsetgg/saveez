@@ -130,7 +130,7 @@
   <div class="cards">
     <a class="card" href="#invest"><b>Start a SIP</b><span>Buy once or on repeat from your own wallet, with themes to suggest a split.</span></a>
     <a class="card" href="#markets"><b>Browse every Robinhood token</b><span>All 205 Robinhood stock and ETF tokens, with prices and venues compared.</span></a>
-    <a class="card" href="#vault"><b>Keep it in your vault</b><span>One vault per person, no admin, no pooled money. Idle USDG can earn.</span></a>
+    <a class="card" href="#vault"><b>Keep it in your vault</b><span>One vault per person, no admin, never mixed with anyone else's. Idle USDG can earn.</span></a>
     <a class="card" href="#payday"><b>Invest from payday</b><span>Businesses pay in USDG; team members send a share into assets.</span></a>
     <a class="card" href="#borrow"><b>Borrow instead of selling</b><span>Lock NVDA, SPY, SPCX, GOOGL or AAPL and borrow USDG on Morpho.</span></a>
     <a class="card" href="#gamification"><b>Build a streak</b><span>XP, levels and badges for steady habits, read from the chain.</span></a>
@@ -177,7 +177,7 @@
   </table></div>
 
   <h2>What SaveEZ is not</h2>
-  <p>SaveEZ runs no lending pool and no pooled fund. It holds nobody's money: each vault belongs to its owner, and no admin function can move funds out of it. It launches no token. It is not an official Robinhood product. Stock tokens carry no voting rights, and their issuer keeps powers over them (see <a href="#security">Security and risks</a>). <a href="/" rel="noopener" target="_blank">Open the app</a>.</p>
+  <p>SaveEZ runs no lending pool and no pooled investment fund. Each vault belongs to its owner, and no admin function can move funds out of it. The one place money from different people sits in the same contract is Payroll (employer treasuries and unclaimed salary) and gift boxes (unopened gifts); each person's balance there is kept separately and cannot be moved by SaveEZ. It launches no token. It is not an official Robinhood product. Stock tokens carry no voting rights, and their issuer keeps powers over them (see <a href="#security">Security and risks</a>). <a href="/" rel="noopener" target="_blank">Open the app</a>.</p>
   <p><strong>Independent project.</strong> SaveEZ is independent and is not affiliated with, endorsed by or sponsored by Robinhood. Robinhood stock tokens are issued by Robinhood; SaveEZ only helps you buy and hold them in your own vault.</p>
 </article>
 
@@ -545,12 +545,12 @@
 <article class="page" id="vault" data-title="Your vault" data-section="Features" data-keywords="vault self custody owner factory free locked withdraw earn interest idle usdg steakhouse steakusdg morpho vault v2 dividends multiplier total invested issuer">
   <p class="crumb">Features</p>
   <h1>Your vault</h1>
-  <p class="lead">Every person gets their own vault contract. Anyone can put value in; only your wallet can take value out. There is no admin, no pooled money and no upgrade switch.</p>
+  <p class="lead">Every person gets their own vault contract. Anyone can put value in; only you decide what leaves it. There is no admin, no mixing with anyone else's money and no upgrade switch. If you switch on selling or leave the keeper on, those can act for you, only within the limits you set.</p>
   <div class="status-row"><span class="pill live">Built</span><span class="pill plan">Live once SaveEZ is deployed</span></div>
 
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
-    <p>Your vault is like a personal safe-deposit box that lives on the blockchain. Your payday shares, your buys and gifts from friends all go into it. Only the wallet you signed up with has the key.</p>
+    <p>Your vault is like a personal safe-deposit box that lives on the blockchain. Your payday shares, your buys and gifts from friends all go into it. Only the wallet you signed up with has the key. The only exceptions are things you switch on yourself: the keeper running your due buys, and selling (market sales and limit orders you place).</p>
     <p>Not even the SaveEZ team can open it or move what is inside. The flip side: if you lose access to your wallet, nobody can recover the vault for you.</p>
   </div>
 
@@ -610,6 +610,7 @@
 
   <h3>Earn interest on idle USDG</h3>
   <p>USDG sitting in your vault can be put to work in the Steakhouse USDG vault (steakUSDG), a Morpho Vault V2 that lends USDG on Morpho markets. <em>Earn</em> uses USDG already in the vault first, then takes the rest from your wallet. <em>Stop earning</em> brings it back; the vault's shares cannot be withdrawn any other way, so the fee is always settled. SaveEZ's earn fee is 0.1% a year of the amount earning, taken only out of the interest, never the deposit. Earning and stopping were tested on a copy of Robinhood Chain mainnet.</p>
+  <p>On the test network there is no Steakhouse vault, so a SaveEZ test vault with test USDG stands in for it.</p>
   <p>The Steakhouse vault has a curator and allocators who choose where its USDG is lent and can change the vault's own fees within Vault V2's caps. The gates that could block a withdrawal can never be set on it (read on chain), but a withdrawal can still fail while its markets are fully borrowed.</p>
 
   <h3>What the Portfolio page shows</h3>
@@ -893,8 +894,8 @@
 
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
-    <p>Every good money habit earns points. Start a recurring buy, hold your first stock, try a mix of three assets: each one gives you XP. Enough XP moves you up a level, from Starter to Legend, and some milestones unlock a badge.</p>
-    <p>Points reward the habit, not the size of your wallet. A $5 weekly plan earns the same as a $5,000 one. The points have no cash value and are never a reason to buy something.</p>
+    <p>Every good money habit earns XP. Start a recurring buy, hold your first stock, try a mix of three assets: each one gives you XP. Enough XP moves you up a level, from Starter to Legend, and some milestones unlock a badge.</p>
+    <p>XP rewards the habit more than the size of your wallet. A $5 weekly plan earns the same streak XP as a $5,000 one. Only two badges depend on size (a vault worth $100 and one worth $1,000, 50 XP each). XP has no cash value and is never a reason to buy something. Weekly points are a separate program with their own rules.</p>
   </div>
 
   <h2>How XP adds up</h2>
@@ -952,14 +953,14 @@
   </div>
 
   <h2>How it is worked out</h2>
-  <p>Everything comes from one wallet's on-chain state: the assets and USDG in the vault, the active plans in SipRouter and Payroll, gift boxes sent or opened, and whether idle USDG is earning. There is no extra database and no server-side score, so nobody can grant or remove points by hand. The rules are pure functions in <code>web/lib/game.ts</code>, with tests in <code>web/lib/game.test.ts</code>.</p>
+  <p>Everything comes from one wallet's on-chain state: the assets and USDG in the vault, the active plans in SipRouter and Payroll, gift boxes sent or opened, and whether idle USDG is earning. XP has no extra database and no server-side score, so nobody can grant or remove it by hand. (Weekly points are different: the SaveEZ server works them out and stores them in its database.) The rules are pure functions in <code>web/lib/game.ts</code>, with tests in <code>web/lib/game.test.ts</code>.</p>
 
   <h2>Edge cases and limits</h2>
   <ul>
     <li><strong>Vault value includes borrowed-against assets.</strong> The value badges count what is in the vault; a loan is not subtracted. They reward what you built, not your net worth.</li>
     <li><strong>Old gifts.</strong> The app reads the newest 200 gift boxes, so a very old gift might not count. It never overcounts.</li>
     <li><strong>A repaid loan leaves no trace.</strong> Only an open loan is visible on chain, so repaid loans do not count toward anything.</li>
-    <li><strong>Local fork points.</strong> XP earned on a local fork comes from fork money and disappears with the fork. Only Robinhood Chain mainnet counts.</li>
+    <li><strong>Local fork points.</strong> XP earned on a local fork comes from fork money and disappears with the fork. On the test network it comes from test money.</li>
   </ul>
 </article>
 
@@ -1419,7 +1420,7 @@
 <article class="page" id="fees" data-title="Fees" data-section="Trust and safety" data-keywords="fee fees cost bps recurring buy borrow earn revenue subscription immutable">
   <p class="crumb">Trust and safety</p>
   <h1>Fees</h1>
-  <p class="lead">Three small fees, 0.2% at most, each fixed in the contracts when they were deployed. Nobody can change them later, and none is ever taken from your salary, your vault or your collateral.</p>
+  <p class="lead">Three small fees, 0.2% at most, each fixed in the contracts when they were deployed. Nobody can change them later, and none is ever taken from the salary you keep, from the cash or stock sitting in your vault, or from your collateral. The recurring buy fee is taken from the part of a payday you chose to invest.</p>
 
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
@@ -1442,7 +1443,7 @@
   <ul>
     <li><strong>Fixed at deployment.</strong> Fee rates are set when a contract is deployed, and no function exists to change them.</li>
     <li><strong>Capped in code at 0.2%</strong> (20 basis points). A deployment with a higher fee would fail.</li>
-    <li><strong>Never from salary paid out</strong>, never from money in a vault, never from collateral.</li>
+    <li><strong>Never from salary paid out</strong> (the recurring fee applies only to the share you invest), never from money in a vault, never from collateral.</li>
     <li><strong>No fee on gifts.</strong> The GiftBox contract has no fee setting at all.</li>
     <li><strong>The fee wallet has no powers.</strong> It only receives.</li>
   </ul>
@@ -1462,7 +1463,7 @@
 <article class="page" id="security" data-title="Security, risks and limits" data-section="Trust and safety" data-keywords="security risk audit real limitations liquidation issuer robinhood pause blocklist burn paxos usdg freeze key recovery database sign-in rate limit jurisdiction us persons geo attestation sequencer weekend feeds">
   <p class="crumb">Trust and safety</p>
   <h1>Security, risks and limits</h1>
-  <p class="lead">Who controls what, how the contracts and the app protect you, and what can still go wrong on Robinhood Chain. Nothing in SaveEZ is mocked: every token, feed, pool and market it uses is real. Read this before you put money in.</p>
+  <p class="lead">Who controls what, how the contracts and the app protect you, and what can still go wrong on Robinhood Chain. On mainnet nothing in SaveEZ is mocked: every token, feed, pool and market it uses is real. The test network uses SaveEZ's own test tokens, feeds, exchange and earn vault instead, with money that has no value. Read this before you put money in.</p>
 
   <div class="plain">
     <p class="plain-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3Z"/></svg>In plain words</p>
@@ -2473,7 +2474,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <p>Robinhood stock tokens are Reg S securities. They may not be offered or sold to US persons, offers are restricted in Canada, the UK and Switzerland, and Robinhood lists Cuba, Belarus, Iran, North Korea, Russia, Syria, Ukraine, South Sudan, Sudan, Myanmar and Venezuela as prohibited. SaveEZ shows a notice to visitors from those countries and asks everyone to confirm a self-declaration before starting. Neither check is proof of where you live, and you are responsible for following the rules where you are. See <a href="#security">Security, risks and limits</a>.</p>
 
   <h2>Can SaveEZ take my money?</h2>
-  <p>No contract has an admin or owner function that can move money out of your vault. Only your wallet can withdraw, borrow or unlock. The servers hold no key that can move user funds. The contracts have not been independently audited yet, so this is the team's own claim, backed by tests. See <a href="#vault">Your vault</a>.</p>
+  <p>No contract has an admin or owner function that can move money out of your vault. Only your wallet can withdraw, borrow or unlock. Buys and sales you switch on (the keeper, selling) can run within the limits you set. The servers hold no key that can move user funds. The contracts have not been independently audited yet, so this is the team's own claim, backed by tests. See <a href="#vault">Your vault</a>.</p>
 
   <h2>Can Robinhood or Paxos touch what is in my vault?</h2>
   <p>Yes, and SaveEZ cannot stop them. Robinhood Assets, the issuer of the stock tokens, can block an address, pause one token or all of them, and burn tokens from any address, including a SaveEZ vault. Paxos, the issuer of USDG, can freeze an address or pause USDG. These powers apply to every holder of their tokens.</p>
@@ -2495,7 +2496,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <p>It asks swap routers and pools on Robinhood Chain what your USDG would buy, picks the best, and checks it against the token's Chainlink price before you sign. Buying from the Markets page stays switched off until it has been tested with a small real buy. See <a href="#markets">Markets and best price</a>.</p>
 
   <h2>Do XP and badges cost anything or pay anything?</h2>
-  <p>Neither. They are worked out from your wallet's on-chain state, reward habits rather than amounts, and have no cash value. See <a href="#gamification">Streaks, XP and badges</a>.</p>
+  <p>Neither. They are worked out from your wallet's on-chain state, reward habits more than amounts (only two badges depend on vault value), and have no cash value. See <a href="#gamification">Streaks, XP and badges</a>.</p>
 
   <h2>Can my AI assistant use SaveEZ?</h2>
   <p>Yes, through the agent API or the MCP endpoint. It can read markets and prepare transactions, but it only ever gets unsigned transactions: you sign in your own wallet. See <a href="#agents">Agents and MCP</a>.</p>
@@ -2516,7 +2517,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
   <p>One-time buys, gifts and withdrawals are free. Recurring buys cost 0.15%, loans 0.1% a year on top of Morpho's interest, and earning interest 0.1% a year taken from the interest. You also pay Robinhood Chain's small gas fee in ETH. See <a href="#fees">Fees</a>.</p>
 
   <h2>Is the research investment advice?</h2>
-  <p>No. It is general research for every reader, with sources for every number and a scorecard that keeps wrong calls. It never tells a person what to buy or sell. See <a href="#research">Research</a>.</p>
+  <p>No. It is general research for every reader, with sources for every number and a scorecard that keeps wrong calls. It does not give advice for one person: each asset gets a general view (Accumulate, Hold, Reduce or Avoid new buys) and the report has example ideas, but nothing is tailored to you. See <a href="#research">Research</a>.</p>
 
   <h2>Can the chat assistant spend my money?</h2>
   <p>No. It can only prepare a card. Code builds the card, the receiver is always your own wallet, each card has a cap on the amount, and nothing happens until you confirm and sign in your wallet. See <a href="#chat">Chat assistant</a>.</p>

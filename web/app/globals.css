@@ -84,6 +84,8 @@
   --rail-card: #1b1c19;
   --rail-glow: rgb(59 86 255 / 0.35);
   --stage-dot: rgb(255 255 255 / 0.07);
+  /* The landing product window's frame: ink a step lighter than the stage (both themes). */
+  --window-frame: #1f201c;
 
   /* Status */
   --grow: #0a7a3b;
@@ -123,6 +125,11 @@
   --split-4: var(--data-5);
 
   --logo-ring: rgb(15 16 13 / 0.08);
+  /* Asset logos sit on a light plate in both themes, so dark marks (Apple, Uber) never vanish. */
+  --logo-plate: #ffffff;
+  /* The designed disc for a ticker with no logo: same light family as the plate, a step darker. */
+  --logo-mark-bg: #eeeeea;
+  --logo-mark-fg: #0f100d;
   --logo-fg: #ffffff;
   --logo-mono-bg: #0f100d;
   --logo-mono-fg: #ffffff;
@@ -269,6 +276,9 @@
     --rail-card: #141512;
 
     --logo-ring: rgb(255 255 255 / 0.1);
+    --logo-plate: #f3f4ef;
+    --logo-mark-bg: #d9dad3;
+    --logo-mark-fg: #0f100d;
     --logo-mono-bg: #f3f4ef;
     --logo-mono-fg: #0f100d;
     --mark-bg: #22231f;
@@ -365,6 +375,9 @@
   --rail-card: #141512;
 
   --logo-ring: rgb(255 255 255 / 0.1);
+  --logo-plate: #f3f4ef;
+  --logo-mark-bg: #d9dad3;
+  --logo-mark-fg: #0f100d;
   --logo-mono-bg: #f3f4ef;
   --logo-mono-fg: #0f100d;
   --mark-bg: #22231f;
@@ -449,16 +462,16 @@
   --text-heading--letter-spacing: -0.01em;
   --text-title: 22px;
   --text-title--line-height: 28px;
-  --text-title--letter-spacing: -0.015em;
+  --text-title--letter-spacing: -0.018em;
   --text-display-2: var(--fs-display-2);
   --text-display-2--line-height: var(--lh-display-2);
-  --text-display-2--letter-spacing: -0.02em;
+  --text-display-2--letter-spacing: -0.022em;
   --text-display-1: var(--fs-display-1);
   --text-display-1--line-height: var(--lh-display-1);
-  --text-display-1--letter-spacing: -0.025em;
+  --text-display-1--letter-spacing: -0.028em;
   --text-hero: clamp(40px, 5.2vw, 68px);
   --text-hero--line-height: 1.04;
-  --text-hero--letter-spacing: -0.03em;
+  --text-hero--letter-spacing: -0.034em;
   /* Older name for the retired poster size: now the hero size. */
   --text-poster: clamp(40px, 5.2vw, 68px);
   --text-poster--line-height: 1.04;
@@ -493,6 +506,9 @@
   --color-mark: var(--mark-bg);
   --color-mark-fg: var(--mark-fg);
   --color-logo-tile: var(--logo-tile);
+  --color-logo-plate: var(--logo-plate);
+  --color-logo-mark: var(--logo-mark-bg);
+  --color-logo-mark-fg: var(--logo-mark-fg);
   --color-logo-s: var(--logo-s);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
@@ -651,14 +667,26 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-h1,
-h2,
-h3 {
-  text-wrap: balance;
-}
+/* Headings and short labels balance their lines, so no heading ends on one lonely word; running text
+   avoids orphans. Controls and chips never wrap inside themselves (see ui.tsx); their rows wrap instead.
+   In the base layer on purpose: `text-wrap` also sets the wrap mode, so unlayered it would beat
+   `truncate` and `whitespace-nowrap` (a truncated line used to wrap); in the base layer any utility wins. */
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4,
+  dt,
+  summary,
+  figcaption {
+    text-wrap: balance;
+  }
 
-p {
-  text-wrap: pretty;
+  p,
+  dd,
+  li {
+    text-wrap: pretty;
+  }
 }
 
 ::selection {
@@ -2191,6 +2219,141 @@ dialog.gift-sheet::backdrop {
   background: linear-gradient(180deg, color-mix(in oklab, var(--canvas) 14%, transparent), transparent);
   -webkit-mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
   mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+}
+
+/* The landing hero window (components/landing/hero.tsx, product-mock.tsx): drawn at a fixed design size
+   and scaled per breakpoint to fit the narrowest stage of that range (scrollbar included), so its four
+   edges always show. Pure CSS, known in the first paint: nothing shifts after hydration. Below md the
+   one-column window renders at its natural size. */
+.hero-stage {
+  --mock-w: 720px;
+  --mock-h: 452px;
+  --mock-s: 1;
+}
+@media (min-width: 768px) {
+  .hero-stage {
+    --mock-s: 0.9;
+  }
+}
+@media (min-width: 1024px) {
+  .hero-stage {
+    --mock-s: 1;
+  }
+}
+@media (min-width: 1280px) {
+  .hero-stage {
+    --mock-s: 0.93;
+  }
+}
+.stage-fit {
+  width: calc(var(--mock-w) * var(--mock-s));
+  height: calc(var(--mock-h) * var(--mock-s));
+}
+.stage-scale {
+  width: var(--mock-w);
+  height: var(--mock-h);
+  transform: scale(var(--mock-s));
+  perspective: 1400px;
+}
+/* The dot field behind the window (18px pitch, centres at 24 + 18n), fading out downwards. */
+.stage-dots {
+  background-image: radial-gradient(circle at center, var(--stage-dot) 0 4.5px, transparent 5px);
+  background-size: 18px 18px;
+  background-position: 15px 15px;
+  -webkit-mask: linear-gradient(180deg, #000 0, #000 16%, transparent 58%);
+  mask: linear-gradient(180deg, #000 0, #000 16%, transparent 58%);
+}
+/* The lit row: second row of the field (centre y 42), above the window. */
+.stage-lit {
+  left: 19px;
+  top: 37px;
+}
+/* The window frame: lacquered ink a step lighter than the stage, a white catch light, a deep soft drop. */
+.product-window {
+  --focus: var(--brand);
+  background-color: var(--window-frame);
+  background-image: var(--vault-key), var(--grain);
+  background-size:
+    auto,
+    160px 160px;
+  border: 1px solid rgb(255 255 255 / 0.07);
+  box-shadow:
+    var(--shadow-sheet-on-ink),
+    inset 0 1px 0 var(--hi-ink);
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Refinements (luxury layer, within V3 and the finish layer): quiet details that add depth and rhythm.
+   Never on numbers, review panels, notices, transaction steps or the testnet strip.
+------------------------------------------------------------------------------------------------ */
+
+/* Eyebrow: a small sentence-case label above a section title, led by a short hairline. */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  color: var(--muted);
+}
+.eyebrow::before {
+  content: "";
+  width: 18px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+/* Section seam (landing): a hairline across the content width that fades out at both ends, instead of a
+   full-bleed rule. */
+.seam {
+  position: relative;
+}
+.seam::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: max(16px, calc(50% - 600px));
+  right: max(16px, calc(50% - 600px));
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--line-under) 14%, var(--line-under) 86%, transparent);
+}
+
+/* Soft bands (landing): a tinted section eases in and out of the page ground over 96px, no hard edge. */
+.band-sunken {
+  background: linear-gradient(180deg, var(--canvas), var(--sunken) 96px, var(--sunken) calc(100% - 96px), var(--canvas));
+}
+.band-surface {
+  background: linear-gradient(180deg, var(--canvas), var(--surface) 96px, var(--surface) calc(100% - 96px), var(--canvas));
+}
+
+/* Header sheen: the marketing header and the app's top bar catch a little light at the top edge. */
+.header-sheen {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 60%, var(--canvas)), var(--canvas) 85%);
+}
+
+/* Empty-state mark: a satin disc inside two hairline rings. */
+.empty-mark {
+  background: var(--card-face), var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 0 0 7px color-mix(in srgb, var(--sunken) 70%, transparent),
+    0 0 0 8px var(--line-soft),
+    var(--shadow-sm);
+}
+
+/* Focus with light: toggle chips and tabs get the soft focus halo next to their 2px ring, like buttons. */
+button[aria-pressed]:focus-visible,
+[role="tab"]:focus-visible {
+  box-shadow: var(--focus-halo);
+}
+
+/* Data tables: a slightly airier header. */
+.dtable th {
+  letter-spacing: 0.01em;
 }
 
 /* R11. The one glass chip (landing NextBuyCard). Solid ink twin first; glass only where supported. */

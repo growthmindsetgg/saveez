@@ -46,7 +46,7 @@ export function streakPriorFromEpochs(previous: readonly (readonly StoredRow[])[
 
 export type Check = { name: string; ok: boolean; stored: unknown; recomputed: unknown };
 
-export type EpochFacts = { rulesVersion: number; fromBlock: number | null; toBlock: number | null; eventsHash: string | null; scoresHash: string | null; inputsHash?: string | null };
+export type EpochFacts = { rulesVersion: number; fromBlock: number | null; toBlock: number | null; eventsHash: string | null; scoresHash: string | null; inputsHash?: string | null; flagsHash?: string | null };
 
 /** Compares what is stored with what a recomputation gave (the caller passes the code's own RULES_VERSION as the recomputed one). `ok` only when every check passes. */
 export function compareEpoch(stored: EpochFacts, recomputed: EpochFacts): { ok: boolean; checks: Check[] } {
@@ -58,6 +58,8 @@ export function compareEpoch(stored: EpochFacts, recomputed: EpochFacts): { ok: 
     ["scores hash", stored.scoresHash, recomputed.scoresHash],
     // An epoch stored before this hash existed has none: nothing to compare.
     ...(stored.inputsHash ? ([["inputs hash (rules, exclusion list, epoch 0, streak)", stored.inputsHash, recomputed.inputsHash ?? null]] as [string, unknown, unknown][]) : []),
+    // The flags the cluster detector set (a reviewer's decisions are not in it). An epoch stored before it existed has none.
+    ...(stored.flagsHash ? ([["flags hash (cluster detector)", stored.flagsHash, recomputed.flagsHash ?? null]] as [string, unknown, unknown][]) : []),
   ];
   const checks = entries.map(([name, a, b]) => ({ name, ok: a === b, stored: a, recomputed: b }));
   return { ok: checks.every((c) => c.ok), checks };

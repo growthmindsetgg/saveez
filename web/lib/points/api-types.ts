@@ -33,9 +33,9 @@ export type WeekSummary = {
   provisional: boolean;
   /** Place on the leaderboard of the same track for that week. null when the wallet is not listed or the place was not worked out for that week (see `listed`). */
   rank: number | null;
-  /** true: on the leaderboard. false: not listed (under the minimum, or hidden by a reviewer, see `flagged`). null: not worked out for this week. */
+  /** true: on the leaderboard. false: not listed (under the minimum, or under review, see `flagged`). null: not worked out for this week. */
   listed: boolean | null;
-  /** A reviewer hid this wallet's week from the public leaderboards. The points are still recorded. */
+  /** This week is under review (a routine check, not a finding): it is left off the public leaderboards and the all-time total until a person has looked. The points are still recorded. */
   flagged: boolean;
   breakdown: Breakdown | null;
 };
@@ -44,7 +44,7 @@ export type WalletPoints = PointsMeta & {
   address: string;
   thisWeek: WeekSummary | null;
   lastWeek: WeekSummary | null;
-  /** Final weeks only. Weeks a reviewer hid (`flagged`) are not in the total. */
+  /** Final weeks only. Weeks under review (`flagged`) are not in the total until checked. */
   allTime: { points: number; weeks: number; excludesFlagged: boolean };
   history: WeekSummary[];
 };
@@ -57,6 +57,8 @@ export type Board = PointsMeta & {
   epoch: number | null;
   provisional: boolean;
   rows: BoardRow[];
+  /** How many listings (wallet weeks) are left off this list while under review. Shown as a plain note, never with names. */
+  hidden: number;
   /** The asked wallet's own row (also when it is outside the top rows), or null. */
   you: BoardRow | null;
 };

@@ -50,8 +50,8 @@ export function LevelChip({ level, title, className = "" }: { level: number; tit
   );
 }
 
-/** An (i) link to the "How XP works" page (/xp), with a 44px touch area on phones. */
-export function XpInfoLink({ href = "/xp", label = "How XP works" }: { href?: string; label?: string }) {
+/** An (i) link to "How XP works" in the Rewards hub (/points#how-xp; /xp redirects there), with a 44px touch area on phones. */
+export function XpInfoLink({ href = "/points#how-xp", label = "How XP works" }: { href?: string; label?: string }) {
   return (
     <Link href={href} aria-label={label} title={label} className="hit inline-grid place-items-center rounded-full text-muted transition-colors hover:text-brand-ink">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
@@ -163,6 +163,52 @@ function BadgeMark({ icon, earned, size = 40 }: { icon: Badge["icon"]; earned: b
       style={{ width: size, height: size }}
     >
       <BadgeIcon icon={icon} size={size >= 40 ? 20 : 18} />
+    </span>
+  );
+}
+
+/**
+ * The Rewards hub disc (FINISH-LAYER R10): an enamel coin. Earned: the lacquered ink disc with a chartreuse line
+ * icon (chartreuse only as light on ink) and a fine inner rim, like a struck edge. Ready to claim: the same
+ * coin with a cobalt dot. Locked: a sunken disc with a quiet glyph and, when the badge has a counted goal,
+ * a cobalt progress arc around it (static: the number beside it is the truth, the arc never animates).
+ */
+export function RewardDisc({
+  icon,
+  state,
+  progress,
+  size = 56,
+  className = "",
+}: {
+  icon: Badge["icon"];
+  state: "owned" | "claimable" | "locked";
+  /** 0..1 for a locked badge with a counted goal. */
+  progress?: number | null;
+  size?: 32 | 44 | 56;
+  className?: string;
+}) {
+  const earned = state !== "locked";
+  const glyph = size >= 56 ? 24 : size >= 44 ? 20 : 16;
+  const pct = progress == null ? null : Math.round(Math.min(1, Math.max(0, progress)) * 100);
+  return (
+    <span aria-hidden className={cx("relative inline-grid shrink-0 place-items-center", className)} style={{ width: size, height: size }}>
+      {earned ? (
+        <span className="disc-face relative grid h-full w-full place-items-center overflow-hidden rounded-full bg-outline text-brand">
+          <span className="pointer-events-none absolute inset-[3px] rounded-full border border-rail-line" />
+          <BadgeIcon icon={icon} size={glyph} />
+        </span>
+      ) : (
+        <span className={cx("grid place-items-center rounded-full bg-sunken text-icon-quiet", pct !== null ? "h-[78%] w-[78%]" : "h-full w-full")}>
+          <BadgeIcon icon={icon} size={pct !== null ? glyph - 4 : glyph} />
+        </span>
+      )}
+      {!earned && pct !== null && (
+        <svg viewBox="0 0 40 40" width={size} height={size} className="absolute inset-0 -rotate-90">
+          <circle cx="20" cy="20" r="18" fill="none" stroke="var(--data-empty)" strokeWidth="2.5" />
+          {pct > 0 && <circle cx="20" cy="20" r="18" fill="none" stroke="var(--data-1)" strokeWidth="2.5" strokeLinecap="round" pathLength={100} strokeDasharray={`${pct} 100`} />}
+        </svg>
+      )}
+      {state === "claimable" && <span className="absolute right-0 top-0 h-3 w-3 rounded-full border-2 border-surface bg-cobalt" />}
     </span>
   );
 }

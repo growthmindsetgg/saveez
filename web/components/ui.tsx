@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   createContext,
   useCallback,
   useContext,
@@ -17,7 +18,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { ASSET_DISC, ASSET_LOGOS, LOGO_MODE } from "@/lib/asset-logos";
+import { logoSrc } from "@/lib/asset-logos";
 import { EXPLORER, type Asset } from "@/lib/contracts";
 import type { TxState } from "@/lib/useTx";
 import { SuccessCheck } from "./fx/game-ui";
@@ -238,11 +239,12 @@ export function PageHeader({
   crumb?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pt-1 sm:pt-3">
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-1 pt-1 sm:pb-2 sm:pt-4">
       <div className="min-w-0">
         {crumb && <div className="mb-3 flex items-center gap-2 text-caption text-muted">{crumb}</div>}
         <h1 className="font-display text-display-2 text-ink">{title}</h1>
-        {lead && <p className="mt-2 max-w-[60ch] text-body text-muted">{lead}</p>}
+        {/* Balanced, so a short lead never leaves one word on its own line. */}
+        {lead && <p className="mt-2 max-w-[60ch] text-balance text-body text-muted">{lead}</p>}
       </div>
       {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
     </header>
@@ -514,12 +516,12 @@ export function Stat({
   const color = tone === "brand" ? "text-brand-ink" : tone === "grow" ? "text-grow" : tone === "warn" ? "text-warn" : tone === "danger" ? "text-danger" : "text-ink";
   return (
     <div className="min-w-0">
-      <div className="text-caption font-medium text-muted">
+      <div className="text-balance text-caption font-medium text-muted">
         <LabelTip label={label} tip={tip} />
       </div>
       {/* Never truncated: a long balance wraps to a second line instead of losing digits. */}
       <div className={cx("figure break-words", color, big ? "mt-2 text-display-2" : "mt-1 text-title")}>{value}</div>
-      {hint && <div className="mt-1 text-caption text-muted">{hint}</div>}
+      {hint && <div className="mt-1 text-balance text-caption text-muted">{hint}</div>}
     </div>
   );
 }
@@ -531,7 +533,7 @@ export function DeltaPill({ value, children }: { value: number; children: ReactN
   return (
     <span
       className={cx(
-        "inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.5 text-caption font-medium tabular-nums",
+        "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 text-caption font-medium tabular-nums",
         up ? "bg-grow-soft text-grow" : down ? "bg-danger-soft text-danger" : "bg-sunken text-ink-soft",
       )}
     >
@@ -590,7 +592,7 @@ export function KpiTile({
           <i />
         </span>
       )}
-      <div className="flex items-center gap-2 text-small font-medium text-muted">
+      <div className="flex min-w-0 items-center gap-2 text-small font-medium text-muted">
         {icon && (
           <span aria-hidden className="grid h-4 w-4 shrink-0 place-items-center text-icon-quiet">
             {icon}
@@ -599,11 +601,13 @@ export function KpiTile({
         <LabelTip label={label} tip={tip} />
       </div>
       <div className={cx("figure mt-2 break-words text-ink", hero ? "text-display-1" : "text-title")}>{value}</div>
-      {(sub || delta) && (
-        // On the vault card the figure column keeps to the left 55%: the shine window and the plan dots own the right.
+      {/* The vault card: the delta pill sits right under the figure, so the sub line gets the whole figure column
+          (the left 55%; the shine window and the plan dots own the right) and does not break in two. */}
+      {vault && delta && <div className="mt-2 flex">{delta}</div>}
+      {(sub || (delta && !vault)) && (
         <div className={cx("mt-auto flex flex-wrap items-center justify-between gap-2 pt-2 text-caption text-muted", vault && "sm:max-w-[55%]")}>
-          <div className="min-w-0 flex-1">{sub}</div>
-          {delta}
+          <div className={cx("min-w-0 flex-1", vault ? "text-balance" : "text-pretty")}>{sub}</div>
+          {!vault && delta}
         </div>
       )}
       {aside && <div className="vault-aside mt-4 sm:mt-0">{aside}</div>}
@@ -854,9 +858,10 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={o.value === value}
             aria-label={o.ariaLabel}
+            title={compact ? undefined : o.label}
             onClick={() => onChange(o.value)}
             className={cx(
-              "relative z-10 min-h-11 rounded-sm text-small font-medium transition-colors duration-150 sm:min-h-8",
+              "relative z-10 min-h-11 whitespace-nowrap rounded-sm text-small font-medium transition-colors duration-150 sm:min-h-8",
               compact ? "px-0.5 sm:px-3" : "truncate px-3",
               o.value === value ? selectedText : "text-muted hover:text-ink",
             )}
@@ -885,7 +890,7 @@ export function PillTabs<T extends string>({
   tone?: SelectTone;
 }) {
   return (
-    <div role="tablist" aria-label={ariaLabel} className="inline-flex gap-1">
+    <div role="tablist" aria-label={ariaLabel} className="inline-flex flex-wrap gap-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -894,7 +899,7 @@ export function PillTabs<T extends string>({
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx(
-            "press-flat min-h-11 rounded-md border px-3 text-small font-medium transition-colors duration-150 sm:min-h-8",
+            "press-flat min-h-11 whitespace-nowrap rounded-md border px-3 text-small font-medium transition-colors duration-150 sm:min-h-8",
             o.value === value ? SELECTED[tone] : "border-transparent text-ink-soft hover:bg-hover hover:text-ink",
           )}
         >
@@ -927,7 +932,7 @@ export function Chip({
       className={cx(
         // Flat: no shadow, 1px edge in every state so selecting never shifts the layout. Nested muted or
         // accent text follows the selected colours.
-        "press-flat inline-flex items-center gap-1.5 rounded-full border font-medium disabled:cursor-not-allowed disabled:opacity-60",
+        "press-flat inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border font-medium disabled:cursor-not-allowed disabled:opacity-60",
         size === "sm" ? "min-h-11 px-2.5 text-caption sm:min-h-7" : "min-h-11 px-3 text-small sm:min-h-8",
         active ? SELECTED[tone] : "border-line-strong bg-surface text-ink hover:bg-hover disabled:hover:bg-surface",
         className,
@@ -939,59 +944,69 @@ export function Chip({
 }
 
 /* ------------------------------------------------------------------------------------------------
-   Asset logos: one circle system. White logo on the brand colour, a 1px inner ring, no gradients or
-   shadows. Letters on a neutral disc where there is no logo we may use.
+   Asset logos: one circle system. Each real logo is a small local file (lib/asset-logos.ts,
+   public/logos) already drawn for the circle, shown in its own colours on a light plate (light in both
+   themes, so dark marks never vanish) under a 1px inner ring. Tickers without a logo get a designed
+   disc: the ticker set in the brand sans, sized by length so 1 to 4 characters never look cramped.
 ------------------------------------------------------------------------------------------------ */
 
 const LOGO_SIZES = [16, 20, 24, 32, 40] as const;
 const snap = (n: number) => LOGO_SIZES.reduce((best, s) => (Math.abs(s - n) < Math.abs(best - n) ? s : best), 32);
-const GLYPH = (s: number) => (s <= 16 ? 0.62 : s <= 20 ? 0.6 : s <= 24 ? 0.58 : s <= 32 ? 0.56 : 0.54);
-const MARK_FONT: Record<number, number> = { 16: 7, 20: 8, 24: 9, 32: 11, 40: 14 };
+/** Fallback type size in a 40-unit circle, by character count. */
+const MARK_UNITS = [0, 18, 15, 12, 10.5] as const;
+/** Smallest readable fallback type in CSS px; longer tickers drop to their first letter below it. */
+const MARK_MIN_PX = 6.5;
+/** Labels that are not tickers. */
+const MARK_ALIAS: Record<string, string> = { USDG: "$", USDC: "$" };
 
-export function AssetIcon({ asset, icon, size = 32 }: { asset?: Asset; icon?: string; size?: number }) {
+function markText(key: string, px: number) {
+  const full = (MARK_ALIAS[key] ?? key.replace(/[^A-Za-z0-9$]/g, "").toUpperCase()).slice(0, 4) || "?";
+  const units = (t: string) => MARK_UNITS[t.length] ?? MARK_UNITS[4];
+  const text = (units(full) * px) / 40 >= MARK_MIN_PX ? full : full.slice(0, 1);
+  return { text, units: units(text) };
+}
+
+/**
+ * Round asset logo. `icon` (or `asset.icon`) is the real Robinhood ticker, so testnet tokens show the
+ * real logo. Decorative by default (the name is always next to it); pass `alt` when it stands alone.
+ */
+export function AssetIcon({ asset, icon, size = 32, alt }: { asset?: Asset; icon?: string; size?: number; alt?: string }) {
   const key = icon ?? asset?.icon ?? "";
   const px = snap(size);
-  const path = LOGO_MODE === "brand" ? ASSET_LOGOS[key] : undefined;
-  const disc = ASSET_DISC[key] ?? { style: "mark" as const, mark: (asset?.name ?? key).slice(0, 1).toUpperCase() };
-  const style = path ? disc.style : "mark";
-  // Logos sit in a faint 1px inner ring (whole pixels only).
-  const ring = "inset 0 0 0 1px var(--logo-ring)";
+  const src = logoSrc(key);
+  const label = alt ? { role: "img" as const, "aria-label": alt } : { "aria-hidden": true as const };
+  // A faint 1px inner ring on top of the artwork, so logos on their own brand disc get the same edge.
+  const ring = <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_0_0_1px_var(--logo-ring)]" />;
 
-  if (style === "coin" && path)
+  if (src)
     return (
-      <svg aria-hidden viewBox="0 0 24 24" width={px} height={px} className="shrink-0" style={{ color: "var(--logo-coin)" }}>
-        <path d={path} fill="currentColor" />
-      </svg>
+      <span {...label} className="relative inline-block shrink-0 overflow-hidden rounded-full bg-logo-plate" style={{ width: px, height: px }}>
+        {/* Tiny static files from public/logos: next/image would add a request per size for no gain. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt="" width={px} height={px} loading="lazy" decoding="async" draggable={false} className="block size-full select-none" />
+        {ring}
+      </span>
     );
 
-  const bg = style === "brand" ? disc.bg : style === "mono" ? "var(--logo-mono-bg)" : "var(--mark-bg)";
-  const fg = style === "brand" ? "var(--logo-fg)" : style === "mono" ? "var(--logo-mono-fg)" : "var(--mark-fg)";
-  const mark = disc.mark ?? key.slice(0, 1);
-  const letters = px <= 16 ? mark.slice(0, mark.length > 2 ? 1 : 2) : mark;
-  const g = Math.round(px * (disc.scale ?? GLYPH(px)));
+  const mark = markText(key, px);
   return (
-    <span
-      aria-hidden
-      className="inline-grid shrink-0 place-items-center rounded-full"
-      style={{ width: px, height: px, background: bg, color: fg, boxShadow: ring }}
-    >
-      {style !== "mark" && path ? (
-        <svg viewBox="0 0 24 24" width={g} height={g} fill="currentColor">
-          <path d={path} />
-        </svg>
-      ) : (
-        <span
+    <span {...label} className="relative inline-block shrink-0 rounded-full bg-logo-mark text-logo-mark-fg" style={{ width: px, height: px }}>
+      <svg viewBox="0 0 40 40" width={px} height={px} className="block" aria-hidden>
+        <text
+          x="20"
+          y="20.5"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill="currentColor"
+          fontSize={mark.units}
+          fontWeight={650}
+          letterSpacing={mark.text.length > 2 ? "-0.03em" : "-0.01em"}
           className="font-sans"
-          style={{
-            fontSize: letters.length > 2 ? Math.round(MARK_FONT[px] * 0.8) : MARK_FONT[px],
-            fontWeight: 600,
-            letterSpacing: "-0.01em",
-            lineHeight: 1,
-          }}
         >
-          {letters}
-        </span>
-      )}
+          {mark.text}
+        </text>
+      </svg>
+      {ring}
     </span>
   );
 }
@@ -1167,6 +1182,17 @@ export function TxStatus({ state }: { state: TxState }) {
     box = (
       <p className={cx(STATUS_BOX, "break-words bg-danger-soft text-danger")}>
         {state.error}
+        {/* Something was already sent in this run (an earlier step, or the step that then timed out): link it, so
+            "it may still confirm" can be checked (lib/txError.ts explainTxError). */}
+        {(state.hashes?.length ?? 0) > 0 &&
+          state.hashes!.map((h, i) => (
+            <Fragment key={h}>
+              {" "}
+              <a className="font-semibold underline underline-offset-2" href={`${EXPLORER}/tx/${h}`} target="_blank" rel="noreferrer">
+                {state.hashes!.length > 1 ? `View step ${i + 1}` : "View transaction"}
+              </a>
+            </Fragment>
+          ))}
         {/* The jurisdiction gate (lib/tx-eligibility.ts) stopped it for a missing attestation: show the way forward. */}
         {state.blocked === "attestation" && (
           <>
@@ -1274,9 +1300,9 @@ export function RiskNote({ compact = false }: { compact?: boolean }) {
 /** A label and value line (summaries, details). Inside a ReviewPanel use ReviewRow or the `items` prop. */
 export function Row({ label, children, tip }: { label: ReactNode; children: ReactNode; tip?: ReactNode }) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4 border-b border-line-soft py-2 text-small last:border-0">
+    <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-0.5 border-b border-line-soft py-2 text-small last:border-0">
       <span className="shrink-0 text-muted">{typeof label === "string" ? <LabelTip label={label} tip={tip} /> : label}</span>
-      <span className="min-w-0 break-words text-right tabular-nums text-ink">{children}</span>
+      <span className="ml-auto min-w-0 max-w-full flex-[1_1_auto] break-words text-right tabular-nums text-ink">{children}</span>
     </div>
   );
 }
@@ -1300,13 +1326,16 @@ export type ReviewItem = {
 export function ReviewRow({ label, value, tip, hint, emphasis = false, tone }: ReviewItem) {
   const color = tone === "grow" ? "text-grow" : tone === "warn" ? "text-warn" : tone === "danger" ? "text-danger" : "text-ink";
   return (
-    <div className="flex min-h-10 items-baseline justify-between gap-4 border-b border-line py-2.5 last:border-0">
+    // When the value does not fit beside the label, it moves under it (right aligned) instead of
+    // squeezing into a narrow column of broken lines.
+    <div className="flex min-h-10 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line py-2.5 last:border-0">
       <dt className={cx("shrink-0 text-small", emphasis ? "font-medium text-ink" : "text-muted")}>
         {typeof label === "string" ? <LabelTip label={label} tip={tip} /> : label}
       </dt>
-      <dd className="min-w-0 text-right">
+      <dd className="ml-auto min-w-0 max-w-full flex-[1_1_auto] text-right">
         <span className={cx("break-words tabular-nums", color, emphasis ? "figure text-subhead" : "text-small font-medium")}>{value}</span>
-        {hint && <span className="mt-0.5 block text-caption text-muted">{hint}</span>}
+        {/* w-0 min-w-full: the hint wraps to the value's column and never decides whether the row has to stack. */}
+        {hint && <span className="mt-0.5 block w-0 min-w-full text-balance text-caption text-muted">{hint}</span>}
       </dd>
     </div>
   );
@@ -1401,16 +1430,17 @@ export function Empty({
 }) {
   const center = align === "center";
   return (
-    <div className={cx("flex flex-col px-4 py-8 sm:px-6", center ? "items-center text-center" : "items-start text-left")}>
-      <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-sunken text-icon-quiet">
+    <div className={cx("flex flex-col px-4 py-10 sm:px-6", center ? "items-center text-center" : "items-start text-left")}>
+      {/* A satin disc in two hairline rings (globals.css .empty-mark): quiet, no illustration. */}
+      <span aria-hidden className={cx("empty-mark grid h-10 w-10 place-items-center rounded-full text-icon-quiet", center ? "my-2" : "my-2 ml-2")}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z" />
           <path d="M4 8.5 12 13l8-4.5M12 13v7" />
         </svg>
       </span>
-      {title && <p className="mt-3 text-[15px] font-semibold leading-[22px] text-ink">{title}</p>}
-      <div className={cx("max-w-[44ch] text-small text-muted", title ? "mt-1" : "mt-3")}>{children}</div>
-      {action && <div className="mt-4 flex">{action}</div>}
+      {title && <p className="mt-4 text-balance text-[15px] font-semibold leading-[22px] text-ink">{title}</p>}
+      <div className={cx("max-w-[44ch] text-balance text-small text-muted", title ? "mt-1" : "mt-4")}>{children}</div>
+      {action && <div className="mt-5 flex">{action}</div>}
     </div>
   );
 }

@@ -2,7 +2,7 @@
  * Gamification, derived only from what is on chain for one wallet (no extra database), so it can
  * never disagree with the real portfolio. Pure functions: tested in game.test.ts.
  *
- * XP rewards habits, not amounts: a $5 weekly SIP earns as much streak XP as a $5,000 one.
+ * XP mostly rewards habits: a $5 weekly SIP earns as much streak XP as a $5,000 one (two badges depend on vault value).
  */
 
 export type GameInput = {
@@ -131,6 +131,76 @@ export function planStreak(p: PlanRuns, now: number): number {
 /** The wallet's streak: its best running plan. */
 export const streakFor = (plans: readonly PlanRuns[], now: number) => plans.reduce((best, p) => Math.max(best, planStreak(p, now)), 0);
 
+/* ------------------------------------------------------------------------------------------------
+   How to earn each badge (the Rewards hub, /points). Additive: the badges, XP maths and thresholds
+   above are unchanged; this only says what to do and where, and how far along a wallet is.
+------------------------------------------------------------------------------------------------ */
+
+/** A counted goal for a badge: `have` of `need`. Badges with a yes or no goal have none (never "0 of 1"). */
+export type BadgeGoal = { have: (g: GameInput) => number; need: number; unit: string; money?: true };
+
+export type BadgeGuide = {
+  /** What to do to earn it, in one or two short sentences. */
+  todo: string;
+  /** The page where you do it, and the button text. */
+  href: string;
+  cta: string;
+  /** A second place that also earns it (for example a payday share for Autopilot). */
+  alt?: { href: string; cta: string };
+  goal?: BadgeGoal;
+};
+
+export const BADGE_GUIDE: Readonly<Record<string, BadgeGuide>> = {
+  "first-buy": { todo: "Buy any stock or ETF token once. A one-time buy counts.", href: "/invest", cta: "Go to Invest" },
+  autopilot: {
+    todo: "Start a recurring buy, or send a share of each payday into your vault.",
+    href: "/invest",
+    cta: "Start a plan",
+    alt: { href: "/pay", cta: "Payday" },
+  },
+  "streak-4": {
+    todo: "Keep a recurring plan on schedule until 4 buys have run in a row.",
+    href: "/invest",
+    cta: "Go to Invest",
+    goal: { have: (g) => g.streak, need: 4, unit: "buys in a row" },
+  },
+  "streak-12": {
+    todo: "Keep a recurring plan on schedule until 12 buys have run in a row.",
+    href: "/invest",
+    cta: "Go to Invest",
+    goal: { have: (g) => g.streak, need: 12, unit: "buys in a row" },
+  },
+  diversified: {
+    todo: "Hold 3 different stocks or ETFs in your vault.",
+    href: "/invest",
+    cta: "Go to Invest",
+    goal: { have: (g) => g.assetsHeld, need: 3, unit: "assets" },
+  },
+  hundred: {
+    todo: "Grow your vault to $100 in stock and cash. A small weekly plan gets there.",
+    href: "/invest",
+    cta: "Go to Invest",
+    goal: { have: (g) => g.vaultUsd, need: 100, unit: "in your vault", money: true },
+  },
+  thousand: {
+    todo: "Grow your vault to $1,000 in stock and cash.",
+    href: "/invest",
+    cta: "Go to Invest",
+    goal: { have: (g) => g.vaultUsd, need: 1000, unit: "in your vault", money: true },
+  },
+  gifter: { todo: "Send a gift box of stock to someone, or open one sent to you.", href: "/gifts", cta: "Go to Gifts" },
+  earner: { todo: "Put idle USDG in your vault to work earning interest, on Invest.", href: "/invest", cta: "Go to Invest" },
+};
+
+/** How far a wallet is towards a badge's counted goal, clamped to 0..need, or null for a yes or no badge. */
+export function badgeProgress(badge: Badge, g: GameInput): { have: number; need: number; ratio: number; unit: string; money: boolean } | null {
+  const goal = BADGE_GUIDE[badge.id]?.goal;
+  if (!goal) return null;
+  const raw = Number(goal.have(g));
+  const have = Math.min(goal.need, Math.max(0, Number.isFinite(raw) ? raw : 0));
+  return { have, need: goal.need, ratio: have / goal.need, unit: goal.unit, money: !!goal.money };
+}
+
 /** Badges earned now that were not in the `seen` list: the ones to celebrate once. */
 export function newlyEarned(g: GameInput, seen: string[]) {
   return BADGES.filter((b) => b.earned(g) && !seen.includes(b.id));
@@ -184,7 +254,7 @@ export const FIRST_PLAN_EXAMPLE: GameInput = { ...EMPTY_GAME_INPUT, assetsHeld: 
 export function xpGuide() {
   const example = gameState(FIRST_PLAN_EXAMPLE);
   return {
-    principle: "XP rewards habits, not amounts: a $5 weekly plan earns the same XP as a $5,000 one.",
+    principle: "XP rewards habits more than amounts: a $5 weekly plan earns the same streak XP as a $5,000 one. Only two badges depend on how much your vault is worth.",
     source: "XP, levels, streaks and badges are worked out from what is on the blockchain for your wallet, nothing else. Nothing is stored elsewhere, nothing can be bought, and the onboarding tour gives no XP.",
     rules: XP_RULES.map(({ key, xp, per, how }) => ({ key, xp, per, how })),
     levels: {

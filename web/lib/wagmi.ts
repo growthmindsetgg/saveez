@@ -1,6 +1,7 @@
 import { createConfig, http, type Transport } from "wagmi";
 import { injected, mock } from "wagmi/connectors";
 import { CHAIN, IS_LOCAL_FORK, RPC_URL } from "./network";
+import { lazyWalletConnect, walletConnectProjectId } from "./walletconnect";
 
 /**
  * One chain only: the selected network (lib/network.ts: Robinhood Chain mainnet 4663, or Robinhood
@@ -23,12 +24,18 @@ const chain = devAccount ? { ...CHAIN, rpcUrls: { default: { http: [RPC_URL] } }
  * fight over `window.ethereum`. With `ssr: true` they join the list when the page mounts, so the picker
  * (components/wallet/connect-button.tsx) reads them reactively. The generic `injected()` connector
  * stays only as the fallback for a wallet that does not announce itself; the picker hides it whenever a
- * discovered wallet exists (lib/wallet-connectors.ts). WalletConnect is not configured: there is no
- * project id for this site.
+ * discovered wallet exists (lib/wallet-connectors.ts).
+ *
+ * WalletConnect (phone wallets, QR code) is added only when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set,
+ * only in the browser (the server render has no picker rows to match: the picker shows it after mount), and
+ * it stays asleep until chosen (lib/walletconnect.ts). Without the variable nothing changes.
  */
+const wcProjectId = walletConnectProjectId();
+const phoneWallets = wcProjectId && typeof window !== "undefined" ? [lazyWalletConnect(wcProjectId, window.location.origin)] : [];
+
 export const config = createConfig({
   chains: [chain],
-  connectors: devAccount ? [mock({ accounts: [devAccount] }), injected()] : [injected()],
+  connectors: devAccount ? [mock({ accounts: [devAccount] }), injected(), ...phoneWallets] : [injected(), ...phoneWallets],
   multiInjectedProviderDiscovery: true,
   // The selected chain is the only one, so only it needs a transport.
   transports: { [CHAIN.id]: http(RPC_URL) } as Record<(typeof CHAIN)["id"], Transport>,

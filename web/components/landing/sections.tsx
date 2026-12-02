@@ -17,20 +17,22 @@ import { CASH, IS_TESTNET, MARKETS_BUY_ENABLED, MONEY_WORDS, NETWORK_NAME } from
    Shared bits
 ------------------------------------------------------------------------------------------------ */
 
-export function SectionHead({ id, title, lead, className = "" }: { id: string; title: ReactNode; lead?: ReactNode; className?: string }) {
+export function SectionHead({ id, title, lead, eyebrow, className = "" }: { id: string; title: ReactNode; lead?: ReactNode; eyebrow?: string; className?: string }) {
   return (
     <div className={cx("max-w-[720px]", className)}>
+      {/* A sentence-case eyebrow that matches the header link, so a visitor always knows where they are. */}
+      {eyebrow && <p className="eyebrow mb-4">{eyebrow}</p>}
       <h2 id={id} className="fx-reveal scroll-mt-24 font-display text-display-1 text-ink">
         {title}
       </h2>
-      {lead && <p className="mt-4 max-w-[64ch] text-subhead font-normal text-muted">{lead}</p>}
+      {lead && <p className="mt-5 max-w-[60ch] text-balance text-subhead font-normal text-muted">{lead}</p>}
     </div>
   );
 }
 
 function Wrap({ id, anchor, children, className = "" }: { id: string; anchor?: string; children: ReactNode; className?: string }) {
   return (
-    <section id={anchor} aria-labelledby={id} className={cx("scroll-mt-20 px-4 py-16 sm:px-6 sm:py-24 lg:px-8", className)}>
+    <section id={anchor} aria-labelledby={id} className={cx("scroll-mt-20 px-4 py-20 sm:px-6 sm:py-28 lg:px-8 lg:py-32", className)}>
       <div className="mx-auto max-w-[1200px]">{children}</div>
     </section>
   );
@@ -39,9 +41,11 @@ function Wrap({ id, anchor, children, className = "" }: { id: string; anchor?: s
 /** A two-column list of facts with hairline rows: term on the left, explanation on the right. */
 function Facts({ items }: { items: { term: string; text: ReactNode }[] }) {
   return (
-    <dl className="border-b border-line">
+    // Side by side only when the list itself is wide enough (a container query, not the viewport), so a
+    // term never breaks into a narrow column of short lines.
+    <dl className="@container border-b border-line">
       {items.map((f) => (
-        <div key={f.term} className="grid gap-1 border-t border-line py-5 sm:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)] sm:gap-6">
+        <div key={f.term} className="grid gap-1.5 border-t border-line py-5 @[40rem]:grid-cols-[minmax(14rem,0.42fr)_minmax(0,1fr)] @[40rem]:gap-8">
           <dt className="text-subhead font-semibold text-ink">{f.term}</dt>
           <dd className="text-body leading-relaxed text-muted">{f.text}</dd>
         </div>
@@ -117,16 +121,16 @@ const STEPS = [
 
 /** Four plain facts under the hero. */
 const PROOF: { text: string; d: string }[] = [
-  { text: "Prices checked against Chainlink", d: "M12 3.5 19.5 6.5v5.5c0 4.5-3.5 7.5-7.5 8.5-4-1-7.5-4-7.5-8.5V6.5zM9 12l2 2 4-4" },
+  { text: "Recurring buys checked against Chainlink", d: "M12 3.5 19.5 6.5v5.5c0 4.5-3.5 7.5-7.5 8.5-4-1-7.5-4-7.5-8.5V6.5zM9 12l2 2 4-4" },
   { text: "One deep Uniswap pool per asset", d: "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" },
   { text: "Your own vault contract", d: "M5 10.5h14V20H5zM8 10.5V7a4 4 0 0 1 8 0v3.5M12 14v2.5" },
-  { text: "Borrow on Morpho, never forced to repay", d: "M3 9.5 12 4.5l9 5M5.5 11v6M10 11v6M14 11v6M18.5 11v6M3.5 20h17" },
+  { text: "Borrow on Morpho, no repayment date", d: "M3 9.5 12 4.5l9 5M5.5 11v6M10 11v6M14 11v6M18.5 11v6M3.5 20h17" },
 ];
 
 export function ProofStrip() {
   return (
-    <section aria-label="How SaveEZ keeps buys safe" className="border-y border-line px-4 sm:px-6 lg:px-8">
-      <ul className="mx-auto grid max-w-[1200px] grid-cols-1 gap-x-6 gap-y-3 py-5 sm:grid-cols-2 lg:grid-cols-4">
+    <section aria-label="How SaveEZ keeps buys safe" className="px-4 sm:px-6 lg:px-8">
+      <ul className="mx-auto grid max-w-[1200px] grid-cols-1 gap-x-6 gap-y-3 border-y border-line py-6 sm:grid-cols-2 lg:grid-cols-4">
         {PROOF.map((f) => (
           <li key={f.text} className="flex items-center gap-2.5 text-small text-muted">
             <svg aria-hidden viewBox="0 0 24 24" width="16" height="16" className="shrink-0 text-icon-quiet" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -143,7 +147,7 @@ export function ProofStrip() {
 export function HowItWorks() {
   return (
     <Wrap id="how-title" anchor="how">
-      <SectionHead id="how-title" title="How it works" lead="Three steps, then it takes care of itself." />
+      <SectionHead id="how-title" eyebrow="Getting started" title="How it works" lead="Three steps, then it takes care of itself." />
       <ol className="mt-10 grid gap-8 md:grid-cols-3 md:gap-6">
         {STEPS.map((s, i) => (
           <li key={s.title} className="min-w-0">
@@ -185,13 +189,14 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
     },
   ];
   return (
-    <Wrap id="price-title" className="border-t border-line">
+    <Wrap id="price-title" className="seam">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-16">
         <div>
           <SectionHead
             id="price-title"
-            title="Fair prices, checked every buy"
-            lead="Every buy is checked against the Chainlink price before it goes through. A bad fill is refused, not filled."
+            eyebrow="Prices"
+            title="Fair prices, checked on recurring buys"
+            lead="Recurring buys, sales and gift openings are checked against the Chainlink price before they go through. A bad fill is refused, not filled. A one-time buy uses the minimum price shown in the app, set from the quote."
           />
           {IS_TESTNET && (
             <p className="mt-5 text-small text-muted">
@@ -202,7 +207,7 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
             <Facts items={items} />
           </div>
         </div>
-        <figure aria-label="Sample review of a recurring buy" className="m-0 self-start rounded-lg border border-line bg-surface p-5 shadow-sm">
+        <figure aria-label="Sample review of a recurring buy" data-variant="block" className="surface-card m-0 self-start rounded-xl p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-2 text-subhead font-semibold text-ink">
               <AssetIcon icon="SPY" size={24} />
@@ -223,7 +228,7 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
             ]}
             note="The minimum is worked out on chain from the oracle price, the pool fee and your limit."
           />
-          <div aria-hidden className="mt-4 flex h-12 items-center justify-center rounded-md bg-primary text-[15px] font-medium text-on-primary">
+          <div aria-hidden className="face-primary mt-4 flex h-12 items-center justify-center rounded-md text-[15px] font-medium">
             Start the plan
           </div>
         </figure>
@@ -268,11 +273,11 @@ function VaultDiagram() {
 
 export function VaultSection({ recurringFee }: { recurringFee: string }) {
   const items = [
-    { term: "One vault per person", text: "Your money is never pooled with anyone else's. Each person gets their own vault." },
-    { term: "Only you can move funds", text: "No admin or owner function can take money out of your vault. Not even ours." },
+    { term: "One vault per person", text: "Your stock and cash in your vault are never mixed with anyone else's. Each person gets their own vault." },
+    { term: "No admin can take your money", text: "No admin or owner function can take money out of your vault. Not even ours. Buys and sales you switch on can run on schedule without a new signature, and only within the limits you set." },
     {
       term: "Small fees, fixed for good",
-      text: `Recurring buys cost ${recurringFee}. One-time buys are free. Fees are set when the contracts are deployed, capped at 0.2% in the code and can never be raised. Never taken from salary.`,
+      text: `Recurring buys cost ${recurringFee}. One-time buys are free. Fees are set when the contracts are deployed, capped at 0.2% in the code and can never be raised. The fee on a payday plan comes out of the share you choose to invest, never from the rest of your pay.`,
     },
     {
       term: "Borrow instead of selling",
@@ -285,19 +290,19 @@ export function VaultSection({ recurringFee }: { recurringFee: string }) {
       ),
     },
     {
-      term: "Open source",
+      term: "Check it yourself",
       text: (
         <>
-          The smart contracts are open source. <LearnMore href="/docs#security">Security notes and risks</LearnMore>
+          The contract addresses are public, so anyone can look them up on the block explorer. They have not been independently audited yet. <LearnMore href="/docs#security">Security notes and risks</LearnMore>
         </>
       ),
     },
   ];
   return (
-    <Wrap id="trust-title" anchor="safety" className="border-t border-line bg-surface">
+    <Wrap id="trust-title" anchor="safety" className="band-surface">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
         <div>
-          <SectionHead id="trust-title" title="No admin function can move your money" lead="Your vault, only you control. Built so that SaveEZ can't move your money. Here is how." />
+          <SectionHead id="trust-title" eyebrow="Safety" title="No admin function can move your money" lead="Your vault, only you control. Built so that SaveEZ can't move your money. Here is how." />
           <VaultDiagram />
           <div className="mt-6 space-y-2 text-small text-muted">
             <p>Not investment advice. Prices can fall and you can lose money.</p>
@@ -315,15 +320,16 @@ export function VaultSection({ recurringFee }: { recurringFee: string }) {
    For businesses: payday split
 ------------------------------------------------------------------------------------------------ */
 
-const PAYDAY_POINTS = ["Add people by their SaveEZ ID", "Each person picks their own share, from 0%", "No fee is ever taken from salary"];
+const PAYDAY_POINTS = ["Add people by their SaveEZ ID", "Each person picks their own share, from 0%", "No fee on the cash they keep"];
 
 export function BusinessSection() {
   return (
-    <Wrap id="payday-title" anchor="business" className="border-t border-line">
+    <Wrap id="payday-title" anchor="business">
       <div className="grid gap-10 lg:grid-cols-2 lg:items-center">
         <div>
           <SectionHead
             id="payday-title"
+            eyebrow="For teams"
             title="Pay your team. Let them invest a share of every payday."
             lead={`Run a business? Fund a ${CASH.symbol} treasury and pay your team once or on a schedule. Each person can send a share of every payday into their own vault before they claim the rest.`}
           />
@@ -339,7 +345,7 @@ export function BusinessSection() {
           </ul>
         </div>
 
-        <figure className="m-0 rounded-lg border border-line bg-surface p-5 shadow-sm" aria-label="Sample payroll: treasury, coverage and a three-person payday">
+        <figure data-variant="block" className="surface-card m-0 rounded-xl p-5 sm:p-6" aria-label="Sample payroll: treasury, coverage and a three-person payday">
           <div className="flex items-center justify-between gap-2">
             <span className="text-small font-medium text-muted">Treasury</span>
             <Badge tone="warn" dot>
@@ -402,7 +408,7 @@ export function Faq({ recurringFee }: { recurringFee: string }) {
     },
     {
       q: "Who holds my money?",
-      a: "You do. Each person gets their own vault, and only your wallet can move funds out of it.",
+      a: "You do. Each person gets their own vault, and no one can withdraw from it but you. Buys and sales you switch on can run on schedule within your limits.",
       href: "/docs#vault",
     },
     {
@@ -434,7 +440,7 @@ export function Faq({ recurringFee }: { recurringFee: string }) {
     },
     {
       q: "What else is in the app?",
-      a: `Gift boxes of stocks for friends, interest on idle ${CASH.symbol} in your vault, a weekly research report, and streaks and badges that reward regular buys, never amounts.`,
+      a: `Gift boxes of stocks for friends, interest on idle ${CASH.symbol} in your vault, a weekly research report, and streaks and badges that mostly reward regular habits.`,
       href: "/docs#how-it-works",
     },
     {
@@ -444,7 +450,7 @@ export function Faq({ recurringFee }: { recurringFee: string }) {
     },
   ];
   return (
-    <Wrap id="faq-title" anchor="faq" className="border-t border-line">
+    <Wrap id="faq-title" anchor="faq" className="seam">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)]">
         <SectionHead id="faq-title" title="Questions" lead="Short answers. The docs have the long ones." />
         <div className="faq border-b border-line">
@@ -496,7 +502,7 @@ export function ClosingCta() {
             <h2 id="cta-title" className="font-display text-display-1 text-rail-ink">
               Set it once. It runs on its own.
             </h2>
-            <p className="mt-3 text-subhead font-normal text-rail-muted">Connect a wallet, pick an amount and a schedule. Your first buy could be this week.</p>
+            <p className="mt-3 text-balance text-subhead font-normal text-rail-muted">Connect a wallet, pick an amount and a schedule. Your first buy could be this week.</p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Link href="/start" className={buttonClass("primary", "lg")}>

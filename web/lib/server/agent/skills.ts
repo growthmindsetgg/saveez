@@ -67,7 +67,7 @@ ${ATTESTATION_RULE}
 
 1. Find the asset: \`list_assets\` (every ticker SaveEZ can buy and the limits) or \`search_markets\` { query }. Tickers are plain Robinhood symbols (${ACCEPTED_TICKERS.slice(0, 6).join(", ")}, ...) in any case; "$AAPL" or the company name also work. Crypto is not offered.
 2. Optional: \`get_quote\` { ticker, usdg } for a price, \`get_portfolio\` { wallet } for ${CASH_SYMBOL} and existing plans.
-3. Confirm the person may buy (see "Who may buy"). If not, stop. If they confirm, add \`attested: true\` to the prepare_buy, prepare_sip_plan or prepare_deposit call (selling is an exit and needs none) (without it the answer carries \`jurisdiction.attestationRequired\` and must not be signed).
+3. Confirm the person may buy (see "Who may buy"). If not, stop. If they confirm, add \`attested: true\` to the prepare_buy, prepare_sip_plan, prepare_deposit, prepare_borrow, prepare_lock or prepare_rebalance call (selling and repaying are exits and need none) (without it the answer carries \`jurisdiction.attestationRequired\` and must not be signed).
 4. Prepare:
    - \`prepare_buy\` { wallet, ticker, usdg } for a one-time buy (no SaveEZ fee).
    - \`prepare_sip_plan\` { wallet, ticker, usdg, every, buys } for a recurring buy. \`every\` is weekly, every_2_weeks or every_4_weeks; \`buys\` is how many buys it runs, 1 to 520 (ask the person; it is never defaulted), then the plan ends by itself. The approval is exactly what the wallet's plans still need. The SaveEZ keeper runs due buys; the person can switch it off on the Invest page. Fee: ${feeLabel(SIP_FEE_BPS)} per recurring buy.

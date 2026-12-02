@@ -26,10 +26,11 @@ export default function Home() {
 
       <HowItWorks />
 
-      <section id="calculator" aria-labelledby="calc-title" className="scroll-mt-20 bg-sunken px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+      <section id="calculator" aria-labelledby="calc-title" className="band-sunken scroll-mt-20 px-4 py-20 sm:px-6 sm:py-28 lg:px-8 lg:py-32">
         <div className="mx-auto max-w-[1200px]">
           <SectionHead
             id="calc-title"
+            eyebrow="Calculator"
             title="Play with the numbers"
             lead="Move the sliders to see how small, regular buys can add up. Pick your own growth rate, including 0%."
           />

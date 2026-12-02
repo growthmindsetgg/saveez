@@ -68,6 +68,11 @@ export type Position = {
    * fail; then only borrowing more on this market is unknown, repay and unlock still work (R2-B01).
    */
   limitKnown: boolean;
+  /**
+   * True when the SaveEZ borrow fee (`fee`) was read. False: `fee` shows 0 but is unknown. The loan still
+   * counts for Repay all and Unlock; Repay all approves a safe upper bound for the fee (lib/borrow-legs.ts).
+   */
+  feeKnown: boolean;
 };
 
 /** One SipRouter.planViews entry as viem decodes it. */
@@ -241,6 +246,7 @@ export function usePortfolio(user: Address | undefined) {
         : undefined,
       known: reads.known,
       limitKnown: reads.limitKnown,
+      feeKnown: reads.feeKnown,
     };
   });
 

@@ -277,6 +277,15 @@ export function toRaw(call: Pick<Call, "address" | "abi" | "functionName" | "arg
 const REPAY_AMOUNT_ARG: Readonly<Record<string, number>> = { "repay(address,uint256)": 1 };
 
 /**
+ * Vault calls that may sit next to repayments in the same vault batch without changing what an approval pays
+ * for: they pull nothing from the caller, so the approved USDG can still only go to the repayments. Only
+ * unlocking ("Repay this loan and unlock", lib/borrow-legs.ts repayAndUnlockCalls) and a withdrawal to the
+ * person's own wallet (an exit by the withdraw rule). Anything else (a borrow, earn, a deposit) keeps the
+ * approval an entry.
+ */
+const PULLS_NOTHING = new Set(["removeCollateral(address,uint256)", "withdraw(address,uint256,address)"]);
+
+/**
  * SaveEZ and token contracts that are never a person's vault. The repay rule never applies to them:
  * a vault repay selector sent to, say, the SipRouter would revert there, while the approval before
  * it would already be granted on a wallet that sends steps one by one (audit D-W-04).
@@ -292,7 +301,7 @@ const NOT_A_VAULT: ReadonlySet<string> = new Set(
  * Looks inside a vault batch (multicall(bytes[])): every inner call must be a repay. Static: no
  * network, decoded from the calldata only.
  */
-function repayTotal(call: RawCall): bigint | null {
+function repayTotal(call: RawCall, ctx: ClassifyContext = {}, inBatch = false): bigint | null {
   if (call.value && call.value > 0n) return null;
   const data = typeof call.data === "string" ? call.data : "0x";
   const hit = BY_SELECTOR.get(data.slice(0, 10).toLowerCase());
@@ -307,13 +316,18 @@ function repayTotal(call: RawCall): bigint | null {
     const inner = Array.isArray(args[0]) ? (args[0] as Hex[]) : [];
     if (inner.length === 0) return null;
     let sum = 0n;
+    let repays = 0;
     for (const d of inner) {
-      const part = repayTotal({ to: call.to, data: d });
+      const part = repayTotal({ to: call.to, data: d }, ctx, true);
       if (part === null) return null;
+      if (part > 0n) repays++;
       sum += part;
     }
-    return sum;
+    // At least one repayment: an unlock alone is no reason to approve anything.
+    return repays > 0 ? sum : null;
   }
+  // Inside a vault batch, an unlock or a withdrawal to the person's own wallet pulls nothing (counts 0).
+  if (inBatch && PULLS_NOTHING.has(hit.sig)) return classifyRaw(call, ctx).kind === "exit" ? 0n : null;
   const i = REPAY_AMOUNT_ARG[hit.sig];
   if (i === undefined || typeof args[i] !== "bigint") return null;
   return args[i] as bigint;
@@ -322,7 +336,8 @@ function repayTotal(call: RawCall): bigint | null {
 /**
  * Classifies a batch in order. Repay rule for approvals (audit D-W-04): an approval is an exit when
  * its spender is not a known non-vault contract, every later call to that spender is a vault
- * repayment (directly or inside a vault batch), and the approved amount is at most what those
+ * repayment (directly or inside a vault batch, where an unlock or a withdrawal to the person's own wallet may sit
+ * next to the repayments: they pull nothing), and the approved amount is at most what those
  * repayments take (for example USDG approved to the vault, then vault.repay). Anything else paired with an approval (a cancel, a withdrawal) does not make it an
  * exit: it is an exit only if it does not raise the current allowance, which checkTxEligibility reads.
  */
@@ -335,7 +350,7 @@ export function classifyCalls(calls: readonly RawCall[], ctx: ClassifyContext = 
     if (uses.length === 0) return c;
     let repaid = 0n;
     for (const u of uses) {
-      const r = repayTotal(u);
+      const r = repayTotal(u, ctx);
       if (r === null) return c;
       repaid += r;
     }

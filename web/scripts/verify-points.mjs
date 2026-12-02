@@ -9,7 +9,8 @@
 // JSON from a saved export. Without --network the build default applies (NEXT_PUBLIC_NETWORK, else testnet).
 // Exit code 0 when every hash matches, 1 when something differs, 2 for a usage or read error.
 // The streak bonus uses the earlier weeks' stored rows (each is verified at its own epoch); an agent's
-// track label is server data and is not part of the hashes. Needs Node 24 or newer (it runs the .ts files).
+// track label is server data and is not part of the hashes. The cluster flags (flags hash) are recomputed from the
+// same chain data; a reviewer's decisions are not part of it. Needs Node 24 or newer (it runs the .ts files).
 import { readFileSync } from "node:fs";
 
 const here = (p) => new URL(p, import.meta.url).href;
@@ -72,8 +73,8 @@ try {
   const head = await chain.head();
   const comp = await computeEpoch({ chain, zero, epoch: args.epoch, head, excluded: contracts.excluded, registry: emptyRegistry(), streakPrior: streakPriorFromEpochs(previous), prepares: [] });
   const result = compareEpoch(
-    { rulesVersion: stored.epoch.rulesVersion, fromBlock: stored.epoch.fromBlock, toBlock: stored.epoch.toBlock, eventsHash: stored.epoch.eventsHash, scoresHash: stored.epoch.scoresHash, inputsHash: stored.epoch.inputsHash },
-    { rulesVersion: RULES_VERSION, fromBlock: comp.window.fromBlock, toBlock: comp.window.toBlock, eventsHash: comp.eventsHash, scoresHash: comp.scoresHash, inputsHash: comp.inputsHash },
+    { rulesVersion: stored.epoch.rulesVersion, fromBlock: stored.epoch.fromBlock, toBlock: stored.epoch.toBlock, eventsHash: stored.epoch.eventsHash, scoresHash: stored.epoch.scoresHash, inputsHash: stored.epoch.inputsHash, flagsHash: stored.epoch.flagsHash },
+    { rulesVersion: RULES_VERSION, fromBlock: comp.window.fromBlock, toBlock: comp.window.toBlock, eventsHash: comp.eventsHash, scoresHash: comp.scoresHash, inputsHash: comp.inputsHash, flagsHash: comp.flagsHash },
   );
   for (const c of result.checks) console.log(`${c.ok ? "ok  " : "DIFF"} ${c.name}: stored ${c.stored} | recomputed ${c.recomputed}`);
   if (!result.ok) {

@@ -16,7 +16,7 @@
   <p>Robinhood stock tokens are Reg S securities. They may not be offered or sold to US persons, offers are restricted in Canada, the UK and Switzerland, and Robinhood lists Cuba, Belarus, Iran, North Korea, Russia, Syria, Ukraine, South Sudan, Sudan, Myanmar and Venezuela as prohibited. SaveEZ shows a notice to visitors from those countries and asks everyone to confirm a self-declaration before starting. Neither check is proof of where you live, and you are responsible for following the rules where you are. See <a href="#security">Security, risks and limits</a>.</p>
 
   <h2>Can SaveEZ take my money?</h2>
-  <p>No contract has an admin or owner function that can move money out of your vault. Only your wallet can withdraw, borrow or unlock. The servers hold no key that can move user funds. The contracts have not been independently audited yet, so this is the team's own claim, backed by tests. See <a href="#vault">Your vault</a>.</p>
+  <p>No contract has an admin or owner function that can move money out of your vault. Only your wallet can withdraw, borrow or unlock. Buys and sales you switch on (the keeper, selling) can run within the limits you set. The servers hold no key that can move user funds. The contracts have not been independently audited yet, so this is the team's own claim, backed by tests. See <a href="#vault">Your vault</a>.</p>
 
   <h2>Can Robinhood or Paxos touch what is in my vault?</h2>
   <p>Yes, and SaveEZ cannot stop them. Robinhood Assets, the issuer of the stock tokens, can block an address, pause one token or all of them, and burn tokens from any address, including a SaveEZ vault. Paxos, the issuer of USDG, can freeze an address or pause USDG. These powers apply to every holder of their tokens.</p>
@@ -38,7 +38,7 @@
   <p>It asks swap routers and pools on Robinhood Chain what your USDG would buy, picks the best, and checks it against the token's Chainlink price before you sign. Buying from the Markets page stays switched off until it has been tested with a small real buy. See <a href="#markets">Markets and best price</a>.</p>
 
   <h2>Do XP and badges cost anything or pay anything?</h2>
-  <p>Neither. They are worked out from your wallet's on-chain state, reward habits rather than amounts, and have no cash value. See <a href="#gamification">Streaks, XP and badges</a>.</p>
+  <p>Neither. They are worked out from your wallet's on-chain state, reward habits more than amounts (only two badges depend on vault value), and have no cash value. See <a href="#gamification">Streaks, XP and badges</a>.</p>
 
   <h2>Can my AI assistant use SaveEZ?</h2>
   <p>Yes, through the agent API or the MCP endpoint. It can read markets and prepare transactions, but it only ever gets unsigned transactions: you sign in your own wallet. See <a href="#agents">Agents and MCP</a>.</p>
@@ -59,7 +59,7 @@
   <p>One-time buys, gifts and withdrawals are free. Recurring buys cost 0.15%, loans 0.1% a year on top of Morpho's interest, and earning interest 0.1% a year taken from the interest. You also pay Robinhood Chain's small gas fee in ETH. See <a href="#fees">Fees</a>.</p>
 
   <h2>Is the research investment advice?</h2>
-  <p>No. It is general research for every reader, with sources for every number and a scorecard that keeps wrong calls. It never tells a person what to buy or sell. See <a href="#research">Research</a>.</p>
+  <p>No. It is general research for every reader, with sources for every number and a scorecard that keeps wrong calls. It does not give advice for one person: each asset gets a general view (Accumulate, Hold, Reduce or Avoid new buys) and the report has example ideas, but nothing is tailored to you. See <a href="#research">Research</a>.</p>
 
   <h2>Can the chat assistant spend my money?</h2>
   <p>No. It can only prepare a card. Code builds the card, the receiver is always your own wallet, each card has a cap on the amount, and nothing happens until you confirm and sign in your wallet. See <a href="#chat">Chat assistant</a>.</p>

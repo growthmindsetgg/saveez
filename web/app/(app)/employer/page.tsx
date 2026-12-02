@@ -627,7 +627,7 @@ export default function EmployerPage() {
 
   return (
     <>
-      <PageHeader title="Payroll" lead="Fund a treasury only you control, add your team, and pay them in one step or on a schedule." />
+      <PageHeader title="Payroll" lead="Fund your payroll treasury, add your team, and pay them in one step or on a schedule. Only you can take back money not yet paid out." />
 
       <SignedOutNotice>Connect a wallet to run payroll.</SignedOutNotice>
       <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />

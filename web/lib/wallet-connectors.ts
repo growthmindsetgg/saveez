@@ -16,6 +16,10 @@ export type ConnectorLike = { id: string; name: string; type: string; icon?: str
 export const GENERIC_INJECTED_ID = "injected";
 /** The local fork's pretend wallet (lib/wagmi.ts, NEXT_PUBLIC_DEV_ACCOUNT, local RPC only). */
 export const MOCK_ID = "mock";
+/** WalletConnect (lib/walletconnect.ts), only when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set. */
+export const WALLETCONNECT_TYPE = "walletConnect";
+/** Its row in the picker. */
+export const WALLETCONNECT_LABEL = "WalletConnect (phone wallets)";
 
 export type WalletOption = {
   uid: string;
@@ -25,7 +29,7 @@ export type WalletOption = {
   /** A data:image URI, or undefined (never a remote URL). */
   icon?: string;
   recent: boolean;
-  kind: "discovered" | "generic" | "mock" | "other";
+  kind: "discovered" | "generic" | "mock" | "walletconnect" | "other";
   /**
    * The wallet's id (EIP-6963 rdns, for example "io.metamask"), set only when another offered wallet has
    * the same name, so a look-alike extension cannot pass as a known wallet (red audit R2-A09).
@@ -91,16 +95,26 @@ export function safeWalletIcon(icon: unknown): string | undefined {
  */
 export function walletOptions(
   connectors: readonly ConnectorLike[],
-  opts: { recentId?: string | null; hasInjectedProvider: boolean },
+  opts: { recentId?: string | null; hasInjectedProvider: boolean; /** False during the server render and hydration: WalletConnect exists in the browser only. */ mounted?: boolean },
 ): WalletOption[] {
   const kindOf = (c: ConnectorLike): WalletOption["kind"] =>
-    c.id === MOCK_ID || c.type === "mock" ? "mock" : c.id === GENERIC_INJECTED_ID ? "generic" : c.type === "injected" ? "discovered" : "other";
+    c.id === MOCK_ID || c.type === "mock"
+      ? "mock"
+      : c.id === GENERIC_INJECTED_ID
+        ? "generic"
+        : c.type === WALLETCONNECT_TYPE
+          ? "walletconnect"
+          : c.type === "injected"
+            ? "discovered"
+            : "other";
   const anyDiscovered = connectors.some((c) => kindOf(c) === "discovered");
   const seen = new Set<string>();
   const list: WalletOption[] = [];
   for (const c of connectors) {
     const kind = kindOf(c);
     if (kind === "generic" && (anyDiscovered || !opts.hasInjectedProvider)) continue;
+    // Created in the browser only (lib/wagmi.ts): hidden until mounted, so the server HTML and hydration match.
+    if (kind === "walletconnect" && opts.mounted === false) continue;
     // One entry per wallet id (a wallet that announces twice, or a configured connector with the same id).
     if (seen.has(c.id)) continue;
     seen.add(c.id);
@@ -108,19 +122,34 @@ export function walletOptions(
       uid: c.uid,
       id: c.id,
       // A discovered wallet with no usable name is "Unnamed wallet", never "Browser wallet" (that is the generic entry).
-      name: kind === "mock" ? "Local test wallet" : kind === "generic" ? "Browser wallet" : safeWalletName(c.name, "Unnamed wallet"),
+      name: kind === "mock" ? "Local test wallet" : kind === "generic" ? "Browser wallet" : kind === "walletconnect" ? WALLETCONNECT_LABEL : safeWalletName(c.name, "Unnamed wallet"),
       icon: kind === "discovered" || kind === "other" ? safeWalletIcon(c.icon) : undefined,
       recent: !!opts.recentId && c.id === opts.recentId,
       kind,
     });
   }
-  const rank = (o: WalletOption) => (o.kind === "mock" ? 0 : o.recent ? 1 : 2);
+  // Browser wallets first; WalletConnect (a QR code for a phone wallet) after them unless it was used last.
+  const rank = (o: WalletOption) => (o.kind === "mock" ? 0 : o.recent ? 1 : o.kind === "walletconnect" ? 3 : 2);
   // Two wallets with the same name: show each one's id under the name.
   const count = new Map<string, number>();
   for (const o of list) count.set(o.name.toLowerCase(), (count.get(o.name.toLowerCase()) ?? 0) + 1);
   for (const o of list) if ((count.get(o.name.toLowerCase()) ?? 0) > 1 && o.kind === "discovered") o.detail = safeWalletName(o.id, o.id).slice(0, 60);
   // Array.prototype.sort is stable, so equal ranks keep their announce order.
   return list.sort((a, b) => rank(a) - rank(b));
+}
+
+/** Browser wallets only (WalletConnect left out): what "No browser wallet found" and the one-wallet shortcut look at. */
+export const browserWallets = (options: readonly WalletOption[]) => options.filter((o) => o.kind !== "walletconnect");
+
+/**
+ * The one wallet to connect straight away on "Connect wallet", or undefined to open the picker: only when
+ * exactly one browser wallet is offered and nothing is connected. WalletConnect never connects by itself
+ * (its QR code is a choice), and with it on, a single browser wallet still opens the picker so the phone
+ * option is seen.
+ */
+export function directConnectOption(options: readonly WalletOption[], connected: boolean): WalletOption | undefined {
+  if (connected || options.length !== 1) return undefined;
+  return options[0].kind === "walletconnect" ? undefined : options[0];
 }
 
 /**

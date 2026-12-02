@@ -38,7 +38,7 @@ test("R2-A04: one asset's failed read never turns ready off; only that asset is 
   // Asset 1's free vault balance and loan fail.
   const i = input({ detail: results(DETAIL, [PER + 3, PER + 6]) });
   assert.equal(coreReadsOk(i), true);
-  assert.deepEqual(assetReads(i, 0, true), { known: true, limitKnown: true });
+  assert.deepEqual(assetReads(i, 0, true), { known: true, limitKnown: true, feeKnown: true });
   assert.equal(assetReads(i, 1, true).known, false);
   assert.equal(assetReads(i, 2, false).known, true);
 });
@@ -47,8 +47,8 @@ test("R2-B01: a market's failing loan limit (oracle price) never blocks exits, o
   // maxDebt (offset 7) and health (8) fail for asset 0, as when its Morpho oracle reverts.
   const i = input({ detail: results(DETAIL, [7, 8]) });
   assert.equal(coreReadsOk(i), true);
-  assert.deepEqual(assetReads(i, 0, true), { known: true, limitKnown: false });
-  assert.deepEqual(assetReads(i, 1, true), { known: true, limitKnown: true });
+  assert.deepEqual(assetReads(i, 0, true), { known: true, limitKnown: false, feeKnown: true });
+  assert.deepEqual(assetReads(i, 1, true), { known: true, limitKnown: true, feeKnown: true });
 });
 
 test("reads that fail for good reasons never count: invest-only adapters, test-only flags, no vault", () => {
@@ -60,7 +60,7 @@ test("reads that fail for good reasons never count: invest-only adapters, test-o
   // Without a vault: no idle, collateral or loan reads are needed, only the wallet balance.
   const nv = input({ hasVault: false, detail: results(DETAIL, [3, 5, 6, 7, N * PER + 1, N * PER + 2]) });
   assert.equal(coreReadsOk(nv), true);
-  assert.deepEqual(assetReads(nv, 0, true), { known: true, limitKnown: true });
+  assert.deepEqual(assetReads(nv, 0, true), { known: true, limitKnown: true, feeKnown: true });
   // The wallet balance itself is needed.
   assert.equal(assetReads(input({ detail: results(DETAIL, [4]) }), 0, true).known, false);
 });

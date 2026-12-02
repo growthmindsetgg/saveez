@@ -504,7 +504,8 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
     {
       label: "Ends after",
       value: buyCountOk ? `${buyCount} ${buyCount === 1 ? "buy" : "buys"}` : "-",
-      hint: lastPreview > 0 ? `Last buy ${nyDate(lastPreview)}, then it stops` : undefined,
+      // The date never breaks across lines (no-break spaces inside it).
+      hint: lastPreview > 0 ? `Last buy ${nyDate(lastPreview).replace(/ /g, "\u00a0")}, then it stops` : undefined,
       tip: PLAN_END_NOTE,
     },
     {
@@ -891,7 +892,9 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
         </summary>
         <div className="border-t border-line px-4 py-4 sm:px-6 sm:pb-6">
           <p className="max-w-prose text-small text-muted">
-            Lends idle vault {CASH.symbol} to the Steakhouse {CASH.symbol} vault, a Morpho vault on {NETWORK_NAME} run by an outside curator. Variable, not guaranteed.
+            {IS_TESTNET
+              ? `Lends idle vault ${CASH.symbol} to a SaveEZ test vault that stands in for the Steakhouse ${CASH.symbol} vault on ${NETWORK_NAME}. Test money only. Variable, not guaranteed.`
+              : `Lends idle vault ${CASH.symbol} to the Steakhouse ${CASH.symbol} vault, a Morpho vault on ${NETWORK_NAME} run by an outside curator. Variable, not guaranteed.`}
             {EARN_FEE_BPS > 0n ? ` ${BRAND.name} fee ${feeLabel(EARN_FEE_BPS)} a year, taken only from the interest.` : ""}
           </p>
           <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">

@@ -4,7 +4,17 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import { useConfig, useConnect, useConnections, useConnectors, useDisconnect, type Config, type Connector } from "wagmi";
 import { NETWORK_NAME } from "@/lib/network";
 import { useWallet } from "@/lib/useWallet";
-import { connectErrorMessage, GENERIC_INJECTED_ID, INSTALL_LINKS, onConnectAnswer, shownRecentId, walletOptions, type WalletOption } from "@/lib/wallet-connectors";
+import {
+  browserWallets,
+  connectErrorMessage,
+  directConnectOption,
+  GENERIC_INJECTED_ID,
+  INSTALL_LINKS,
+  onConnectAnswer,
+  shownRecentId,
+  walletOptions,
+  type WalletOption,
+} from "@/lib/wallet-connectors";
 import { Button, Spinner, cx } from "@/components/ui";
 import { useViewer } from "@/components/providers";
 
@@ -19,6 +29,11 @@ import { useViewer } from "@/components/providers";
  * plain words (lib/wallet-connectors.ts), never "No wallet found" for a refusal. A wallet whose popup
  * never answers can be abandoned with "Stop waiting" (for real: a late approval is undone), and another
  * wallet picked, without disabling any extension.
+ *
+ * WalletConnect (phone wallets) is a row only when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set (lib/walletconnect.ts).
+ * Picking it closes this picker first: the picker is a modal <dialog> in the browser's top layer, so the
+ * WalletConnect QR window would sit underneath it, unclickable. If that connect fails, the picker opens again
+ * with the reason.
  */
 
 const subscribeNever = () => () => {};
@@ -32,6 +47,7 @@ export function pickerJustCancelled(): boolean {
   return Date.now() - pickerCancelledAt < 400;
 }
 const readInjected = () => typeof window !== "undefined" && !!(window as { ethereum?: unknown }).ethereum;
+const readMounted = () => true;
 
 /** The wallets to offer, read reactively (EIP-6963 wallets join after the page mounts). */
 export function useWalletOptions() {
@@ -44,6 +60,8 @@ export function useWalletOptions() {
   const [twin, setTwin] = useState<{ of: string; uid: string } | null>(null);
   // Read in the browser only; the server snapshot has no wallet, so hydration matches.
   const hasInjectedProvider = useSyncExternalStore(subscribeNever, readInjected, () => false);
+  // False in the server render and during hydration: the WalletConnect connector exists in the browser only.
+  const mounted = useSyncExternalStore(subscribeNever, readMounted, () => false);
 
   useEffect(() => {
     let live = true;
@@ -72,8 +90,8 @@ export function useWalletOptions() {
   }, [config, connectors, current]);
 
   const options = useMemo(
-    () => walletOptions(connectors, { recentId: shownRecentId(recentId, connectors), hasInjectedProvider }),
-    [connectors, recentId, hasInjectedProvider],
+    () => walletOptions(connectors, { recentId: shownRecentId(recentId, connectors), hasInjectedProvider, mounted }),
+    [connectors, recentId, hasInjectedProvider, mounted],
   );
   const byUid = useCallback((uid: string) => connectors.find((c) => c.uid === uid), [connectors]);
   /** The row to mark "Connected": the current connector, or its discovered twin. */
@@ -139,8 +157,9 @@ function useWalletConnect() {
     settleStatus(config);
   }, [reset, config]);
 
+  /** true: connected; false: abandoned (stale); "failed": the wallet said no or errored (the reason is in `error`). */
   const connectTo = useCallback(
-    async (connector: Connector) => {
+    async (connector: Connector): Promise<boolean | "failed"> => {
       setError(null);
       // Already the active wallet: stop any other request and keep it.
       if (current && current.uid === connector.uid) {
@@ -192,8 +211,9 @@ function useWalletConnect() {
         }
         return true;
       } catch (e) {
-        if (mine === attempt.current) setError(connectErrorMessage(e, NETWORK_NAME));
-        return false;
+        if (mine !== attempt.current) return false;
+        setError(connectErrorMessage(e, NETWORK_NAME));
+        return "failed";
       } finally {
         unsubscribe();
         if (mine === attempt.current) {
@@ -252,6 +272,29 @@ function WalletGlyph({ option }: { option: WalletOption }) {
   );
 }
 
+/** Fixed, well-known download pages for a browser wallet. */
+function InstallLinks() {
+  return (
+    <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+      {INSTALL_LINKS.map((l) => (
+        <li key={l.href}>
+          <a
+            href={l.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="focus-inset flex min-h-11 items-center justify-between gap-3 rounded-md border border-line px-3 text-small font-medium text-ink transition-colors hover:bg-hover"
+          >
+            <span>Get {l.name}</span>
+            <span className="text-caption text-muted">
+              Opens in a new tab<span className="sr-only">: {l.href}</span>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 type PickerProps = {
   open: boolean;
   /** Changes on every open request (see usePicker). */
@@ -274,6 +317,7 @@ function WalletPicker({ open, openNonce = 0, onClose, title, options, currentUid
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const pending = options.find((o) => o.uid === pendingUid);
+  const noBrowserWallet = options.length > 0 && browserWallets(options).length === 0;
 
   useEffect(() => {
     const d = ref.current;
@@ -341,27 +385,15 @@ function WalletPicker({ open, openNonce = 0, onClose, title, options, currentUid
           <div className="mt-2 space-y-3">
             <p className="text-small font-medium text-ink">No wallet found.</p>
             <p className="text-small text-muted">Install a browser wallet, then reload this page. On a phone, open this site in your wallet app&rsquo;s browser.</p>
-            <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-              {INSTALL_LINKS.map((l) => (
-                <li key={l.href}>
-                  <a
-                    href={l.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="focus-inset flex min-h-11 items-center justify-between gap-3 rounded-md border border-line px-3 text-small font-medium text-ink transition-colors hover:bg-hover"
-                  >
-                    <span>Get {l.name}</span>
-                    <span className="text-caption text-muted">
-                      Opens in a new tab<span className="sr-only">: {l.href}</span>
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
+            <InstallLinks />
           </div>
         ) : (
           <>
-            <p className="mt-1 text-small text-muted">Pick the wallet you want to use. Connecting is free and moves no money.</p>
+            <p className="mt-1 text-small text-muted">
+              {noBrowserWallet
+                ? "No browser wallet found. Scan a QR code with a wallet app on your phone, or install a browser wallet. Connecting is free and moves no money."
+                : "Pick the wallet you want to use. Connecting is free and moves no money."}
+            </p>
             {/* One column that can never grow past the panel: a long wallet name truncates (break-ui pass at 320px). */}
             <ul className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-1.5" aria-busy={!!pendingUid}>
               {options.map((o, i) => {
@@ -390,6 +422,7 @@ function WalletPicker({ open, openNonce = 0, onClose, title, options, currentUid
                             {o.detail}
                           </span>
                         )}
+                        {o.kind === "walletconnect" && <span className="block truncate text-caption text-muted">Scan a QR code with your phone</span>}
                       </span>
                       {isPending ? (
                         <span className="flex shrink-0 items-center gap-1.5 text-caption text-muted">
@@ -407,6 +440,11 @@ function WalletPicker({ open, openNonce = 0, onClose, title, options, currentUid
                 );
               })}
             </ul>
+            {noBrowserWallet && (
+              <div className="mt-3">
+                <InstallLinks />
+              </div>
+            )}
           </>
         )}
 
@@ -439,6 +477,13 @@ function usePicker() {
   // Bumped on every open request, so a click always (re)opens the native dialog even if the open state
   // was left true because the browser closed the dialog without a close event reaching us yet.
   const [openNonce, setOpenNonce] = useState(0);
+  // Set while the picker steps aside for WalletConnect's own QR window: closing for that is not "stop waiting".
+  const handingOff = useRef(false);
+
+  const reopen = () => {
+    setOpen(true);
+    setOpenNonce((n) => n + 1);
+  };
 
   async function pick(o: WalletOption) {
     const connector = byUid(o.uid);
@@ -449,23 +494,34 @@ function usePicker() {
       setOpen(false);
       return;
     }
-    const ok = await wc.connectTo(connector);
-    if (ok) setOpen(false);
-  }
-
-  /** Opens the picker, or connects straight away when there is exactly one wallet and none is connected. */
-  function start(direct: boolean) {
-    wc.clearError();
-    if (direct && options.length === 1 && !current) {
-      void pick(options[0]);
+    if (o.kind === "walletconnect" && !(current && current.uid === o.uid)) {
+      // WalletConnect shows its own QR window: get the modal picker out of its way first (see the top of the file).
+      handingOff.current = true;
+      setOpen(false);
+      const result = await wc.connectTo(connector);
+      handingOff.current = false;
+      // Closed the QR window or the phone said no: back to the picker, with the reason and the other wallets.
+      if (result === "failed") reopen();
       return;
     }
-    setOpen(true);
-    setOpenNonce((n) => n + 1);
+    const ok = await wc.connectTo(connector);
+    if (ok === true) setOpen(false);
+  }
+
+  /** Opens the picker, or connects straight away when there is exactly one browser wallet and none is connected. */
+  function start(direct: boolean) {
+    wc.clearError();
+    const only = direct ? directConnectOption(options, !!current) : undefined;
+    if (only) {
+      void pick(only);
+      return;
+    }
+    reopen();
   }
 
   function close() {
     setOpen(false);
+    if (handingOff.current) return;
     // Closing the picker while a wallet is being asked abandons that request (a late approval is undone).
     if (wc.pendingUid) wc.cancel();
   }

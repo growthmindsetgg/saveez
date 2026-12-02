@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { type ContractFunctionParameters } from "viem";
 import { useReadContracts } from "wagmi";
-import { mockFeedAbi } from "./abis";
+import { mockFeedAbi, vaultAbi } from "./abis";
 import { BORROWABLE, DEPLOYMENT, type Address } from "./contracts";
 import { basketOf, type BorrowPos } from "./borrow-legs";
 import type { Portfolio, Position } from "./usePortfolio";
@@ -50,25 +50,42 @@ export type ExitRead = {
  */
 export function useBorrowBasket(p: Portfolio) {
   const now = useNowSeconds();
+  const vault = p.vault;
   const flags = useReadContracts({
     contracts: [
       ...BORROWABLE.map((a) => ({ address: a.token, abi: ORACLE_PAUSE_ABI, functionName: "oraclePaused" })),
       ...(cashFeed ? [{ address: cashFeed, abi: mockFeedAbi, functionName: "latestRoundData" }] : []),
+      // The fee's last checkpoint per loan (EmployeeVault.borrowFeeOwed / borrowFeeUpdatedAt). Only used when
+      // borrowFeeOf itself could not be read: Repay all then approves an upper bound (lib/borrow-legs.ts repayAllPlan).
+      ...(vault
+        ? BORROWABLE.flatMap((a) => [
+            { address: vault, abi: vaultAbi, functionName: "borrowFeeOwed", args: [a.token] },
+            { address: vault, abi: vaultAbi, functionName: "borrowFeeUpdatedAt", args: [a.token] },
+          ])
+        : []),
     ] as unknown as Calls,
     query: { refetchInterval: 10_000, enabled: BORROWABLE.length > 0 },
   });
   const feed = cashFeed ? flags.data?.[BORROWABLE.length] : undefined;
+  const checkpointAt = BORROWABLE.length + (cashFeed ? 1 : 0);
+  const okResult = <T,>(i: number): T | undefined => (flags.data?.[i]?.status === "success" ? (flags.data[i].result as T) : undefined);
   const cashFeedUpdatedAt = feed?.status === "success" ? (feed.result as readonly bigint[])[3] : undefined;
   const settled = p.ready;
   const positions: (Position & BorrowPos)[] = p.positions.map((x) => {
     const i = BORROWABLE.findIndex((a) => a.token === x.asset.token);
     const r = i >= 0 ? flags.data?.[i] : undefined;
+    const feeOwed = vault && i >= 0 ? okResult<bigint>(checkpointAt + 2 * i) : undefined;
+    const feeAt = vault && i >= 0 ? okResult<number | bigint>(checkpointAt + 2 * i + 1) : undefined;
     return {
       ...x,
       maxDebt: x.limitKnown ? x.maxDebt : 0n,
       oraclePaused: r?.status === "success" ? (r.result as boolean) : undefined,
       loanKnown: settled ? x.known : undefined,
       limitFailed: settled && x.asset.borrowable && !x.limitKnown,
+      // A failed fee read keeps the loan in Repay all and Unlock; Repay all allows for an upper bound instead.
+      feeKnown: x.feeKnown,
+      feeOwed,
+      feeUpdatedAt: feeAt === undefined ? undefined : BigInt(feeAt),
       cashFeedUpdatedAt,
     };
   });

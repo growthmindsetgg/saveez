@@ -60,13 +60,13 @@ function AssetCard({ assetId, s, at }: { assetId: string; s?: WeeklyAssetSection
         <div className="flex min-w-0 items-center gap-3">
           <ResearchAssetIcon assetId={assetId} size={32} />
           <div className="min-w-0">
-            <h3 className="truncate text-subhead font-semibold text-ink">
+            <h3 className="truncate text-subhead font-semibold text-ink" title={u.name}>
               {/* The link covers the whole card; controls inside sit above it. */}
               <Link href={href} className="after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-none">
                 {u.name}
               </Link>
             </h3>
-            <p className="truncate text-caption text-muted">
+            <p className="truncate text-caption text-muted" title={`${u.underlying} · ${u.sector}`}>
               {u.underlying} · {u.sector}
             </p>
           </div>

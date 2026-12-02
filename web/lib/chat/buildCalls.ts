@@ -24,7 +24,7 @@ import {
   withdrawCall,
 } from "../actions.ts";
 import { addValue, healthOf, liquidationCost, loanReduction, splitRebalance, splitRepay, summarize, type Leg } from "../basket.ts";
-import { basketLeg, basketOf, borrowPartCalls, legStatus, liquidationPrice, lockPartCalls, maxBorrowOf, planBorrow, rebalanceCalls, repayAllApproval, type Basket, type BorrowPos } from "../borrow-legs.ts";
+import { basketLeg, basketOf, borrowPartCalls, legStatus, liquidationPrice, lockPartCalls, maxBorrowOf, needsRepayToUnlock, planBorrow, rebalanceCalls, repayAllApproval, repayAllPlan, repayAndUnlockCalls, type Basket, type BorrowPos } from "../borrow-legs.ts";
 import { isPoolFee, minOutAfterPoolFee } from "../pool-fee.ts";
 import { withdrawLimit } from "../withdraw-limit.ts";
 import { vaultBatch } from "../batch.ts";
@@ -91,6 +91,8 @@ export type PositionLike = Pick<Position, "asset" | "price" | "idle" | "wallet" 
   maxDebt?: bigint;
   /** When the feed price was last updated (unix seconds): older than 26 hours is the weekend Mid cap. */
   priceUpdatedAt?: bigint;
+  /** False when the SaveEZ borrow fee could not be read (usePortfolio Position.feeKnown): `fee` then shows 0 but is unknown. */
+  feeKnown?: boolean;
 };
 
 /** Who a gift or send goes to, resolved in the browser (lib/chat/usePlan.ts). */
@@ -256,12 +258,22 @@ export function earnFeeNow(owed: bigint, principal: bigint, updatedAt: bigint, b
   return owed + (principal * bps * (BigInt(nowSec) - updatedAt)) / (10_000n * 365n * 86_400n);
 }
 
-/** Assets free to sell or withdraw from the vault: idle, plus locked only when there is no loan on it. */
+/** Assets free to sell from the vault: idle, plus locked only when there is no loan on it. */
 const freeInVault = (p: PositionLike) => (p.debt > 0n ? p.idle : p.idle + p.collateral);
 
-function resolveAmount(params: { amount: string; unit: "percent" | "tokens" | "usdc" }, pos: PositionLike): bigint | string {
+/**
+ * The vault limit on one asset, the Borrow page's own maths (lib/withdraw-limit.ts, EmployeeVault._checkCap):
+ * with a loan open, free stock plus the part of the collateral the loan can spare. The adapter's limit as read
+ * (usePortfolio maxDebt); a caller that never read it falls back to the feed price.
+ */
+function vaultLimit(pos: PositionLike, ctx: BuildContext) {
+  const feedMax = pos.price ? (assetValue(pos.collateral, pos.price, pos.asset.decimals) * pos.asset.lltv) / WAD : 0n;
+  return withdrawLimit({ idle: pos.idle, collateral: pos.collateral, debt: pos.debt, fee: pos.fee, maxDebt: pos.maxDebt === undefined ? feedMax : pos.maxDebt, capBps: ctx.borrowCapBps });
+}
+
+function resolveAmount(params: { amount: string; unit: "percent" | "tokens" | "usdc" }, pos: PositionLike, freeNow: bigint = freeInVault(pos)): bigint | string {
   const a = pos.asset;
-  const free = freeInVault(pos);
+  const free = freeNow;
   let out: bigint;
   if (params.unit === "percent") {
     const bps = parseAmount(params.amount, 2); // "50" -> 5000, "12.5" -> 1250
@@ -278,7 +290,7 @@ function resolveAmount(params: { amount: string; unit: "percent" | "tokens" | "u
   if (out <= 0n) return `You have no free ${a.name} in your vault.`;
   if (out > free) {
     return pos.debt > 0n && pos.collateral > 0n
-      ? `Only ${amt(free, a)} is free. The rest is locked for your loan: repay first to take it out.`
+      ? `Only ${amt(free, a)} can come out now. The rest is locked for your loan: repay first, or take out less.`
       : `You have ${amt(free, a)} in your vault.`;
   }
   return out;
@@ -801,6 +813,55 @@ function cancelOrder(params: { asset: string }, ctx: BuildContext): BuildResult 
   );
 }
 
+/** The Borrow page's "needs repay to unlock" test (lib/borrow-legs.ts), also true while the token's oracle flag is on. */
+function repayUnlockNeeded(pos: PositionLike, limitUnknown: boolean, ctx: BuildContext): boolean {
+  const flagged = ctx.oraclePaused?.[pos.asset.token.toLowerCase()] === true;
+  return needsRepayToUnlock(pos as BorrowPos, limitUnknown || flagged);
+}
+
+/**
+ * "Repay this loan and unlock" as a chat card: the Borrow page's own batch (lib/borrow-legs.ts
+ * repayAndUnlockCalls), with the same approval rule (exact amount, only when the allowance is too small). An exit:
+ * a full repayment and an unlock never need a price, the attestation or the country check (lib/tx-eligibility.ts).
+ */
+function repayAndUnlock(pos: PositionLike, ctx: BuildContext): BuildResult {
+  if (!ctx.vault) return refuse("You have no vault yet.");
+  const a = pos.asset;
+  const bp = basketPositions(ctx).find((x) => x.asset.symbol === a.symbol) ?? (pos as BorrowPos);
+  const { approve, calls } = repayAndUnlockCalls(ctx.vault, bp, ctx.nowSec);
+  if (calls.length === 0) return refuse(`You have no ${a.symbol} loan with ${a.symbol} locked.`);
+  const rp = repayAllPlan([bp], ctx.nowSec);
+  if (repayAllApproval(rp.owed) > ctx.walletUsdc) return refuse(`Not enough ${CASH_SYM} in your wallet: closing your ${a.symbol} loan takes about ${usd(rp.owed)}, and your wallet has ${usd(ctx.walletUsdc)}.`);
+  const steps = [...approvalIfNeeded(ADDR.cash, ctx.vault, approve, ctx.vaultUsdcAllowance, `Allow your vault to take the ${CASH_SYM}`), ...calls];
+  const problem = checkCalls(steps, ctx);
+  if (problem) return refuse(`Stopped for safety: ${problem}.`);
+  return finish(
+    {
+      action: "unlock",
+      title: `Repay your ${a.symbol} loan and unlock`,
+      headline: `You repay your ${a.symbol} loan in full, about ${dollars(rp.owed)}, and unlock all your ${a.symbol}`,
+      destination: ownVault(ctx),
+      rows: [
+        { label: "You pay", value: `about ${usd(rp.owed)} from your wallet` },
+        { label: "You unlock", value: amt(bp.collateral, a) },
+        { label: `${BRAND.name} fee owed`, value: rp.feeUnknown.length ? `could not be read, so the approval allows up to ${usd(rp.feeRoom)} for it (your vault takes only what is owed)` : `${usd(bp.fee ?? 0n)} (paid first)` },
+        { label: "Owed after", value: `0 ${CASH_SYM}` },
+      ],
+      fee: `${fmtPct(BORROW_FEE_BPS)} a year on the loan, built up so far and paid first. Included above.`,
+      receiverLabel: "Paid from your wallet into your own vault's loan",
+      notes: [
+        `The price for ${a.symbol} is not available right now, so locked ${a.symbol} can only come out once the loan is repaid. This does both in one step.`,
+        "Repaying all also covers interest that builds up until the transaction lands. Your vault takes only what is owed.",
+        `Afterwards all your ${a.symbol} is free in your vault: you can withdraw it.`,
+      ],
+      calls: vaultBatch(ctx.vault, steps, `Repay your ${a.symbol} loan and unlock`),
+      usdcValue: rp.owed,
+      doneMessage: `${a.symbol} loan repaid. All your ${a.symbol} is free: you can withdraw it now.`,
+    },
+    ctx,
+  );
+}
+
 function withdraw(params: { asset: string; amount: string; unit: "percent" | "tokens" | "usdc" }, ctx: BuildContext): BuildResult {
   if (params.asset === CASH_SYM) return withdrawCash(params, ctx);
   const a = assetBySymbol(params.asset);
@@ -809,8 +870,13 @@ function withdraw(params: { asset: string; amount: string; unit: "percent" | "to
   const pos = ctx.positions.find((p) => p.asset.symbol === a.symbol);
   if (!pos) return refuse("That asset is not available.");
   if (pos.transfersPaused) return refuse(`Transfers of ${a.name} are paused by the issuer right now. Nothing is lost: it is still yours, and this works again once the pause ends.`);
+  // With a loan open the page offers free stock plus what the loan can spare (the same maths). When the market's
+  // price is refused, locked stock cannot come out on its own: offer the page's "Repay this loan and unlock".
+  const lim = vaultLimit(pos, ctx);
+  const requested = resolveAmount(params, pos, lim.withdrawable);
+  if (typeof requested === "string" && repayUnlockNeeded(pos, lim.limitUnknown, ctx) && typeof resolveAmount(params, pos, pos.idle + pos.collateral) === "bigint") return repayAndUnlock(pos, ctx);
   if (!pos.price) return refuse(`There is no price for ${a.name} right now.`);
-  const amount = resolveAmount(params, pos);
+  const amount = requested;
   if (typeof amount === "string") return refuse(amount);
   const value = assetValue(amount, pos.price, a.decimals);
   // Red audit R2-B03: free vault stock goes first, so open vault orders for it may no longer fill.
@@ -988,8 +1054,12 @@ function repay(params: { asset: string; usdc: string; all: boolean }, ctx: Build
   const parts = b.positions.map((p, i) => ({ asset: p.asset, usdc: split[i] }));
   const total = split.reduce((s, v) => s + v, 0n);
   if (total > ctx.walletUsdc) return refuse(`Your wallet has ${usd(ctx.walletUsdc)}; this repayment needs ${usd(total)}.`);
-  // Repay all: a small margin for interest until it lands, so little is left approved afterwards (R2-B14).
-  const approve = all ? repayAllApproval(total) : total;
+  // Repay all: the Borrow page's own plan (lib/borrow-legs.ts repayAllPlan): every loan plus its fee with a small
+  // margin for interest until it lands (R2-B14), and a safe upper bound for a fee that could not be read, so the
+  // vault's repay(MAX), which pulls debt + fee, never fails on a missing read. The vault takes only what is owed.
+  const rp = all ? repayAllPlan(scope, ctx.nowSec) : undefined;
+  const approve = rp ? rp.approve : total;
+  const feeUnknown = scope.filter((p) => p.debt > 0n && p.feeKnown === false).map((p) => p.asset.symbol);
   const steps = [...approvalIfNeeded(ADDR.cash, ctx.vault, approve, ctx.vaultUsdcAllowance, `Allow your vault to take the ${CASH_SYM}`), ...repayCalls(ctx.vault, parts, all)];
   const problem = checkCalls(steps, ctx);
   if (problem) return refuse(`Stopped for safety: ${problem}.`);
@@ -1016,12 +1086,20 @@ function repay(params: { asset: string; usdc: string; all: boolean }, ctx: Build
         { label: "You pay", value: `${all ? "about " : ""}${usd(total)} from your wallet` },
         ...(!all && scope.length > 1 ? [{ label: "Split", value: `${splitText(b, split)}, riskiest loan first` }] : []),
         { label: "Owed now", value: usd(owed) },
-        { label: `${BRAND.name} fee owed`, value: `${usd(fees)} (paid first on each loan)` },
+        {
+          label: `${BRAND.name} fee owed`,
+          value: feeUnknown.length
+            ? `${usd(fees)} known; the fee on ${feeUnknown.join(", ")} could not be read${rp ? `, so the approval allows up to ${usd(rp.feeRoom)} for it (your vault takes only what is owed)` : ""}`
+            : `${usd(fees)} (paid first on each loan)`,
+        },
         { label: "Owed after", value: all ? `0 ${CASH_SYM}` : usd(owed > total ? owed - total : 0n) },
       ],
       fee: `${fmtPct(BORROW_FEE_BPS)} a year on the loan, built up so far and paid first. Included above.`,
       receiverLabel: "Paid from your wallet into your own vault's loan",
-      notes: all ? ["Repaying all also covers interest that builds up until the transaction lands."] : [],
+      notes: [
+        ...(all ? ["Repaying all also covers interest that builds up until the transaction lands."] : []),
+        ...(!all && feeUnknown.length ? [`The ${BRAND.name} fee on ${feeUnknown.join(", ")} could not be read. It is paid first, so that loan may fall by a little less than shown.`] : []),
+      ],
       calls: vaultBatch(ctx.vault, steps, all ? "Repay every loan" : "Repay your loans"),
       usdcValue: total,
       doneMessage: all ? "Loan fully repaid." : "Repayment made.",
@@ -1279,7 +1357,9 @@ function send(
 }
 
 function earn(params: { usdc: string }, ctx: BuildContext): BuildResult {
-  if (!ctx.yieldAdapter || ctx.yieldAdapter.toLowerCase() === ZERO.toLowerCase()) return refuse("Earning interest is not available on this network right now.");
+  // Undefined: the factory read failed (usePlan); ZERO: earning is switched off on this network.
+  if (!ctx.yieldAdapter) return refuse("Could not check whether earning is available just now, so nothing was prepared. Try again in a moment.");
+  if (ctx.yieldAdapter.toLowerCase() === ZERO.toLowerCase()) return refuse("Earning interest is not available on this network right now.");
   const vault = ctx.vault ?? ctx.predictedVault;
   if (!vault) return refuse("Could not find your vault address. Try again.");
   const amount = parseUsdc(params.usdc);
@@ -1318,9 +1398,12 @@ function earn(params: { usdc: string }, ctx: BuildContext): BuildResult {
 
 function stopEarning(params: { usdc: string }, ctx: BuildContext): BuildResult {
   if (!ctx.vault) return refuse("You have nothing earning interest.");
-  if (!ctx.yieldAdapter || ctx.yieldAdapter.toLowerCase() === ZERO.toLowerCase()) return refuse("Earning interest is not available on this network right now.");
+  if (!ctx.yieldAdapter) return refuse("Could not check your earning settings just now, so nothing was prepared. Try again in a moment.");
+  if (ctx.yieldAdapter.toLowerCase() === ZERO.toLowerCase()) return refuse("Earning interest is not available on this network right now.");
   const e = ctx.earning;
-  if (!e || e.balance === 0n) return refuse("You have nothing earning interest.");
+  // usePlan leaves `earning` undefined when its reads failed (red audit C-03): never say "nothing earning" then.
+  if (!e) return refuse("Could not read your earning balance just now, so nothing was prepared. Try again in a moment.");
+  if (e.balance === 0n) return refuse("You have nothing earning interest.");
   const interest = e.balance > e.principal ? e.balance - e.principal : 0n;
   const fee = e.feeOwed < interest ? e.feeOwed : interest;
   const available = e.balance - fee;
@@ -1459,6 +1542,8 @@ function unlock(params: AssetAmountParams, ctx: BuildContext): BuildResult {
   // Only a caller that never read it (no field at all) falls back to the feed price.
   const feedMax = pos.price ? (assetValue(pos.collateral, pos.price, a.decimals) * a.lltv) / WAD : 0n;
   const lim = withdrawLimit({ idle: 0n, collateral: pos.collateral, debt: pos.debt, fee: pos.fee, maxDebt: pos.maxDebt === undefined ? feedMax : pos.maxDebt, capBps: ctx.borrowCapBps });
+  // The market's price is refused with the loan open: the page offers "Repay this loan and unlock" (one batch).
+  if (amount > lim.unlockable && repayUnlockNeeded(pos, lim.limitUnknown, ctx)) return repayAndUnlock(pos, ctx);
   if (amount > lim.unlockable)
     return refuse(
       lim.limitUnknown

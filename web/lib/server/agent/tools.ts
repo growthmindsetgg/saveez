@@ -1331,6 +1331,6 @@ async function progress(walletInput: string, deps: AgentDeps, site: string, nowS
     notRead: PROGRESS_NOT_READ.map((n) => `${n.what}: ${n.detail}`),
     rulesUrl: `${site}/xp`,
     viewUrl: `${site}/dashboard?view=${w}`,
-    note: `Worked out with the SaveEZ app's own XP rules from public on-chain data for this address; nothing is stored and nothing can be bought. XP rewards habits, not amounts. Full rules: explain { "topic": "xp" } or ${site}/xp.`,
+    note: `Worked out with the SaveEZ app's own XP rules from public on-chain data for this address; nothing is stored and nothing can be bought. XP mostly rewards regular habits; two badges depend on vault value. Full rules: explain { "topic": "xp" } or ${site}/xp.`,
   });
 }

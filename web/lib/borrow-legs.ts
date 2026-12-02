@@ -1,6 +1,6 @@
 import { erc20Abi } from "viem";
 import { vaultAbi } from "./abis.ts";
-import { ADDR, type Address, type Asset } from "./contracts.ts";
+import { ADDR, BORROW_FEE_BPS, MAX_UINT, type Address, type Asset } from "./contracts.ts";
 import { HIGH_CAP_BPS, LEVELS } from "./actions.ts";
 import { addValue, lockNeeded, roomOf, splitBorrow, summarize, type Leg } from "./basket.ts";
 import { assetForUsdc, assetValue, fmtUsdc } from "./format.ts";
@@ -50,8 +50,14 @@ export type BorrowPos = {
   transfersPaused?: boolean;
   /** The token's oraclePaused() flag (Robinhood's corporate-action pause). Undefined while unknown. */
   oraclePaused?: boolean;
-  /** False when this loan's locked amount, debt or fee could not be read (usePortfolio Position.known). Undefined: known. */
+  /** False when this loan's locked amount or debt could not be read (usePortfolio Position.known). Undefined: known. */
   loanKnown?: boolean;
+  /** False when the SaveEZ borrow fee (`fee`) could not be read (usePortfolio Position.feeKnown). Undefined: known. */
+  feeKnown?: boolean;
+  /** EmployeeVault.borrowFeeOwed: the fee stored at the loan's last checkpoint (undefined while unknown). */
+  feeOwed?: bigint;
+  /** EmployeeVault.borrowFeeUpdatedAt: when that checkpoint was taken (unix seconds, 0 = never; undefined while unknown). */
+  feeUpdatedAt?: bigint;
   /** True when the lending market's liquidation limit could not be read (its Morpho oracle reverted). */
   limitFailed?: boolean;
   /** When the cash token's USD feed was last updated (unix seconds); the custom Morpho oracles revert past 25 hours. */
@@ -299,3 +305,127 @@ export function liquidationPrice(pos: BorrowPos, leg: Leg): bigint | undefined {
  * owed, so the margin is all that can be left approved, never a large leftover.
  */
 export const repayAllApproval = (total: bigint) => total + total / 2_000n + 10_000n;
+
+// ---- repay all when the SaveEZ fee could not be read
+//
+// EmployeeVault.repay(stock, MAX) pulls exactly `debt + fee` at landing time and never reads a price
+// (src/EmployeeVault.sol repay -> MorphoLendingAdapter.repayAll), so approving MORE than that is safe: the
+// rest simply stays approved to the person's own vault, which only uses it when the person repays again.
+// Approving LESS makes the whole batch revert. So when borrowFeeOf could not be read, Repay all approves an
+// upper bound for the fee instead of failing:
+//
+// 1. "checkpoint": the vault's own stored fee plus the most it can have built up since its last checkpoint,
+//    the contract's formula (borrowFeeOwed + debt x BORROW_FEE_BPS x elapsed / (10,000 x 365 days)), with
+//    the debt raised by 1% and the time by one day (until the transaction lands, and clock drift). The
+//    stored part matters: every borrow moves the fee built up so far into borrowFeeOwed and resets the
+//    clock, so "elapsed since the checkpoint" alone would be too little.
+// 2. "cap": neither read came back. The fee is taken as at most 1% of the loan plus 1 USDG. At SaveEZ's
+//    0.1% a year (at most 0.2% a year, the cap in the contracts) that covers 5 to 10 years of fee, far
+//    longer than any loan can exist (the contracts were deployed in 2026).
+
+/** Seconds in the contracts' fee year (EmployeeVault uses 365 days). */
+const FEE_YEAR = 365n * 86_400n;
+/**
+ * Time added on top of "now" (the browser's clock) for the fee that builds up until the repayment lands, and
+ * for a device clock that runs behind the chain: one day. On a 1,000 USDG loan at 0.1% a year that is under
+ * 0.003 USDG of extra approval.
+ */
+export const FEE_LANDING_SECONDS = 86_400n;
+/** The highest fee the contracts allow (20 bps), used only when the deployment's borrow fee is unknown. */
+export const MAX_BORROW_FEE_BPS = 20n;
+/** With neither the fee nor its checkpoint known: at most 1% of the loan... */
+export const UNKNOWN_FEE_CAP_BPS = 100n;
+/** ...plus 1 USDG (6 decimals). */
+export const UNKNOWN_FEE_FLOOR = 1_000_000n;
+
+export type FeeBound = {
+  /** The fee to approve for (an upper bound unless `how` is "read"). */
+  fee: bigint;
+  /** "read": borrowFeeOf came back; "checkpoint": computed from the vault's stored fee; "cap": the documented cap. */
+  how: "read" | "checkpoint" | "cap";
+};
+
+/** The SaveEZ fee Repay all must allow for on one loan (see above). */
+export function feeUpperBound(
+  pos: Pick<BorrowPos, "debt" | "fee" | "feeKnown" | "feeOwed" | "feeUpdatedAt">,
+  nowSec: number,
+  feeBps: bigint = BORROW_FEE_BPS,
+): FeeBound {
+  if (pos.debt <= 0n) return { fee: 0n, how: "read" };
+  if (pos.feeKnown !== false) return { fee: pos.fee ?? 0n, how: "read" };
+  const bps = feeBps > 0n ? feeBps : MAX_BORROW_FEE_BPS;
+  if (pos.feeOwed !== undefined && pos.feeUpdatedAt !== undefined && nowSec > 0) {
+    const at = pos.feeUpdatedAt;
+    // The contract adds nothing before the first checkpoint (at == 0).
+    if (at === 0n) return { fee: pos.feeOwed, how: "checkpoint" };
+    const now = BigInt(nowSec) + FEE_LANDING_SECONDS;
+    const elapsed = now > at ? now - at : FEE_LANDING_SECONDS;
+    const debt = pos.debt + pos.debt / 100n + 1n;
+    const denom = 10_000n * FEE_YEAR;
+    const accrued = (debt * bps * elapsed + denom - 1n) / denom;
+    return { fee: pos.feeOwed + accrued + 1n, how: "checkpoint" };
+  }
+  return { fee: (pos.debt * UNKNOWN_FEE_CAP_BPS) / 10_000n + UNKNOWN_FEE_FLOOR, how: "cap" };
+}
+
+export type RepayAllPlan = {
+  /** What closing the loans is expected to cost: each debt plus its fee (a "cap" fee counts as 0 here). Use for "Not enough USDG". */
+  owed: bigint;
+  /** USDG to approve to the vault: every debt plus each fee's upper bound, with repayAllApproval's interest margin. */
+  approve: bigint;
+  /** The part of `approve` that is room for fees that could not be read (0 when every fee was read). */
+  feeRoom: bigint;
+  /** Symbols whose fee could not be read (their fee is an upper bound). */
+  feeUnknown: string[];
+};
+
+/** Repay all over these loans (one or many): what it is expected to cost and what to approve. Never fails on a missing fee read. */
+export function repayAllPlan(loans: readonly BorrowPos[], nowSec: number, feeBps: bigint = BORROW_FEE_BPS): RepayAllPlan {
+  let owed = 0n;
+  let bound = 0n;
+  let feeRoom = 0n;
+  const feeUnknown: string[] = [];
+  for (const x of loans) {
+    if (x.debt <= 0n) continue;
+    const f = feeUpperBound(x, nowSec, feeBps);
+    owed += x.debt + (f.how === "cap" ? 0n : f.fee);
+    bound += x.debt + f.fee;
+    if (f.how !== "read") {
+      feeUnknown.push(x.asset.symbol);
+      feeRoom += f.fee;
+    }
+  }
+  return { owed, approve: bound > 0n ? repayAllApproval(bound) : 0n, feeRoom, feeUnknown };
+}
+
+/**
+ * Whether a locked asset needs "Repay this loan and unlock": its loan is open and its market's price is
+ * refused (the loan limit could not be read: a paused or stale oracle), so a plain unlock, or taking locked
+ * stock out, would fail the on-chain health check. Never true without a loan or collateral, or while the
+ * loan itself is unread (the debt to repay would be unknown).
+ */
+export function needsRepayToUnlock(pos: Pick<BorrowPos, "debt" | "collateral" | "loanKnown">, unlockLimitUnknown: boolean): boolean {
+  if (pos.loanKnown === false) return false;
+  return pos.debt > 0n && pos.collateral > 0n && unlockLimitUnknown;
+}
+
+/**
+ * "Repay this loan and unlock", for one vault batch (lib/batch.ts vaultBatch): a full repayment of one
+ * market's loan, then every locked token of that market back to free. Used when that market's price is
+ * refused: repay never reads a price, and with the debt at zero neither does the unlock
+ * (EmployeeVault._checkCap returns at zero debt; Morpho Blue skips its health check without borrow shares).
+ * `approve` is the USDG the vault may take (from repayAllPlan, so a missing fee read never fails it); the
+ * caller puts an approval step first only when the current allowance is smaller. The repay passes MAX, so
+ * the vault pulls exactly what is owed at landing time.
+ */
+export function repayAndUnlockCalls(vault: Address, pos: BorrowPos, nowSec: number): { approve: bigint; calls: Call[] } {
+  if (pos.debt <= 0n || pos.collateral <= 0n) return { approve: 0n, calls: [] };
+  const a = pos.asset;
+  return {
+    approve: repayAllPlan([pos], nowSec).approve,
+    calls: [
+      { label: `Repay your ${a.symbol} loan in full`, address: vault, abi: vaultAbi, functionName: "repay", args: [a.token, MAX_UINT] },
+      { label: `Unlock all your ${a.symbol}`, address: vault, abi: vaultAbi, functionName: "removeCollateral", args: [a.token, pos.collateral] },
+    ],
+  };
+}

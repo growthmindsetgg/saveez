@@ -6,8 +6,8 @@
 
   <div class="plain">
     {{PLAIN}}
-    <p>Every good money habit earns points. Start a recurring buy, hold your first stock, try a mix of three assets: each one gives you XP. Enough XP moves you up a level, from Starter to Legend, and some milestones unlock a badge.</p>
-    <p>Points reward the habit, not the size of your wallet. A $5 weekly plan earns the same as a $5,000 one. The points have no cash value and are never a reason to buy something.</p>
+    <p>Every good money habit earns XP. Start a recurring buy, hold your first stock, try a mix of three assets: each one gives you XP. Enough XP moves you up a level, from Starter to Legend, and some milestones unlock a badge.</p>
+    <p>XP rewards the habit more than the size of your wallet. A $5 weekly plan earns the same streak XP as a $5,000 one. Only two badges depend on size (a vault worth $100 and one worth $1,000, 50 XP each). XP has no cash value and is never a reason to buy something. Weekly points are a separate program with their own rules.</p>
   </div>
 
   <h2>How XP adds up</h2>
@@ -65,13 +65,13 @@
   </div>
 
   <h2>How it is worked out</h2>
-  <p>Everything comes from one wallet's on-chain state: the assets and USDG in the vault, the active plans in SipRouter and Payroll, gift boxes sent or opened, and whether idle USDG is earning. There is no extra database and no server-side score, so nobody can grant or remove points by hand. The rules are pure functions in <code>web/lib/game.ts</code>, with tests in <code>web/lib/game.test.ts</code>.</p>
+  <p>Everything comes from one wallet's on-chain state: the assets and USDG in the vault, the active plans in SipRouter and Payroll, gift boxes sent or opened, and whether idle USDG is earning. XP has no extra database and no server-side score, so nobody can grant or remove it by hand. (Weekly points are different: the SaveEZ server works them out and stores them in its database.) The rules are pure functions in <code>web/lib/game.ts</code>, with tests in <code>web/lib/game.test.ts</code>.</p>
 
   <h2>Edge cases and limits</h2>
   <ul>
     <li><strong>Vault value includes borrowed-against assets.</strong> The value badges count what is in the vault; a loan is not subtracted. They reward what you built, not your net worth.</li>
     <li><strong>Old gifts.</strong> The app reads the newest 200 gift boxes, so a very old gift might not count. It never overcounts.</li>
     <li><strong>A repaid loan leaves no trace.</strong> Only an open loan is visible on chain, so repaid loans do not count toward anything.</li>
-    <li><strong>Local fork points.</strong> XP earned on a local fork comes from fork money and disappears with the fork. Only Robinhood Chain mainnet counts.</li>
+    <li><strong>Local fork points.</strong> XP earned on a local fork comes from fork money and disappears with the fork. On the test network it comes from test money.</li>
   </ul>
 </article>

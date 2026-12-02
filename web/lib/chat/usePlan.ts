@@ -42,8 +42,8 @@ async function simulate(client: Client, me: Address, plan: Plan): Promise<SimOut
     ]);
     const results = r.results as readonly { status: "success" | "failure"; error?: Error }[];
     return { kind: "results", results: results.map((x) => ({ status: x.status, error: x.error })) };
-  } catch {
-    return { kind: "rpc-error" };
+  } catch (error) {
+    return { kind: "rpc-error", error };
   } finally {
     clearTimeout(timer);
   }

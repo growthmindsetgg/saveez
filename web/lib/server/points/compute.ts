@@ -1,6 +1,7 @@
 import type { ChainEvent, VaultRegistry } from "../../points/events.ts";
 import { blockWindow, epochEnd, epochStart, isFinalizable, type BlockWindow, type Clock } from "../../points/epoch.ts";
-import { eventsHash, inputsHash, scoresHash } from "../../points/hash.ts";
+import { detectClusters, type ClusterFlag } from "../../points/cluster.ts";
+import { eventsHash, flagsHash, inputsHash, scoresHash } from "../../points/hash.ts";
 import { RULES_VERSION } from "../../points/rules.ts";
 import { scoreEpoch, type AgentPrepare, type ScoreRow } from "../../points/score.ts";
 import type { PointsChain } from "./chain.ts";
@@ -24,12 +25,16 @@ export type EpochComputation = {
   eventsHash: string;
   scoresHash: string;
   inputsHash: string;
+  /** Wallets the cluster detector flagged for review (lib/points/cluster.ts). Never changes a score. */
+  flags: ClusterFlag[];
+  /** Hash of `flags` alone (a reviewer's decisions are not in it), stored as flags_hash. */
+  flagsHash: string;
   rows: ScoreRow[];
   finalizable: boolean;
 };
 
 /** Saved reading progress of one epoch. Events are stored with the amount as a decimal string. */
-export type Progress = { lookback: number; reached: number; events: (Omit<ChainEvent, "usd"> & { usd: string })[] };
+export type Progress = { rulesVersion?: number; lookback: number; reached: number; events: (Omit<ChainEvent, "usd"> & { usd: string })[] };
 export type ProgressStore = { load(): Promise<Progress | null>; save(p: Progress): Promise<void> };
 
 const SEGMENT = 250_000;
@@ -61,7 +66,8 @@ export async function computeEpoch(args: {
     await args.chain.syncVaults(args.registry, window.toBlock, o);
     let cursor = window.lookbackBlock;
     const saved = args.progress ? await args.progress.load() : null;
-    if (saved && saved.lookback === window.lookbackBlock && saved.reached >= window.lookbackBlock - 1 && saved.reached <= window.toBlock) {
+    // Progress saved under other rules is discarded: a new rules version always reads and scores the epoch afresh.
+    if (saved && saved.rulesVersion === RULES_VERSION && saved.lookback === window.lookbackBlock && saved.reached >= window.lookbackBlock - 1 && saved.reached <= window.toBlock) {
       events = saved.events.map((e) => ({ ...e, usd: BigInt(e.usd) }));
       cursor = saved.reached + 1;
     }
@@ -69,7 +75,7 @@ export async function computeEpoch(args: {
       const end = Math.min(window.toBlock, a + segment - 1);
       events.push(...(await args.chain.logs(a, end, args.registry, o)));
       if (args.progress && end <= args.head.number - SAFE_TAIL_BLOCKS) {
-        await args.progress.save({ lookback: window.lookbackBlock, reached: end, events: events.map((e) => ({ ...e, usd: e.usd.toString() })) });
+        await args.progress.save({ rulesVersion: RULES_VERSION, lookback: window.lookbackBlock, reached: end, events: events.map((e) => ({ ...e, usd: e.usd.toString() })) });
       }
     }
   }
@@ -91,6 +97,14 @@ export async function computeEpoch(args: {
     streakPrior: args.streakPrior,
     prepares: args.prepares,
   });
+  const flags = detectClusters({
+    events: scored,
+    window: { fromBlock: window.fromBlock, toBlock: window.toBlock },
+    rows,
+    excluded: args.excluded,
+    runEmployer: resolved.runEmployer,
+    giftInfo: resolved.giftInfo,
+  });
   return {
     epoch: args.epoch,
     startsAt,
@@ -99,6 +113,8 @@ export async function computeEpoch(args: {
     eventCount: events.length,
     eventsHash: eventsHash(events, resolved),
     scoresHash: scoresHash(rows),
+    flags,
+    flagsHash: flagsHash(flags),
     inputsHash: inputsHash({ rulesVersion: RULES_VERSION, excluded: args.excluded, zero: args.zero, streakPrior: args.streakPrior }),
     rows,
     finalizable: isFinalizable(window, args.head, endsAt),

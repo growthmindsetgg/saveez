@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { ChainEvent } from "./events.ts";
 import { byPosition } from "./events.ts";
 import type { ScoreRow } from "./score.ts";
+import type { ClusterFlag } from "./cluster.ts";
+import { CLUSTER, CLUSTER_RULES_VERSION } from "./rules.ts";
 
 /**
  * Canonical JSON and the two hashes stored with every epoch (docs/POINTS-PROGRAM.md 2.5):
@@ -58,5 +60,15 @@ export function scoresHash(rows: readonly Pick<ScoreRow, "wallet" | "points" | "
  * different exclusion list, a POINTS_EPOCH0 change or an inflated streak input shows up as a difference.
  */
 export function inputsHash(i: { rulesVersion: number; excluded: Iterable<string>; zero: number; streakPrior: ReadonlyMap<string, number> }): string {
-  return sha256(canonicalJson({ rulesVersion: i.rulesVersion, excluded: [...i.excluded].map((a) => a.toLowerCase()).sort(), zero: i.zero, streakPrior: entries(i.streakPrior) }));
+  // The cluster rules (version and thresholds) are inputs too: they decide which wallets are flagged.
+  return sha256(canonicalJson({ rulesVersion: i.rulesVersion, cluster: { v: CLUSTER_RULES_VERSION, ...CLUSTER }, excluded: [...i.excluded].map((a) => a.toLowerCase()).sort(), zero: i.zero, streakPrior: entries(i.streakPrior) }));
+}
+
+/**
+ * Hash of what the cluster detector produced (the flags the JOB set: wallet and machine-readable reason), stored
+ * with the epoch as flags_hash. A reviewer's decisions are never part of it, so anyone can recompute it from the chain.
+ */
+export function flagsHash(flags: readonly ClusterFlag[]): string {
+  const list = [...flags].sort((a, b) => (a.wallet < b.wallet ? -1 : a.wallet > b.wallet ? 1 : 0));
+  return sha256(canonicalJson({ v: CLUSTER_RULES_VERSION, flags: list }));
 }

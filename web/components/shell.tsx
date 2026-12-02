@@ -91,7 +91,7 @@ const P = {
   borrow: { href: "/borrow", label: "Borrow", icon: "borrow" },
   research: { href: "/research", label: "Research", icon: "research" },
   gifts: { href: "/gifts", label: "Gifts", icon: "gifts" },
-  points: { href: "/points", label: "Points", icon: "points" },
+  points: { href: "/points", label: "Rewards", icon: "points" },
   risk: { href: "/risk", label: "Risk", icon: "risk" },
   payroll: { href: "/employer", label: "Payroll", icon: "payroll" },
 } satisfies Record<string, NavItem>;
@@ -279,7 +279,7 @@ export function TestnetBanner() {
       className="flex min-h-8 items-center justify-center gap-2 bg-warn-soft px-4 py-1.5 text-center text-caption font-medium text-ink lg:h-8 lg:py-0"
     >
       <i className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn-dot" aria-hidden />
-      <span className="lg:truncate">
+      <span className="text-balance lg:truncate">
         Test network. {sentence(MONEY_WORDS)}. You are on {NETWORK_NAME}.
       </span>
     </div>
@@ -299,7 +299,7 @@ export function LaunchBanner() {
       className="flex min-h-8 items-center justify-center gap-2 border-b border-line bg-sunken px-4 py-1.5 text-center text-caption font-medium text-ink lg:h-8 lg:py-0"
     >
       <i className="h-1.5 w-1.5 shrink-0 rounded-full bg-ink" aria-hidden />
-      <span className="lg:truncate">
+      <span className="text-balance lg:truncate">
         {BRAND.name} on {NETWORK_NAME} is launching soon. Look around; buying opens when the contracts go live.
       </span>
     </div>
@@ -1194,7 +1194,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {/* Desktop top bar: breadcrumb left; read-only marker, network switch and wallet right. */}
           <header
             className={cx(
-              "sticky z-30 hidden h-16 items-center gap-3 border-b bg-canvas px-8 transition-colors duration-150 lg:flex lg:rounded-t-xl",
+              "header-sheen sticky z-30 hidden h-16 items-center gap-3 border-b px-8 transition-colors duration-150 lg:flex lg:rounded-t-xl",
               scrolled ? "border-line" : "border-transparent",
             )}
             style={{ top: STRIP_H }}

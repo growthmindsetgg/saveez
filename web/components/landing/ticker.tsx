@@ -23,19 +23,25 @@ export function AssetStrip({ className = "" }: { className?: string }) {
       <p className="text-small text-muted">
         {ASSETS.length} Robinhood stock and ETF tokens{IS_TESTNET ? " (test versions on testnet)" : ""}, including
       </p>
-      <ul className="flex items-center gap-1" aria-label="Some of the tokens you can buy">
-        {shown.map((a) => (
-          <li key={a.symbol} title={`${a.name} (${a.kind === "fund" ? KIND_TAG.fund : KIND_TAG.stock})`}>
-            <AssetIcon icon={a.icon} size={28} />
-            <span className="sr-only">{a.name}</span>
-          </li>
-        ))}
-      </ul>
-      {more > 0 && (
-        <Link href="/markets" className="hit text-small font-medium text-brand-ink underline decoration-brand-ink/30 underline-offset-4 hover:decoration-brand-ink">
-          +{more} more on Markets
-        </Link>
-      )}
+      {/* Logos and the Markets link travel together, so the link never wraps onto a line of its own. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <ul className="flex items-center gap-1" aria-label="Some of the tokens you can buy">
+          {shown.map((a) => (
+            <li key={a.symbol} title={`${a.name} (${a.kind === "fund" ? KIND_TAG.fund : KIND_TAG.stock})`}>
+              <AssetIcon icon={a.icon} size={28} />
+              <span className="sr-only">{a.name}</span>
+            </li>
+          ))}
+        </ul>
+        {more > 0 && (
+          <Link
+            href="/markets"
+            className="hit whitespace-nowrap text-small font-medium text-brand-ink underline decoration-brand-ink/30 underline-offset-4 hover:decoration-brand-ink"
+          >
+            +{more} more on Markets
+          </Link>
+        )}
+      </div>
     </div>
   );
 }

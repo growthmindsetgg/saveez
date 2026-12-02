@@ -155,7 +155,7 @@ const PAYROLL_CARD: TourCard = {
       <Points>
         <li>Add each person with their {BRAND.name} ID or wallet address and a salary per payday.</li>
         <li>Pay once now, or start a schedule, for example weekly or monthly.</li>
-        <li>Every payday is a transaction you sign in your own wallet.</li>
+        <li>A payday you run now is a transaction you sign. A schedule runs by itself on its due day: anyone can trigger it, and the {BRAND.name} keeper does. It only pays what you set up, from your treasury.</li>
       </Points>
     </>
   ),
@@ -198,7 +198,7 @@ const FEES_CARD: TourCard = {
     <>
       <Lead>Fees are fixed in the contracts at deployment and can never change.</Lead>
       <Points>
-        <li>Running payroll is free. Salary paid out is never charged.</li>
+        <li>Running payroll is free. No fee is taken from the pay a person keeps.</li>
         <li>
           When a team member sends a share of every payday into stocks, that buy pays {feeLabel(SIP_FEE_BPS)}, taken from their share. A one-time share at claim is free.
         </li>
@@ -236,7 +236,7 @@ function vaultCard(role: Role): TourCard {
         </Lead>
         <Points>
           <li>No admin can move money out of a vault. Not even {BRAND.name}.</li>
-          <li>One vault per person. Money is never pooled with anyone else&apos;s.</li>
+          <li>One vault per person. Your vault is never mixed with anyone else&apos;s.</li>
           <li>New buys land free, never locked. Borrowing against them is always your own choice.</li>
           <li>You can withdraw to your wallet at any time.</li>
         </Points>
@@ -251,7 +251,7 @@ function safetyCard(role: Role): TourCard {
     title: "Safety basics",
     body: (
       <Points>
-        <li>You sign everything in your own wallet. {BRAND.name} never moves money without your signature and never asks for your seed phrase.</li>
+        <li>You sign everything in your own wallet. {BRAND.name} never asks for your seed phrase and no admin can take money from your vault. The one exception to signing each time: if you leave the keeper on, it runs your due buys and limit sell orders without a new signature, only within the limits you set. You can switch it off.</li>
         {role !== "owner" && (
           <li>
             Fees are fixed in the contracts and can never change: one-time buys are free, recurring buys {feeLabel(SIP_FEE_BPS)} each, earning {feeLabel(EARN_FEE_BPS)} a year taken only from interest,

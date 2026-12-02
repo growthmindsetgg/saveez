@@ -470,7 +470,7 @@ ${JURISDICTION_RULE}
 
 ${ATTESTATION_RULE}
 
-Send \`attested: true\` with prepare_buy, prepare_sip_plan and prepare_deposit once the person has confirmed. Without it the steps are still built, but the answer carries \`jurisdiction.attestationRequired\`: do not let the person sign until they confirm. \`attested: false\` prepares nothing. Never set it on the person's behalf.
+Send \`attested: true\` with prepare_buy, prepare_sip_plan, prepare_deposit, prepare_borrow, prepare_lock and prepare_rebalance once the person has confirmed. Without it the steps are still built, but the answer carries \`jurisdiction.attestationRequired\`: do not let the person sign until they confirm. \`attested: false\` prepares nothing. Never set it on the person's behalf.
 
 The server checks the country of each transaction request too (an unknown country, Tor or a proxy code is refused), but that check can be wrong (VPNs, proxies) and, for an agent, it sees the agent's own server rather than the person, so the person's own confirmation is the control that matters. Exits are never blocked: withdraw, repay and selling (prepare_repay, prepare_sell, prepare_limit_sell and prepare_cancel_order need no attested flag).
 
@@ -613,12 +613,12 @@ A request from a blocked country answers HTTP 451 (over MCP an \`isError\` resul
 - ${MAX_CASH} ${CASH_SYMBOL} per prepare request. Rate limits per client address: prepare_* 20 calls a minute (one count shared by REST, MCP and A2A), read tools 120 a minute, MCP and A2A 60 messages a minute. Every message in an MCP batch counts, and a batch holds at most ${MAX_BATCH} messages. A 429 (or JSON-RPC error -32029) carries \`retryAfterSeconds\`.
 - Prepared steps expire after about two minutes (\`expiresAt\`): prepare again rather than sign a stale step.
 - Fees are fixed in the contracts: ${feeLabel(SIP_FEE_BPS)} per recurring buy, one-time buys free, ${feeLabel(BORROW_FEE_BPS)} a year on borrowed ${CASH_SYMBOL}, ${feeLabel(EARN_FEE_BPS)} a year on earning ${CASH_SYMBOL} (from interest only). Gas is paid in ETH by the signer.
-- Borrowing (through Morpho) is planned for ${BORROW_CANDIDATES.map(baseTicker).join(", ")}; the agent API does not prepare loans.
+- Borrowing goes through existing Morpho markets and is limited to ${BORROW_CANDIDATES.map(baseTicker).join(", ")}. The loan tools are prepare_borrow, prepare_repay, prepare_lock and prepare_rebalance; selling is prepare_sell, prepare_limit_sell and prepare_cancel_order.
 
 ${xpSection(site, live)}
 ## Safety rules
 
-- Unsigned only. Prepared steps call only ${BRAND.name} contracts: the ${CASH_SYMBOL} token (exact-amount approvals), the SipRouter, the VaultFactory and the wallet's own vault. Read \`toName\`, \`description\` and \`approves\` of each step.
+- Unsigned only. Prepared steps call only ${BRAND.name} contracts: the ${CASH_SYMBOL} token (exact-amount approvals), the SipRouter, the VaultFactory, the wallet's own vault (loans and locking go through it), the SellRouter and the stock token being sold. Read \`toName\`, \`description\` and \`approves\` of each step.
 - Confirm the person may buy (see "Who may buy") before preparing anything. Never help a person in a restricted country, and never suggest a VPN.
 - Show the person \`summary\`, \`fees\`, \`risks\` and every step, and get a clear yes before anything is signed. They sign in their own wallet, in order (or as one \`walletSendCalls\` batch).
 - Never ask for a private key or seed phrase. Never change a step's \`to\`, \`data\`, \`value\` or \`chainId\`.
@@ -637,7 +637,7 @@ ${xpSection(site, live)}
 
 export function llmsFullTxt(site: string, deployed?: boolean): string {
   const live = isDeployed(deployed);
-  const assets = ASSETS.map((a) => `- ${baseTicker(a)}: ${a.name} (Robinhood ${kindLabel(a)} token ${a.token}${BORROW_CANDIDATES.includes(a) ? "; borrowing planned" : ""})`).join("\n");
+  const assets = ASSETS.map((a) => `- ${baseTicker(a)}: ${a.name} (Robinhood ${kindLabel(a)} token ${a.token}${BORROW_CANDIDATES.includes(a) ? "; can back a loan" : ""})`).join("\n");
   const tools = TOOL_NAMES.map(
     (n) =>
       `### ${n}\n\n${TOOL_META[n].description}\n\nRead only: ${TOOL_META[n].readOnly ? "yes" : "no (returns unsigned transactions)"}. Example arguments: \`${json(TOOL_META[n].example)}\`\n\nInput (JSON Schema):\n\n\`\`\`json\n${JSON.stringify(inputJsonSchema(n), null, 2)}\n\`\`\`\n`,

@@ -58,7 +58,7 @@ export function MarketingHeader({ nav = HOME_NAV }: { nav?: MarketingNavItem[] }
     <>
       <TestnetBanner />
       <LaunchBanner />
-      <header className="sticky top-0 z-30 border-b border-line bg-canvas">
+      <header className="header-sheen sticky top-0 z-30 border-b border-line">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-6">
             <Wordmark />
