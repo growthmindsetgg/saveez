@@ -350,7 +350,7 @@ On Vercel the visitor's country comes from Vercel's own `x-vercel-ip-country` he
 | `GEO_ALLOW_UNKNOWN` | Leave unset: an unknown country is then refused for buys, plans, borrowing, earning and gifts. Set `1` only on legal advice. |
 | `SUPABASE_JWT_SECRET` | Ignored in production. |
 
-Private pay has no switch: it is off in code on Robinhood Chain (Fairblock has no contract there).
+Private pay has no switch: it is on for mainnet builds only, pinned in code to Fairblock's contract on chain 4663, and off on the testnet (Fairblock has no contract there). Run the smoke test in docs/FAIRBLOCK-PRIVATE-PAYROLL.md section 0b before telling anyone it works.
 
 **Preview (every non-`main` branch).** With `NEXT_PUBLIC_NETWORK` unset a preview builds for Robinhood Chain testnet (test money, see "Testnet mode"). If you ever set `NEXT_PUBLIC_NETWORK=robinhood` on Preview, it reads mainnet like production and anyone who signs a transaction there spends real money. Keep previews behind Vercel's Standard Protection (4.5) and give them no keeper and no production database:
 
@@ -807,7 +807,7 @@ Found by searching `web/` for `process.env.*` and for variables read through an 
 | Name | Used by | Notes |
 |---|---|---|
 | `POSTGRES_URL_NON_POOLING` or `POSTGRES_URL` | `web/scripts/apply-schema.mjs`, `web/scripts/cleanup-test-rows.mjs` | Supabase connection string with the database password. Secret. Set only in the PowerShell window (section 6). |
-| `PRIVATE_KEY` | `web/scripts/fairblock-*.mjs`, `private-payday-e2e.mjs` | Old test network scripts for private pay, which is off on Robinhood Chain. Not used for launch. |
+| `PRIVATE_KEY` | (none now) | The old test network scripts for private pay are gone. `web/scripts/fairblock-check.mjs` is read only and needs no key. Not used for launch. |
 
 ### 10.3 Contract deployment (`C:\SaveEz\.env`, this PC only)
 

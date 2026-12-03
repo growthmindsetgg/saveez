@@ -21,10 +21,21 @@ export async function assertWalletChain(request: Request, expected: number = CHA
   if (id !== expected) throw new Error(WRONG_NETWORK);
 }
 
+/** The signer private pay uses: ethers' JsonRpcSigner plus two hooks for the payday tracker (lib/payday.ts). */
+export type CheckedSigner = JsonRpcSigner & {
+  /** Called after every check and before onAsking; a throw stops the send before the wallet is asked (lib/confidential.ts refuses wide approvals here). */
+  guard?: (tx: TransactionRequest) => void;
+  /** Called with each hash the moment the wallet returns it, before any wait (payday records). */
+  onSent?: (hash: string, tx: TransactionRequest) => void;
+  /** Called right before the wallet is asked to send (after every check), for payday records. */
+  onAsking?: (tx: TransactionRequest) => void;
+};
+
 /**
  * An ethers signer for the wallet that checks the wallet's real network right before EVERY
- * transaction it sends (ethers routes each send through `sendUncheckedTransaction`), so a switch
- * after load, or in the middle of a private payday, is refused before the wallet is asked to sign.
+ * transaction it sends (ethers routes each send through `sendUncheckedTransaction`), after gas is
+ * estimated and just before the send, so a switch after load, during estimation, or in the middle of
+ * a private payday is refused before the wallet is asked to sign.
  * `ethers` is passed in so pages can keep loading it lazily.
  */
 export function chainCheckedSigner(
@@ -32,15 +43,50 @@ export function chainCheckedSigner(
   wallet: Eip1193Provider,
   address: string,
   expected: number = CHAIN_ID,
-): JsonRpcSigner {
+): CheckedSigner {
   const provider = new ethers.BrowserProvider(wallet, { chainId: expected, name: expected === CHAIN_ID ? NETWORK : `chain-${expected}` });
   class Checked extends ethers.JsonRpcSigner {
+    guard?: (tx: TransactionRequest) => void;
+    onSent?: (hash: string, tx: TransactionRequest) => void;
+    onAsking?: (tx: TransactionRequest) => void;
     override async sendUncheckedTransaction(tx: TransactionRequest): Promise<string> {
+      // Order matters: ethers would estimate gas INSIDE super.sendUncheckedTransaction, after our
+      // check, so a switch during estimation could slip through. Estimate first (Fairblock sets no
+      // gasLimit), then check the wallet's network, then send pinned to the expected chain id so the
+      // wallet itself refuses if it switches while its popup is open.
+      let gasLimit = tx.gasLimit;
+      if (gasLimit == null) {
+        try {
+          gasLimit = await this.provider.estimateGas({ ...tx, from: address });
+        } catch (e) {
+          // An estimate that failed because the wallet is on another network says so plainly.
+          await assertWalletChain((a) => wallet.request(a), expected);
+          throw e;
+        }
+      }
       await assertWalletChain((a) => wallet.request(a), expected);
-      return super.sendUncheckedTransaction(tx);
+      this.guard?.(tx);
+      this.onAsking?.(tx);
+      const hash = await super.sendUncheckedTransaction({ ...tx, gasLimit, chainId: expected });
+      this.onSent?.(hash, tx);
+      return hash;
     }
   }
   return new Checked(provider, address);
+}
+
+/**
+ * The signer private pay uses (lib/confidential.ts): refuses at once if the wallet is on another
+ * network, then returns the network-checked signer (never a plain one).
+ */
+export async function signerForWallet(
+  ethers: Pick<typeof import("ethers"), "BrowserProvider" | "JsonRpcSigner">,
+  walletClient: { transport: unknown; account: { address: string } },
+  expected: number = CHAIN_ID,
+): Promise<CheckedSigner> {
+  const wallet = walletClient.transport as Eip1193Provider;
+  await assertWalletChain((a) => wallet.request(a), expected);
+  return chainCheckedSigner(ethers, wallet, walletClient.account.address, expected);
 }
 
 /** EIP-3085 `wallet_addEthereumChain` parameters for the selected network (Robinhood Chain mainnet or testnet). */

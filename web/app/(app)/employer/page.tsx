@@ -1,7 +1,7 @@
 "use client";
 
-import { PaydayLog, PayNow, PrivateBalancePanel, PrivatePaySoon } from "@/components/private-payday";
-import { PRIVATE_PAY_AVAILABLE, addPrivateRecord, fmt6, usePrivateRecords } from "@/lib/confidential";
+import { PaydayLog, PayNow, PrivateBalancePanel, PrivatePayRisks, PrivatePaySoon, type NormalPayHooks } from "@/components/private-payday";
+import { PRIVATE_PAY_AVAILABLE, usePrivateRecords } from "@/lib/confidential";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { refreshAll } from "@/lib/refresh";
@@ -414,7 +414,8 @@ export default function EmployerPage() {
   /** "Withdraw all" asks first when schedules are running (they would miss their paydays), and reports a failed read. */
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [withdrawNote, setWithdrawNote] = useState<string>();
-  const paidRecords = usePrivateRecords(me).filter((r) => r.kind === "paid");
+  // A payment that failed on chain is not a payday.
+  const paidRecords = usePrivateRecords(me).filter((r) => r.kind === "paid" && r.status !== "failed");
   const business = account.business;
   // The pay rhythm chosen at registration pre-selects the schedule rhythm until the owner picks one here.
   const rhythm = interval ?? String(rhythmSeconds(business?.payRhythm));
@@ -527,18 +528,15 @@ export default function EmployerPage() {
     );
   }
 
-  /** One-off payday through the Payroll contract for these people, paid only from the treasury. */
-  async function payMembers(list: { wallet: string; salary: string; name?: string }[], payday = Date.now()) {
+  /**
+   * One-off payday through the Payroll contract for these people, paid only from the treasury. PayNow
+   * (components/private-payday.tsx) passes the hooks that keep its payday record and the payday log.
+   */
+  async function payMembers(list: { wallet: string; salary: string; name?: string }[], hooks: NormalPayHooks) {
     const who = list.map((m) => m.wallet as Address);
     const how = list.map((m) => salaryUnits(m.salary));
     const calls: Call[] = [{ label: "Pay the team now", address: ADDR.payroll, abi: payrollAbi, functionName: "createRun", args: [who, how] }];
-    const result = await payTx.run(calls, "Payday created. Your team can claim now.");
-    if (result) {
-      const hash = typeof result === "string" ? result : undefined;
-      for (const m of list)
-        addPrivateRecord(me, { at: Date.now(), kind: "paid", who: m.wallet, name: m.name, amount: fmt6(salaryUnits(m.salary)), tx: hash, payday, private: false });
-    }
-    return result;
+    return payTx.run(calls, "Payday created. Your team can claim now.", hooks);
   }
 
   // A schedule that already pays these same people the same amounts: a second one would pay everyone twice (audit P-10).
@@ -799,7 +797,8 @@ export default function EmployerPage() {
           )}
           <TxStatus state={fundTx.state} />
           {PRIVATE_PAY_AVAILABLE && (
-            <div className="mt-6 border-t border-line pt-6">
+            <div className="mt-6 space-y-4 border-t border-line pt-6">
+              <PrivatePayRisks role="employer" />
               <PrivateBalancePanel address={me} canAct={viewer.canAct && !busy} walletUsdc={p.walletUsdc} />
             </div>
           )}

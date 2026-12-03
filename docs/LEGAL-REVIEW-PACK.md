@@ -1375,4 +1375,4 @@ Other documents:
 - docs/LAUNCH.md
 - docs/FAIRBLOCK-PRIVATE-PAYROLL.md
 
-A note on private payroll: a client-side integration with Fairblock confidential transfers exists in web/lib/confidential.ts but is switched off in code because Fairblock has no contract on Robinhood Chain (docs/FAIRBLOCK-PRIVATE-PAYROLL.md). It is not live and is not described further here.
+A note on private payroll (updated 3 December 2026): a client-side integration with Fairblock confidential transfers (web/lib/confidential.ts) is now switched on for Robinhood Chain mainnet builds, because Fairblock is live there (found in Fairblock's app, not yet in their docs). It is off on the testnet and not yet tried with a real payment. Salary amounts are encrypted on chain, the money sits in Fairblock's contract (owned by a single key on Robinhood Chain), SaveEZ charges no fee, and depositing or paying privately needs the same attestation and country check as funding the payroll treasury. Please include encrypted salaries and payroll reporting duties in the review (docs/FAIRBLOCK-PRIVATE-PAYROLL.md, sections 0a, 7 and 8).

@@ -39,4 +39,59 @@ window.encode2=async(n,fps)=>{
   const mp4=muxMp4({w:1280,h:720,timescale:30000,delta:Math.round(30000/fps),samples,avcC,colorSpace:cs});
   await fetch('/save',{method:'POST',body:mp4}); return {bytes:mp4.length,samples:samples.length,keys:samples.filter(s=>s.key).length,colorSpace:cs&&{primaries:cs.primaries,transfer:cs.transfer,matrix:cs.matrix,fullRange:cs.fullRange}};
 };
+
+window.encodeAudio=async()=>{
+  const f32=new Float32Array(await (await fetch('music.f32')).arrayBuffer()); const SR=48000, CH=2, frames=f32.length/CH;
+  const samples=[]; let asc=null, err=null;
+  const enc=new AudioEncoder({output:(chunk,meta)=>{ if(meta&&meta.decoderConfig&&meta.decoderConfig.description&&!asc) asc=new Uint8Array(meta.decoderConfig.description); const d=new Uint8Array(chunk.byteLength); chunk.copyTo(d); samples.push({data:d,ts:chunk.timestamp}); }, error:e=>err=String(e)});
+  const cfg={codec:'mp4a.40.2',sampleRate:SR,numberOfChannels:CH,bitrate:192000,aac:{format:'aac'}};
+  const sup=await AudioEncoder.isConfigSupported(cfg); if(!sup.supported) return {err:'aac unsupported'};
+  enc.configure(cfg);
+  const block=4800;
+  for(let s=0;s<frames;s+=block){
+    const nf=Math.min(block,frames-s); const planar=new Float32Array(nf*CH);
+    for(let i=0;i<nf;i++){ planar[i]=f32[(s+i)*2]; planar[nf+i]=f32[(s+i)*2+1]; }
+    enc.encode(new AudioData({format:'f32-planar',sampleRate:SR,numberOfFrames:nf,numberOfChannels:CH,timestamp:Math.round(s*1e6/SR),data:planar}));
+  }
+  await enc.flush(); if(err) return {err};
+  samples.sort((a,b)=>a.ts-b.ts);
+  if(!asc) asc=new Uint8Array([0x11,0x90]); // AAC-LC, 48 kHz, stereo
+  return {sampleRate:SR,channels:CH,asc,samples,frameSize:1024,bitrate:192000,firstTs:samples[0].ts};
+};
+window.encode3=async(n,fps)=>{
+  const audio=await window.encodeAudio(); if(audio.err) return audio.err;
+  const samples=[]; let avcC=null, err=null, cs=null;
+  const enc=new VideoEncoder({output:(chunk,meta)=>{ if(meta&&meta.decoderConfig&&meta.decoderConfig.description&&!avcC){ avcC=new Uint8Array(meta.decoderConfig.description); cs=meta.decoderConfig.colorSpace||null; } const d=new Uint8Array(chunk.byteLength); chunk.copyTo(d); samples.push({data:d,key:chunk.type==='key',ts:chunk.timestamp}); }, error:e=>err=String(e)});
+  const cfg={codec:'avc1.640028',width:1280,height:720,bitrate:7_000_000,framerate:fps,avc:{format:'avc'},latencyMode:'quality'};
+  enc.configure(cfg);
+  for(let i=0;i<n;i++){
+    const bmp=await createImageBitmap(await (await fetch('frames/f'+String(i).padStart(4,'0')+'.png')).blob());
+    const vf=new VideoFrame(bmp,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
+    enc.encode(vf,{keyFrame:i%60===0}); vf.close(); bmp.close();
+    while(enc.encodeQueueSize>8) await new Promise(r=>setTimeout(r,5));
+  }
+  await enc.flush(); if(err) return err;
+  samples.sort((a,b)=>a.ts-b.ts);
+  const mp4=muxMp4({w:1280,h:720,timescale:30000,delta:Math.round(30000/fps),samples,avcC,colorSpace:cs,audio});
+  await fetch('/save',{method:'POST',body:mp4});
+  return {bytes:mp4.length,video:samples.length,audio:audio.samples.length,ascHex:[...audio.asc].map(b=>b.toString(16).padStart(2,'0')).join(''),audioFirstTs:audio.firstTs,colorSpace:cs&&cs.matrix};
+};
+
+window.checkAV=async(file)=>{
+  const buf=await (await fetch(file)).arrayBuffer();
+  const ctx=new OfflineAudioContext(2,48000,48000); const ab=await ctx.decodeAudioData(buf.slice(0));
+  const dec=ab.getChannelData(0);
+  const src=new Float32Array(await (await fetch('music.f32')).arrayBuffer());
+  // correlate a 2 s window starting at 8 s (dot plucks) over lags -0.2..+0.2 s
+  const st=8*48000, W=96000; let best=-1e9, lag=0;
+  for(let L=-9600; L<=9600; L+=8){ let acc=0; for(let i=0;i<W;i+=4){ acc+=dec[st+i+L]*src[(st+i)*2]; } if(acc>best){best=acc;lag=L;} }
+  let num=0,den1=0,den2=0; for(let i=0;i<W;i++){const a=dec[st+i+lag], b=src[(st+i)*2]; num+=a*b; den1+=a*a; den2+=b*b;}
+  let rms=0; for(let i=0;i<dec.length;i++) rms+=dec[i]*dec[i]; rms=Math.sqrt(rms/dec.length);
+  const v=document.createElement('video'); v.muted=true; v.src=file; document.body.appendChild(v);
+  await new Promise((r,j)=>{v.onloadedmetadata=r; v.onerror=()=>j(v.error&&v.error.message);});
+  await v.play(); await new Promise(r=>setTimeout(r,1500)); v.pause();
+  return {audioSeconds:+ab.duration.toFixed(3), channels:ab.numberOfChannels, sampleRate:ab.sampleRate, rmsDb:+(20*Math.log10(rms)).toFixed(1),
+    lagMs:+(lag/48).toFixed(1), correlation:+(num/Math.sqrt(den1*den2)).toFixed(3),
+    videoDuration:v.duration, w:v.videoWidth, h:v.videoHeight, audioBytesDecoded:v.webkitAudioDecodedByteCount, videoBytesDecoded:v.webkitVideoDecodedByteCount, playedTo:+v.currentTime.toFixed(2)};
+};
 </script></body></html>

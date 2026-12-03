@@ -44,7 +44,6 @@ h2{font-size:64px;font-weight:600;letter-spacing:-0.03em;line-height:1.08}
 .end .chip{height:44px;padding:0 20px 0 17px;font-size:21px;margin-top:32px}
 </style></head><body><div class="stage">
 <div class="dots bg" id="bg"></div>
-<span class="chip topchip" id="tc"><i></i>Testnet · test money</span>
 
 <div class="scene" id="s1">
  <div class="wordmark" style="gap:22px;font-size:52px" id="s1brand"><div class="tile" id="s1tile" style="width:96px;height:96px"><svg viewBox="4 4 24 24"><path fill="#0f100d" d="M11.5 7H23v4.5h-9.5v2.25H23v8.75L20.5 25H9v-4.5h9.5v-2.25H9V9.5Z"/></svg></div><span id="s1word">SaveEZ</span></div>
@@ -98,30 +97,29 @@ const clamp=(x)=>Math.max(0,Math.min(1,x));
 const ease=(x)=>1-Math.pow(1-clamp(x),3);
 const win=(t,a,b,fi=.4,fo=.4)=>Math.min(ease((t-a)/fi),1-ease((t-(b-fo))/fo)); // scene visibility
 const rise=(el,t,start,dur=.55,dist=14)=>{const p=ease((t-start)/dur);el.style.opacity=p;el.style.transform=`translateY(${(1-p)*dist}px)`;};
-const S=[['s1',0,3.4],['s2',3.4,7.6],['s3',7.6,11.6],['s4',11.6,14.4],['s5',14.4,17.4],['s6',17.4,20.01]];
+const S=[['s1',0,3.5],['s2',3.5,7.5],['s3',7.5,11.5],['s4',11.5,14.5],['s5',14.5,17.5],['s6',17.5,20.01]];
 window.renderAt=(t)=>{
   bg.style.transform=`translate(${-t*1.2}px,${-t*0.6}px)`;
   for(const [id,a,b] of S){$(id).style.opacity=(id==='s1'?Math.min(1,1-ease((t-(b-.4))/.4)):(id==='s6'?ease((t-a)/.4):win(t,a,b)));}
   // s1
   const p=ease((t+.5)/.8); $('s1tile').style.transform=`scale(${.9+.1*p})`; $('s1tile').style.opacity=p;
-  rise($('s1word'),t,-.2); rise($('s1h'),t,.6,.6,18);
+  rise($('s1word'),t,-.2); rise($('s1h'),t,.5,.6,18);
   // s2
-  rise($('s2a'),t,3.6); chips.forEach((c,i)=>rise(c,t,3.95+i*.09,.45,10));
-  const sel=ease((t-5.0)/.35); const spy=chips[1]; spy.style.background=`rgb(255 255 255 / ${.05+.07*sel})`; spy.style.boxShadow=`inset 0 0 0 1px rgb(255 255 255 / ${.09+.2*sel})`; spy.style.color=sel>.5?'#f3f4ef':''; spy.querySelector('i').style.opacity=sel;
-  rise($('s2b'),t,5.5); rise($('s2pill'),t,5.85);
+  rise($('s2a'),t,3.5); chips.forEach((c,i)=>rise(c,t,4.0+i*.125,.45,10));
+  const sel=ease((t-5.0)/.3); const spy=chips[1]; spy.style.background=`rgb(255 255 255 / ${.05+.07*sel})`; spy.style.boxShadow=`inset 0 0 0 1px rgb(255 255 255 / ${.09+.2*sel})`; spy.style.color=sel>.5?'#f3f4ef':''; spy.querySelector('i').style.opacity=sel;
+  rise($('s2b'),t,5.5); rise($('s2pill'),t,6.0);
   // s3
-  rise($('s3a'),t,7.8); rise($('s3plan'),t,8.0,.6,16);
-  const n=Math.max(0,Math.min(12,Math.floor((t-8.7)/0.17)+1));
+  rise($('s3a'),t,7.5); rise($('s3plan'),t,7.75,.6,16);
+  const n=Math.max(0,Math.min(12,Math.floor((t-8.25)/0.25)+1));
   pdots.forEach((d,i)=>{d.className='dot'+(i<n?' on':'')+(i===n?' next':'');});
   $('cnt').innerHTML=`<b>${n} of 52 buys</b>, next Fri 9:00`;
   // s4
-  const v=ease((t-11.75)/.6); $('s4v').style.opacity=v; $('s4v').style.transform=`scale(${.94+.06*v})`;
-  rise($('s4a'),t,12.0); rise($('s4b'),t,12.4);
+  const v=ease((t-11.5)/.6); $('s4v').style.opacity=v; $('s4v').style.transform=`scale(${.94+.06*v})`;
+  rise($('s4a'),t,12.0); rise($('s4b'),t,12.5);
   // s5
-  rise($('s5a'),t,14.55); rise($('f1'),t,14.85); rise($('f2'),t,15.25); rise($('f3'),t,15.65);
-  $('tc').style.opacity=1-ease((t-17.0)/.4);
+  rise($('s5a'),t,14.5); rise($('f1'),t,15.0); rise($('f2'),t,15.5); rise($('f3'),t,16.0);
   // s6
-  rise($('s6brand'),t,17.55); rise($('s6h'),t,17.85); rise($('s6c'),t,18.2); rise($('s6n'),t,18.35,.5,0);
+  rise($('s6brand'),t,17.5); rise($('s6h'),t,18.0); rise($('s6c'),t,18.5); rise($('s6n'),t,18.5,.5,0);
 };
 window.renderAt(0);
 </script></body></html>

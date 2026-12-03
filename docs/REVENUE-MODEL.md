@@ -7,7 +7,7 @@ The owner's stated model: **"0.15% for confidential and 0.15% for recurring".**
 Short answer:
 
 - **Recurring 0.15%: matches.** The default SIP fee is 15 bps (0.15%) on recurring buys, and it is the same number for SipRouter plans and for the "every payday" share in Payroll.
-- **Confidential 0.15%: does not exist in code.** There is no confidential (Fairblock) payroll contract on Robinhood Chain, and the switched-off private pay code charges no SaveEZ fee. Adding one needs an owner decision on *what* it is charged on (see section 4) and, for an on-chain fee, a contract change before mainnet.
+- **Confidential 0.15%: does not exist in code.** There is no SaveEZ confidential payroll contract, and the private pay code (on for mainnet builds since 3 December 2026; Fairblock is live on Robinhood Chain mainnet, not on the testnet) charges no SaveEZ fee. Adding one needs an owner decision on *what* it is charged on (see section 4) and, for an on-chain fee, a contract change before mainnet.
 - **The code also charges two fees the stated model does not mention:** a borrow fee (0.1% a year) and an earn fee (0.1% a year, only out of interest). Keeping, changing or zeroing them is an owner decision (section 3).
 
 ---
@@ -29,7 +29,7 @@ All fees go to one fixed `feeRecipient`. A fee transfer that fails never blocks 
 | Sell (SellRouter, market and limit) | **Free** | Nothing | `src/SellRouter.sol:16` "no fee", `:201` "Free (no SaveEZ fee)" |
 | Gifts (GiftBox) | **Free** | Nothing | `src/GiftBox.sol:31` "no fee" |
 | Markets "buy at best price" (aggregator, off by default) | **Free**, and SaveEZ refuses any router partner fee | Nothing | `web/lib/server/aggregator/routers.ts:238` (KyberSwap fee receivers refused), `:325` and `:379` (Velora partner fee must be 0) |
-| Private pay (Fairblock) | **No SaveEZ fee** (Fairblock's own fees apply; code is switched off) | Nothing | `web/lib/confidential.ts:39` `FAIRBLOCK_ON_THIS_CHAIN = false`; `docs/FAIRBLOCK-PRIVATE-PAYROLL.md` section 7 point 4 |
+| Private pay (Fairblock) | **No SaveEZ fee** (Fairblock's own fees apply, in ETH; on for mainnet builds only) | Nothing | `web/lib/private-pay.ts` `PRIVATE_PAY_AVAILABLE`; `docs/FAIRBLOCK-PRIVATE-PAYROLL.md` sections 0a and 7 point 4 |
 
 Note: the brief said "payroll no fee". That is true for the employer and for salary paid out, but **Payroll does charge the 0.15% SIP fee on the invested share when the employee uses the every-payday plan**. This is the same rule as recurring buys and matches CLAUDE.md ("never charge salary paid out").
 
@@ -77,7 +77,7 @@ Stale comments found (not fixed, read-only review):
 | Stated | Code today | Verdict |
 |---|---|---|
 | 0.15% on recurring | 15 bps on every recurring SipRouter buy and on every every-payday Payroll share | **Matches** (if the owner keeps `SIP_FEE_BPS=15`) |
-| 0.15% on confidential | Nothing. Private pay is off on Robinhood Chain, has no SaveEZ contract in its money path, and SaveEZ adds no fee | **Missing.** Needs a decision and new work |
+| 0.15% on confidential | Nothing. Private pay (mainnet builds only) has no SaveEZ contract in its money path, and SaveEZ adds no fee | **Not built, by decision** (option A, below) |
 | (not mentioned) | Borrow 0.1% a year, earn 0.1% a year from interest | **Extra.** Owner should confirm or set them to 0 |
 | (not mentioned) | One-time buys, selling, gifts, Markets, salary paid out: free | Consistent with CLAUDE.md |
 
@@ -89,7 +89,7 @@ Also, because of how private pay works (see `docs/FAIRBLOCK-PRIVATE-PAYROLL.md`)
 
 - The money moves through **Fairblock's** contract, not a SaveEZ contract. SaveEZ code never touches it, so there is nowhere on chain for SaveEZ to take a fee today.
 - When a team member collects and invests a share, that is a **one-time** buy, which is free. So today a private payday earns SaveEZ nothing at all.
-- Fairblock is not on Robinhood Chain (mainnet or testnet), so none of this can run yet anyway.
+- Update 3 December 2026: Fairblock is live on Robinhood Chain mainnet (found in their app, not yet in their docs) and not on the testnet. Private pay is on for mainnet builds only, free of any SaveEZ fee.
 
 ## 5. Options for the owner
 
@@ -101,7 +101,7 @@ Fees are fixed at deployment, so any on-chain fee change must be decided and bui
 
 - What changes: nothing in code. Update the owner's model to "0.15% recurring; private pay free; borrow and earn 0.1% a year".
 - Pros: no contract change, no new audit scope, fully consistent with "never charge salary paid out". Ready for mainnet today.
-- Cons: no revenue from confidential payroll. Private pay cannot launch anyway until Fairblock deploys on Robinhood Chain.
+- Cons: no revenue from confidential payroll. (Fairblock is now live on Robinhood Chain mainnet, so private pay can launch there, free.)
 
 ### Option B. Charge 0.15% on the invested share of a confidential payday only
 

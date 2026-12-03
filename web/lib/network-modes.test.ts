@@ -37,6 +37,7 @@ async function probe(network: string, opts: { testDeployment: boolean }): Promis
     const mcp = await import("./lib/server/agent/mcp.ts");
     const intent = await import("./lib/chat/intent.ts");
     const info = await import("./lib/chat/info.ts");
+    const pp = await import("./lib/private-pay.ts");
     const usHeaders = new Headers({ "x-vercel-ip-country": "US" });
     const entry = { to: c.ADDR.router, data: "0xdeadbeef" };
     const blockedDeps = { account: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", attested: () => false, geo: async () => ({ blocked: true, reason: "country" }), enforced: n.JURISDICTION_ENFORCED };
@@ -56,6 +57,7 @@ async function probe(network: string, opts: { testDeployment: boolean }): Promis
       networkInfo: env.NETWORK_INFO, testnetNote: env.TESTNET_NOTE, rule: jur.JURISDICTION_RULE,
       attestationBlock: jur.jurisdictionBlock(false),
       csp: sh.contentSecurityPolicy({ isDev: false, rpcUrl: n.RPC_URL }),
+      PRIVATE_PAY_AVAILABLE: pp.PRIVATE_PAY_AVAILABLE, FAIRBLOCK: pp.FAIRBLOCK ?? null,
       llms: disc.llmsTxt("https://saveez.test"), openApi: JSON.stringify(disc.openApi("https://saveez.test")), mcpTools: mcp.toolList().length, mcpInstructions: mcp.mcpInstructions(),
       normCash: intent.normalizeAsset("tusdg"), normTest: intent.normalizeAsset("taapl"), chatTest: info.symbolOfTicker("$taapl"), chatReal: info.symbolOfTicker("aapl"),
     }));
@@ -108,7 +110,7 @@ test("security headers: the CSP allows the selected network's RPC and explorer o
   assert.match(testnet, /connect-src 'self' https:\/\/rpc\.testnet\.chain\.robinhood\.com https:\/\/explorer\.testnet\.chain\.robinhood\.com(;|$)/);
   assert.doesNotMatch(testnet, /rpc\.mainnet|robinhoodchain\.blockscout/);
   const mainnet = contentSecurityPolicy({ isDev: false, rpcUrl: NETWORKS.robinhood.rpcUrl, network: "robinhood" });
-  assert.match(mainnet, /connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/robinhoodchain\.blockscout\.com(;|$)/);
+  assert.match(mainnet, /connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/robinhoodchain\.blockscout\.com https:\/\/stabletrust-backend-api\.fairblock\.network https:\/\/api-mainnet\.fairblock\.network(;|$)/);
   assert.doesNotMatch(mainnet, /testnet/);
 });
 
@@ -247,6 +249,10 @@ function assertTestnet(p: Record<string, unknown>) {
   assert.match(String(p.mcpInstructions), /TEST NETWORK/);
   // CSP of a default testnet build.
   assert.match(String(p.csp), /connect-src 'self' https:\/\/rpc\.testnet\.chain\.robinhood\.com https:\/\/explorer\.testnet\.chain\.robinhood\.com(;|$)/);
+  // Private pay: Fairblock is not on the testnet, so it is off and its CSP entries are absent.
+  assert.equal(p.PRIVATE_PAY_AVAILABLE, false);
+  assert.equal(p.FAIRBLOCK, null);
+  assert.doesNotMatch(String(p.csp), /wasm-unsafe-eval|fairblock/);
 }
 
 test("testnet with the real record (NEXT_PUBLIC_NETWORK unset): chain 46630, tUSDG, deployed, 10 test assets", { timeout: 300_000 }, async () => {
@@ -306,4 +312,8 @@ test("mainnet (robinhood) in a fresh process: unchanged, chain 4663, USDG, juris
   assert.ok("attestationRequired" in (p.attestationBlock as object));
   assert.equal((p.assets as unknown[]).length, 22);
   assert.equal(p.bySymbolTest, null, "no test tickers on mainnet");
+  // Private pay: on, with the pinned Fairblock contract on chain 4663.
+  assert.equal(p.PRIVATE_PAY_AVAILABLE, true);
+  assert.equal((p.FAIRBLOCK as { contract: string }).contract, "0xe76F1D7501ee4617fa2Cdf166680810EDC7bF4E0");
+  assert.match(String(p.csp), /'wasm-unsafe-eval'/);
 });

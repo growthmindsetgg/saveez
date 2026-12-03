@@ -55,7 +55,7 @@ if (mode === "still") {
 } else {
   mkdirSync(out, { recursive: true });
   const n = Math.round(+secs * +fps);
-  for (let f = 0; f < n; f++) {
+  for (let f = +(process.env.START || 0); f < n; f++) {
     await evalJs(`window.renderAt(${f / +fps})`);
     writeFileSync(join(out, `f${String(f).padStart(4, "0")}.png`), await shot());
   }

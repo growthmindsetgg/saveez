@@ -22,6 +22,21 @@ export type Call = {
   args?: readonly unknown[];
 };
 
+/**
+ * Optional hooks for a run, used by the payday tracker (lib/payday.ts, components/private-payday.tsx)
+ * so a payment is saved the moment the wallet returns its hash, before any receipt wait.
+ */
+export type RunOptions = {
+  /** Right before the wallet is asked to sign (after the jurisdiction gate, the simulation and the gas estimate). */
+  onAsking?: () => void;
+  /** The hash the moment the wallet returns it (again with the new hash if the wallet speeds it up). Turns off one-signature batches. */
+  onSent?: (hash: `0x${string}`) => void;
+  /** The wallet cancelled or replaced a sent transaction, so it did not run. */
+  onReplaced?: (hash: `0x${string}`) => void;
+  /** The run failed after it started sending; `e` says why (for example the person refused in the wallet). */
+  onFailed?: (e: unknown) => void;
+};
+
 export type TxState = {
   busy: boolean;
   step?: string;
@@ -78,7 +93,7 @@ export function useTx() {
   const running = useRef(false);
 
   const run = useCallback(
-    async (calls: Call[], doneMessage = "Done.") => {
+    async (calls: Call[], doneMessage = "Done.", opts: RunOptions = {}) => {
       // A second click while a run is going is ignored before anything else, so it cannot reset the status.
       if (running.current) return false;
       if (!address || !publicClient) {
@@ -120,11 +135,12 @@ export function useTx() {
         // Set while the wallet itself is sending (it may broadcast and then lose the connection).
         let submitting = false;
         try {
-          if (calls.length > 1 && walletClient && (await canBatchAtomically(walletClient, address))) {
+          if (calls.length > 1 && !opts.onSent && walletClient && (await canBatchAtomically(walletClient, address))) {
             setState({ busy: true, step: `${calls.length} steps in one signature` });
             // viem does not stop sendCalls on another network (it passes the chain id and the wallet
             // must honour it), so read the wallet's live network right before asking it to sign.
             if ((await walletClient.getChainId()) !== CHAIN_ID) throw new Error(WRONG_NETWORK);
+            opts.onAsking?.();
             sent = true;
             submitting = true;
             const { id } = await walletClient.sendCalls({
@@ -158,6 +174,7 @@ export function useTx() {
             };
             await publicClient.simulateContract(request);
             const gas = await publicClient.estimateContractGas(request);
+            opts.onAsking?.();
             submitting = true;
             hash = await writeContractAsync({
               address: request.address,
@@ -170,7 +187,27 @@ export function useTx() {
             hashes.push(hash);
             submitting = false;
             inFlight = true;
-            const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+            // Saved by the caller before the receipt wait, so a sent payment is never lost.
+            opts.onSent?.(hash);
+            // viem returns the replacement's receipt when the wallet replaces a transaction. A speed-up
+            // ("repriced") is the same payment; a cancel or a different transaction is not.
+            let replaced = false;
+            const sentHash = hash;
+            const receipt = await publicClient.waitForTransactionReceipt({
+              hash,
+              timeout: RECEIPT_TIMEOUT_MS,
+              onReplaced: (r) => {
+                if (r.reason === "repriced") {
+                  hash = r.transaction.hash;
+                  hashes[hashes.length - 1] = r.transaction.hash;
+                  opts.onSent?.(r.transaction.hash);
+                } else replaced = true;
+              },
+            });
+            if (replaced) {
+              opts.onReplaced?.(sentHash);
+              throw new Error(`Your wallet cancelled or replaced "${call.label}", so it did not run.`);
+            }
             if (receipt.status !== "success") throw new Error(`"${call.label}" failed on-chain.`);
           }
           await refreshAll(queryClient);
@@ -185,6 +222,7 @@ export function useTx() {
           // (R2-A06); a network failure is "Network problem", never "the contract refused"; and once a hash
           // exists the message never says that nothing was sent (the hashes are linked under it by TxStatus).
           setState({ busy: false, error: explainTxError(e, { hashes, inFlight, submitting }), hash, hashes });
+          opts.onFailed?.(e);
           return false;
         }
       } finally {

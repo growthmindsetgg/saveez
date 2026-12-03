@@ -29,7 +29,7 @@ Top blockers, in order:
 | Held amounts everywhere | **Done.** The Sell page's rule (`web/lib/sell.ts` `holdingOf`, `reservedBlock`, `lockReservedBlock`) and wording now also apply to: agent `prepare_lock` and `prepare_borrow` with `lockFreeStock` (they read the open orders, answer `chain_unavailable` if that read fails, and refuse above Available with `available` and `ordersToCancel`); `get_portfolio` (`inOpenOrders` and `available` per asset, `{ vault, wallet }`, null when the orders cannot be read); the chat's send of a stock from the wallet or the vault, the only way stock leaves for another person (gift boxes are funded in USDG only, which orders never hold, so the Gifts page needed no change); chat lock-and-borrow; Borrow's Lock tab (the button reads "More than is available" instead of quietly locking less; "$10 each" stays within each stock's Available); Take assets out with a loan open (the over-limit message quotes the smaller of the loan limit and Available). | `web/lib/server/agent/prepare.ts`, `tools.ts`; `web/lib/chat/buildCalls.ts`, `usePlan.ts`; `web/components/collateral-basket.tsx`; `web/app/(app)/borrow/page.tsx`; tests `web/lib/server/agent/held-amounts.test.ts`, `web/lib/chat/buildCalls.test.ts`; checked by hand on port 3200 against an anvil fork of testnet with a real open order (Lock tab disabled at $400 with 1.5 tNVDA held, cancel freed it, $400 then enabled; Take assets out quoted 0.5 tNVDA) |
 | Stale docs and comments (section 8) | **Done.** See section 8. | |
 
-Private payroll with Fairblock is **not** a blocker: it is off in code and cannot run on Robinhood Chain (see `docs/FAIRBLOCK-PRIVATE-PAYROLL.md`, section 0). Launch without it, and do not advertise it as available.
+Private payroll with Fairblock is **not** a blocker. Update 3 December 2026: Fairblock is live on Robinhood Chain mainnet (found in their app, not yet in their docs), so private payroll is switched on for mainnet builds only, pinned to Fairblock's contract (see `docs/FAIRBLOCK-PRIVATE-PAYROLL.md`, section 0a). It is off on the testnet. Do not advertise it as tested until your smoke test (section 0b there) has passed with a real 1 USDG payment. Fairblock's contract on Robinhood Chain is owned by a single key, which users are warned about.
 
 ---
 
@@ -155,7 +155,7 @@ Nothing has run on Robinhood Chain mainnet. The real contracts have never receiv
 | Keeper bot | Unit tests (`web/lib/server/keeper.test.ts`, `keeper-run.test.ts`, `web/lib/audit/keeper-starvation.test.ts`); fork tests drive keeper-style calls directly | The route itself (paging, lock row in Supabase, stall guard) has not run against a live database or chain; never on mainnet. Run it once on testnet with a staging database (item J) |
 | Blockscout verification flags | Never tried | Fallbacks listed in `docs/MAINNET.md` step 5 |
 | Markets aggregator buy | Fixtures and simulation | Off; needs item I and one small real buy |
-| Private pay (Fairblock) | An earlier test network, never Robinhood Chain | Not available on Robinhood Chain at all |
+| Private pay (Fairblock) | An earlier test network; unit tests for the payday tracker, chain gating, jurisdiction rule and CSP; a read-only check of Fairblock's mainnet contract (`web/scripts/fairblock-check.mjs`) | On for mainnet builds only (contract `0xe76F...F4E0` on 4663; not on testnet). Never run end to end on Robinhood Chain: the owner's 1 USDG smoke test (`docs/FAIRBLOCK-PRIVATE-PAYROLL.md` section 0b) comes first. Fairblock's owner there is a single key (EOA) |
 
 ---
 

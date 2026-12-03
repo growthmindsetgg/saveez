@@ -36,7 +36,7 @@ Not investment advice. Not for US persons or restricted countries.
 
 **Alt text for the video** (if you attach the video instead):
 
-> A 20 second silent promo for SaveEZ. It shows the logo and Stock SIPs, made ez. Then: pick a stock token (NVDA, SPY, AAPL, GOOGL, SPCX), choose 50 dollars every Friday for 52 buys. A sample plan card fills one dot per buy up to 12 of 52. It lands in your own vault: no admin can take your money, buys you switch on run on schedule within your limits. There is more: borrow against stock on Morpho, payroll that can invest a share of pay, an agent API that never holds keys. Ends on: live on testnet, test money, no real value. Not investment advice. Not for US persons or restricted countries.
+> A 20 second promo for SaveEZ with calm instrumental music. It shows the logo and Stock SIPs, made ez. Then: pick a stock token (NVDA, SPY, AAPL, GOOGL, SPCX), choose 50 dollars every Friday for 52 buys. A sample plan card fills one dot per buy up to 12 of 52. It lands in your own vault: no admin can take your money, buys you switch on run on schedule within your limits. There is more: borrow against stock on Morpho, payroll that can invest a share of pay, an agent API that never holds keys. Ends on: live on testnet, test money, no real value. Not investment advice. Not for US persons or restricted countries.
 
 ---
 

@@ -171,7 +171,7 @@
       <tr><td>Themes and the weekly research report</td><td><span class="pill live">Built</span> beta, free preview</td></tr>
       <tr><td>Chat assistant with signed action cards</td><td><span class="pill live">Built</span></td></tr>
       <tr><td>Agent API and MCP endpoint (unsigned transactions only)</td><td><span class="pill review">New</span></td></tr>
-      <tr><td>Private pay with Fairblock</td><td><span class="pill mock">Off</span> no Fairblock contract on Robinhood Chain</td></tr>
+      <tr><td>Private pay with Fairblock</td><td><span class="pill plan">Mainnet only</span> off on the test network; not yet tried with a real payment</td></tr>
       <tr><td>Selling (now or a limit order) from the vault or the wallet</td><td><span class="pill review">New</span> no SaveEZ fee</td></tr>
       <tr><td>Automatic rebalancing</td><td><span class="pill plan">Not built</span></td></tr>
     </tbody>
@@ -708,7 +708,7 @@
   <ul>
     <li><strong>Attendance.</strong> A simple daily check-in that the owner can look at for the last 14 days. It is a record only and never changes anyone's pay.</li>
     <li><strong>Past paydays</strong> and the treasury balance are on the Payroll page. The owner can withdraw money that is not set aside for a payday.</li>
-    <li><strong>Private pay</strong> (encrypted amounts through Fairblock) is switched off on Robinhood Chain. See <a href="#private-pay">Private pay</a>.</li>
+    <li><strong>Private pay</strong> (encrypted amounts through Fairblock) is on for the mainnet site only, and off on the test network. See <a href="#private-pay">Private pay</a>.</li>
   </ul>
 
   <h2>Edge cases and limits</h2>
@@ -1336,16 +1336,17 @@
   </ul>
 </article>
 
-<article class="page" id="private-pay" data-title="Private pay" data-section="Features" data-keywords="confidential private salary fairblock stabletrust encrypted payday collect csv switched off robinhood chain">
+<article class="page" id="private-pay" data-title="Private pay" data-section="Features" data-keywords="confidential private salary fairblock stabletrust encrypted payday collect csv mainnet robinhood chain">
   <p class="crumb">Features</p>
   <h1>Private pay</h1>
-  <p class="lead">Salaries on a public blockchain are visible to anyone. Private pay uses Fairblock confidential transfers so that payday amounts are encrypted on chain, while the rest of SaveEZ works as before. It is switched off on Robinhood Chain, because Fairblock has no contract there yet.</p>
-  <div class="status-row"><span class="pill mock">Off on Robinhood Chain</span><span class="pill live">Code kept</span><span class="pill plan">Inside Payroll: not built</span></div>
+  <p class="lead">Salaries on a public blockchain are visible to anyone. Private pay uses Fairblock confidential transfers so that payday amounts are encrypted on chain, while the rest of SaveEZ works as before. Fairblock is live on Robinhood Chain mainnet, so private pay is on for the mainnet site only. It is off on the test network.</p>
+  <div class="status-row"><span class="pill live">Mainnet only</span><span class="pill mock">Off on testnet</span><span class="pill plan">Not yet tried with a real payment</span></div>
 
   <div class="note warn">
     <svg class="note-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17v.5"/></svg>
     <div class="note-body">
-      <p><strong>Not available right now.</strong> Fairblock runs no StableTrust contract on Robinhood Chain (checked on 29 November 2026), so private pay is switched off in code and no setting can turn it on. The code stays, so the feature can come back once Fairblock deploys on Robinhood Chain and a small real payment has been tested. This page describes how it works when it is available.</p>
+      <p><strong>New, and not yet tried here with a real payment.</strong> Fairblock runs its Stabletrust contract on Robinhood Chain mainnet (found in Fairblock's own app on 3 December 2026, not yet in their docs). SaveEZ pins that contract in code; no setting can switch private pay on elsewhere. Fairblock is not on the test network, so private pay is off there.</p>
+      <p>Before you use it: only amounts and balances are hidden. Wallet addresses, who pays whom and when stay public, and deposits and withdrawals show their amounts. The money sits in Fairblock's contract, not with SaveEZ. Fairblock can change that contract, and on Robinhood Chain it is controlled by one admin key, not a multisig. Fairblock says its admin can freeze an account or force a withdrawal to the owner's own wallet. Start with a small amount.</p>
     </div>
   </div>
 
@@ -1409,11 +1410,15 @@
 
   <h2>Edge cases and limits</h2>
   <ul>
-    <li><strong>Off on Robinhood Chain.</strong> It needs a Fairblock StableTrust contract on chain 4663, which does not exist yet. It was built and tried on SaveEZ's earlier test network, never with real money.</li>
+    <li><strong>Mainnet only.</strong> Fairblock's contract on chain 4663 is <code>0xe76F1D7501ee4617fa2Cdf166680810EDC7bF4E0</code>. There is none on the test network 46630, so private pay is off there. It was tried on an earlier test network, never with real money.</li>
+    <li><strong>Fees.</strong> SaveEZ charges nothing for private pay. Fairblock charges its own small fees in ETH (on 3 December 2026: 0.00004 ETH per private payment, and 0.00002 ETH plus 0.001% per withdrawal). The app shows the live fee before you pay or collect. Keep a little ETH for these and for gas.</li>
+    <li><strong>No schedule.</strong> The keeper cannot send private pay, because it needs the employer's own key. The owner signs every private payday.</li>
+    <li><strong>Never paid twice.</strong> Each payment is saved on the device before the wallet is asked and again with its transaction. A reload or a wallet that returns no transaction does not pay anyone twice; the owner marks such a payment as paid or not paid.</li>
+    <li><strong>Jurisdiction.</strong> Depositing into the private balance and paying privately need the same confirmation on Get started as funding the treasury. Collecting and withdrawing to your own wallet are never blocked.</li>
     <li><strong>Slow steps.</strong> Amounts move in whole cents, and Fairblock steps can take minutes.</li>
     <li><strong>No one-click payday yet.</strong> That needs Fairblock's Fairycloak relay (access on request from Fairblock).</li>
     <li><strong>Not built:</strong> confidential salaries inside the Payroll contract itself, and unlinkable withdrawals.</li>
-    <li><strong>Disclosure.</strong> Fairblock's SDK has no auditor keys; scoped disclosure is Fairblock's separate Compliance Dashboard.</li>
+    <li><strong>Disclosure.</strong> Fairblock's SDK has no auditor keys; scoped disclosure is Fairblock's separate Compliance Dashboard. After each payment the app sends Fairblock an encrypted record of it (addresses, transaction and the payment's randomness locked to Fairblock's FairyRing network), as Fairblock's own app does.</li>
     <li><strong>Device-bound.</strong> Logs and saved splits live in the browser that made them.</li>
   </ul>
 </article>
@@ -1901,7 +1906,7 @@
       <tr><td>Agent API and MCP</td><td>HTTP and MCP endpoints that return unsigned transactions</td><td><code>web/app/api/agent</code>, <code>web/app/mcp</code>, <code>web/lib/server/agent</code></td></tr>
       <tr><td>Streaks, XP, badges</td><td>Pure functions over on-chain state</td><td><code>web/lib/game.ts</code></td></tr>
       <tr><td>Who may use it</td><td>Country lists and the self-declaration text; the stored declaration; the server-side country check</td><td><code>web/lib/jurisdiction.ts</code>, <code>web/lib/attestation.ts</code>, <code>web/lib/server/geo.ts</code>, <code>/api/geo</code></td></tr>
-      <tr><td>Private pay (switched off)</td><td>Fairblock StableTrust SDK. Fairblock has no contract on Robinhood Chain, so it is off in code</td><td><code>web/lib/confidential.ts</code></td></tr>
+      <tr><td>Private pay (mainnet only)</td><td>Fairblock Stabletrust SDK with Fairblock's contract pinned for chain 4663. Off on the test network, where Fairblock has no contract</td><td><code>web/lib/confidential.ts</code>, <code>web/lib/fairblock-config.ts</code></td></tr>
     </tbody>
   </table></div>
 
@@ -2453,7 +2458,7 @@ npm test                        # web unit tests (Node 22.18 or later)</code></p
       <tr><td>Gift box</td><td>USDG held by the GiftBox contract that buys a mix of assets into the recipient's vault when opened.</td></tr>
       <tr><td>SaveEZ ID</td><td>Your unique ID, such as EZ-7K3F9Q2M, used to find you for teams and gifts.</td></tr>
       <tr><td>Fork, fork test</td><td>A private copy of Robinhood Chain mainnet on your own computer (made with anvil), with the real tokens and markets and no real money. SaveEZ also runs on Robinhood Chain testnet with test money; a fork is how the real mainnet tokens and markets are tested.</td></tr>
-      <tr><td>Private pay</td><td>Salary paid with encrypted amounts through Fairblock confidential transfers. Switched off: Fairblock has no contract on Robinhood Chain.</td></tr>
+      <tr><td>Private pay</td><td>Salary paid with encrypted amounts through Fairblock confidential transfers. On for Robinhood Chain mainnet only; Fairblock has no contract on the test network.</td></tr>
     </tbody>
   </table></div>
 </article>

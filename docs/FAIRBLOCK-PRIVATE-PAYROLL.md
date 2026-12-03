@@ -1,14 +1,69 @@
 # Private payroll with Fairblock: research, design and decision
 
-Status: research done on 2026-12-01, **re-checked on 2026-12-02** (section 0). **Decision: no build on Robinhood Chain yet.** Fairblock has no contract on Robinhood Chain (mainnet 4663 or testnet 46630). The service cannot be self-deployed, because every step is completed by Fairblock's own relayer and network. SaveEZ already has a working client-side integration, switched off in code (`web/lib/confidential.ts`). The way forward is to ask Fairblock to deploy on testnet 46630 first, then mainnet 4663, with USDG enabled. The asks are listed in section 9.
+Status (3 December 2026): **Fairblock live on Robinhood Chain mainnet (found in their app, not yet in their docs).** Private payroll is now switched on in code for **mainnet builds only** (`NEXT_PUBLIC_NETWORK=robinhood`), pinned to Fairblock's contract `0xe76F1D7501ee4617fa2Cdf166680810EDC7bF4E0` on chain 4663. It stays **off on the testnet** (Fairblock is not on 46630) and on a local fork. **No real private payment has been made on Robinhood Chain yet**: the owner's go-live smoke test (section 0a) comes first, after the SaveEZ mainnet deployment. Private payroll is free (owner decision, option A): SaveEZ adds no fee; Fairblock charges its own fees in ETH.
 
-No contracts were added. Nothing was deployed and no transaction was sent. The 2 December re-check only made read-only calls (`cast code`, `cast call`) and web reads.
+Sections 0 to 10 below are the earlier research (1 and 2 December), kept as history. Where they say "not on Robinhood Chain", section 0a replaces them.
+
+No contracts were added, nothing was deployed and no transaction was sent. The 3 December checks were read-only (RPC calls, Fairblock's public app bundle read as text, never run).
 
 ---
 
-## 0. Re-check of 2 December 2026
+## 0a. 3 December 2026: Fairblock is live on Robinhood Chain mainnet
 
-**Answer: confidential payroll with Fairblock is still not available on Robinhood Chain mainnet (4663), and a third party cannot deploy it.** Nothing changed since 1 December. Do not tell users or partners it works on Robinhood Chain.
+### Evidence
+
+| Check | Result (2026-12-03) | Verified? |
+|---|---|---|
+| Fairblock's live app, https://app.stabletrust.io (bundle `main.1ebf2592.js`, read as text only) | Network `robinhood_mainnet` is active: chain id 4663 (`0x1237`), RPC `https://rpc.mainnet.chain.robinhood.com`, contract `0xe76F1D7501ee4617fa2Cdf166680810EDC7bF4E0`, tokens USDG `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` (6 decimals) and USDe. The app builds the SDK client as `new ConfidentialTransferClient(rpcUrl, contractAddress, chainId, { applicationName, apiBaseUrl: "https://stabletrust-backend-api.fairblock.network" })`, with inline proofs (no IPFS upload). | Yes |
+| Fairblock's docs and SDK (`@fairblock/stabletrust` 2.0.17, `STABLETRUST_CONTRACTS_BY_CHAIN_ID`, `CHAIN_KEY_BY_ID`) | **No 4663 entry.** So SaveEZ passes the contract address explicitly. No other chain-specific option is needed: the backend falls back to the chain id as its key. | Yes |
+| Code identity | The diamond's proxy code hash and all **18** facet code hashes are identical to Fairblock's Arbitrum One contract `0xCAA6384D5Ac8b9111D482dd676BB890f2b6e9513` (the one whose sources are verified on Sourcify, section 2). | Yes (`web/scripts/fairblock-check.mjs`) |
+| State | `paused()` = false. `predicateEnabled()` = false. Recent events (last block about 128,684,768 on 3 Dec). It held only **0.02 USDG** at block 128,694,771, so it has seen very little use. | Yes |
+| Owner | `owner()` = `0x57Fd5E57B360476Be9b6C3f0cC0B6bA2ef2dEB92`, a **plain key (EOA), not a multisig**. On Arbitrum One the owner is a 3 of 5 Safe. | Yes |
+| Fees (live) | Fee token: ETH (native). Fixed fee per private payment: 40,000,000,000,000 wei (0.00004 ETH). Withdrawal: 20,000,000,000,000 wei (0.00002 ETH) fixed, plus 10 ppm (0.001%) of the amount. Deposits: no Fairblock fee. Fairblock can change these at any time (`setFeeConfig`). | Yes |
+| Testnet 46630 | No Fairblock contract. | Yes (carried from section 0) |
+
+Run the check again any time (read only, no key): `cd web; node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fairblock-check.mjs`
+
+### The single-key owner is a real risk
+
+On Robinhood Chain one private key controls Fairblock's diamond. Whoever holds it can replace the contract's code (`diamondCut`, no timelock seen), choose the operator, pause everything, ban accounts and change fees (section 3, point 8). In theory that is enough to take every token in the shared pool. A stolen or lost key on Robinhood Chain is therefore a much bigger risk than the 3 of 5 Safe on Arbitrum. The app says so in plain words before anyone uses private pay (`PrivatePayRisks` in `web/components/private-payday.tsx`), and the owner should ask Fairblock to move ownership to a multisig with a timelock (section 9, point 5).
+
+### What is built (mainnet builds only)
+
+- `web/lib/fairblock-config.ts`: the pinned contract per chain id (only 4663), as a code constant. No environment variable can switch private pay on.
+- `web/lib/private-pay.ts`: `PRIVATE_PAY_AVAILABLE` (true only on chain 4663 with USDG and not on a local fork), the jurisdiction rule for private steps, and fee helpers.
+- `web/lib/confidential.ts`: the SDK client with the explicit address, Fairblock's live fees, payment status (sent, confirmed, failed), readiness of each recipient (ready, not set up, unknown), and an **exact USDG approval** before each deposit (the SDK would otherwise approve an unlimited amount to the diamond).
+- `web/lib/payday.ts`: the payday tracker ported from Stackday. Every payment is saved before the wallet is asked and again with its hash, so a reload, a second tab or a wallet that returns no hash never pays anyone twice. The employer resolves a hashless payment with "Mark as not paid" or "It went through".
+- `web/components/private-payday.tsx` and `web/components/private-collect.tsx`: Pay all with a Private tick per person, the private balance with deposit and withdraw, Fairblock's fees shown before paying and before collecting, the payday log with status, and the warnings.
+- Jurisdiction: deposit and private payments pass the same gate as funding the payroll treasury (attestation and country, `web/lib/tx-eligibility.ts`). Withdraw and collect to your own wallet are exits and are never gated. Turning on private pay and unlocking the balance move no money and are not gated.
+- Content-Security-Policy (`web/lib/security-headers.ts`): on mainnet builds only, `'wasm-unsafe-eval'` (the proof engine) and Fairblock's two hosts, `stabletrust-backend-api.fairblock.network` and `api-mainnet.fairblock.network`. No script origin. Testnet builds are unchanged.
+- Left out on purpose: Stackday's 0.1% private payroll fee (owner decision: private payroll is free), and any agent API tool for private pay (it needs the key that lives in the person's browser).
+
+**Owner choice you can reverse:** the two Fairblock hosts let the SDK post each payment to Fairblock's record service, as Fairblock's own app does: sender, recipient, token, transaction hash and the payment's randomness encrypted to FairyRing's identity-based key (section 3, point 7). That record is what Fairblock's compliance tools use for selective disclosure. The payment itself works without it (the SDK ignores a failed post). To stop sending it, remove the two hosts from `FAIRBLOCK_CSP` in `web/lib/fairblock-config.ts`.
+
+### What could not be verified
+
+- **No end-to-end private transfer on Robinhood Chain.** It needs real money on mainnet, and assistants never send mainnet transactions. Turning on, depositing, paying, the pending balance and withdrawing are untested on 4663.
+- The SDK's WebAssembly under SaveEZ's production CSP in a real browser (it needs a wallet signature).
+- Whether Fairblock's operator and FairyRing answer reliably for 4663. The contract's low balance suggests little traffic so far.
+
+### 0b. Owner's go-live smoke test (after the SaveEZ mainnet deployment)
+
+Do this yourself, with two wallets you control (an "employer" and a "member"), each holding a little ETH for gas and Fairblock's fees. Use 1 USDG.
+
+1. Build and open the mainnet site (`NEXT_PUBLIC_NETWORK=robinhood`). Confirm the employer page shows "Before you use private pay" and a Private balance.
+2. Member wallet: on My pay, press **Turn on private pay** and sign. Wait until it says private pay is on.
+3. Employer wallet: on the employer page, **Turn on private pay**, then **Unlock balance**, then deposit **1 USDG** (one exact approval, then the deposit). Wait for Fairblock.
+4. Add the member to the team with a salary of 1 USDG, choose **Once, now**, check that **Private** is ticked for them, press **Pay all**. Check the Fairblock fee row (0.00004 ETH) before you sign.
+5. Check on the explorer (https://robinhoodchain.blockscout.com) that the payment shows the two addresses but no amount, and that the payday log says Private, confirmed.
+6. Member wallet: on My pay, **Check my private pay**: it should show 1.00 USDG. Set **The rest** to **To my wallet** (investing is optional and starts at none), check the Fairblock fee row, then press **Collect $1.00 to my wallet**. Confirm about 1 USDG arrives (1 USDG minus 0.001%), and that you paid about 0.00002 ETH plus gas.
+7. Only then tell anyone private payroll works on Robinhood Chain, and change the "not yet tried here with a real payment" line in `PrivatePayRisks`.
+
+---
+
+## 0. Re-check of 2 December 2026 (superseded by section 0a)
+
+**Answer (no longer true for mainnet, see section 0a):** confidential payroll with Fairblock is still not available on Robinhood Chain mainnet (4663), and a third party cannot deploy it.** Nothing changed since 1 December. Do not tell users or partners it works on Robinhood Chain.
 
 ### What was checked today, and what it showed
 
@@ -195,7 +250,7 @@ Phishing note (already in `docs/audit/WEB.md`): the key-derivation signature is 
 These are Fairblock's design choices, not SaveEZ code, but they touch rules in CLAUDE.md:
 
 1. **Pooling.** Private balances are one shared token pool in Fairblock's contract. SaveEZ's "never pool funds" applies to SaveEZ contracts, which stay unchanged, but users must be told their private balance is held by Fairblock's contract, not their SaveEZ vault.
-2. **Upgradeable with an owner.** A 3 of 5 Safe can replace the contract's code (`diamondCut`), with no timelock seen. In theory that can move pooled funds. This is the opposite of SaveEZ's "no admin may move funds".
+2. **Upgradeable with an owner.** On Arbitrum a 3 of 5 Safe, and **on Robinhood Chain a single key (EOA)**, can replace the contract's code (`diamondCut`), with no timelock seen. In theory that can move pooled funds. This is the opposite of SaveEZ's "no admin may move funds".
 3. **Exits can be blocked by Fairblock.** `pause()` and a full account ban stop withdrawals, and there is no escape hatch if the operator stops answering. SaveEZ's own rule (never block exits with SaveEZ safeguards) still holds: SaveEZ must never add a SaveEZ-side block on Fairblock withdrawals.
 4. **Fees are mutable.** Fairblock can change transfer and withdrawal fees at any time. These are Fairblock's fees, not SaveEZ fees. SaveEZ adds no fee on private pay, and must show Fairblock's live fee before each withdrawal (the code already calls `getWithdrawalFeeQuote`).
 5. **Trust in the operator.** Balances and releases rest on the operator's callback, and the operator can rewrite account state (`syncAccountState`). An older docs page (`confidential-transfers/technical-overview.mdx`) says "IBC light-client verification", but the verified code shows a trusted `onlyOperator` role. Trust the code.
@@ -209,7 +264,7 @@ Suggested user copy (plain, no jargon): "Private pay is held by Fairblock, not y
 | Threat | Who | Impact | Mitigation or residual risk |
 | --- | --- | --- | --- |
 | Compromised or wrong operator key | Fairblock relayer, or whoever steals its key | Can approve withdrawals beyond an account's balance, draining the shared pool. Can rewrite balances (`syncAccountState`). Can stall every step | Not mitigable by SaveEZ. Ask Fairblock about key custody, monitoring and a cap. Advise users to keep only what they need in the private balance |
-| Malicious upgrade | Diamond owner (3 of 5 Safe on Arbitrum) | `diamondCut` can replace code and take pooled funds | Ask for a timelock and for the owner set on Robinhood Chain. Show users the warning in section 7 |
+| Malicious upgrade | Diamond owner (3 of 5 Safe on Arbitrum; a single key on Robinhood Chain) | `diamondCut` can replace code and take pooled funds | Ask for a timelock and for the owner set on Robinhood Chain. Show users the warning in section 7 |
 | Pause or ban | Diamond owner | Withdrawals blocked, with no escape hatch | Disclose. SaveEZ never adds its own block on exits |
 | FairyRing threshold collusion | FairyRing keypers | Can derive IBE keys and reveal amounts (the disclosure path) | Inherent to the design. Amounts only; funds cannot move this way |
 | Fairblock backend data | Fairblock | Sees sender, recipient, token and tx hash of each transfer (not amounts) | Disclose in the privacy notice |
@@ -249,6 +304,8 @@ API keys: none are needed for normal (non-anonymous) confidential transfers. Fai
 ---
 
 ## 10. Exact next steps
+
+> Update 3 December 2026: steps 2 (chain-aware constant, explicit address, CSP) are done for mainnet 4663 (section 0a). Fairblock is still not on testnet 46630, so step 3 cannot run there; the owner's mainnet smoke test (section 0b) replaces it. Step 5 still applies: the legal review and the owner's small real payment come first.
 
 1. **Owner:** contact Fairblock (https://build.fairblock.network/ or https://www.fairblock.network/contact) with the list in section 9. Ask for testnet 46630 first.
 2. **When a 46630 address exists, an engineer does this** (no UI page edits needed):

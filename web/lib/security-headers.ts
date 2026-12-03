@@ -1,6 +1,6 @@
 /**
  * HTTP security headers for every page and API route, used by next.config.ts.
- * Kept in its own file, importing only lib/network-config.ts (plain data, no imports), so it can be
+ * Kept in its own file, importing only lib/network-config.ts and lib/fairblock-config.ts (plain data, no imports), so it can be
  * unit tested (security-headers.test.ts) and loaded by next.config.ts. The network values are the
  * ones lib/network.ts uses (a test checks they agree).
  *
@@ -15,6 +15,7 @@
  * escaping (no dangerouslySetInnerHTML with user data).
  */
 
+import { FAIRBLOCK_CSP, fairblockFor } from "./fairblock-config.ts";
 import { NETWORKS, resolveNetworkKey } from "./network-config.ts";
 
 export type Header = { key: string; value: string };
@@ -96,12 +97,16 @@ export function contentSecurityPolicy({ isDev, rpcUrl, network, walletConnect = 
   // The selected network's public RPC and its Blockscout explorer (read only): mainnet's on a mainnet
   // build, the testnet's on a testnet build. Plus NEXT_PUBLIC_RPC_URL below (a paid RPC, or
   // http://127.0.0.1:8545 for a local fork in development).
-  // Fairblock (private pay) is not on Robinhood Chain, so its service is no longer allowed.
   const connect = new Set(["'self'", defaultRpcUrl(network), explorerApi(network)]);
+  // Private pay (Fairblock, lib/fairblock-config.ts) only where Fairblock is deployed: Robinhood Chain
+  // mainnet, not the testnet. Its SDK makes keys and proofs in WebAssembly ('wasm-unsafe-eval', no
+  // script origin) and reports each step to Fairblock's own record service (optional for the payment).
+  const fairblock = !!fairblockFor(selected(network).chainId);
   const rpc = originOf(rpcUrl);
   if (rpc) connect.add(rpc);
   if (isDev) connect.add("ws://localhost:*").add("ws://127.0.0.1:*");
   if (walletConnect) for (const h of WALLETCONNECT_CSP.connect) connect.add(h);
+  if (fairblock) for (const h of FAIRBLOCK_CSP.connect) connect.add(h);
   const wcFrames = walletConnect ? ` ${WALLETCONNECT_CSP.frame.join(" ")}` : "";
   const wcFonts = walletConnect ? ` ${WALLETCONNECT_CSP.font.join(" ")}` : "";
   const wcStyles = walletConnect ? ` ${WALLETCONNECT_CSP.style.join(" ")}` : "";
@@ -109,8 +114,9 @@ export function contentSecurityPolicy({ isDev, rpcUrl, network, walletConnect = 
   const directives = [
     "default-src 'self'",
     // No third-party script origin at all. 'unsafe-inline' remains for Next's inline bootstrap (see the top of this file).
-    // No 'wasm-unsafe-eval': it was only for the Fairblock proof engine, and private pay is off on Robinhood Chain.
-    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+    // 'wasm-unsafe-eval' only on a build where private pay runs (the Fairblock proof engine); it allows
+    // compiling WebAssembly, not JavaScript eval, and adds no script origin.
+    `script-src 'self' 'unsafe-inline'${fairblock ? " 'wasm-unsafe-eval'" : ""}${isDev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'unsafe-inline'${wcStyles}`,
     "img-src 'self' blob: data:",
     `font-src 'self'${wcFonts}`,

@@ -103,7 +103,7 @@
       <tr><td>Agent API and MCP</td><td>HTTP and MCP endpoints that return unsigned transactions</td><td><code>web/app/api/agent</code>, <code>web/app/mcp</code>, <code>web/lib/server/agent</code></td></tr>
       <tr><td>Streaks, XP, badges</td><td>Pure functions over on-chain state</td><td><code>web/lib/game.ts</code></td></tr>
       <tr><td>Who may use it</td><td>Country lists and the self-declaration text; the stored declaration; the server-side country check</td><td><code>web/lib/jurisdiction.ts</code>, <code>web/lib/attestation.ts</code>, <code>web/lib/server/geo.ts</code>, <code>/api/geo</code></td></tr>
-      <tr><td>Private pay (switched off)</td><td>Fairblock StableTrust SDK. Fairblock has no contract on Robinhood Chain, so it is off in code</td><td><code>web/lib/confidential.ts</code></td></tr>
+      <tr><td>Private pay (mainnet only)</td><td>Fairblock Stabletrust SDK with Fairblock's contract pinned for chain 4663. Off on the test network, where Fairblock has no contract</td><td><code>web/lib/confidential.ts</code>, <code>web/lib/fairblock-config.ts</code></td></tr>
     </tbody>
   </table></div>
 

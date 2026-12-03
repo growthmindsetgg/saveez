@@ -12,7 +12,9 @@ import {
   loadPrivateSplit,
   recordsCsv,
   savePrivateSplit,
+  fmtFairblockFee,
   toCents,
+  useFairblockFees,
   usePrivatePay,
   usePrivatePayWaiting,
   usePrivateRecords,
@@ -24,8 +26,9 @@ import { useTx, type Call } from "@/lib/useTx";
 import { BRAND } from "@/lib/brand";
 import { recordLabel } from "@/lib/payRecord";
 import { splitAmount, type Split } from "@/lib/split";
-import { CASH, NETWORK_NAME, IS_TESTNET } from "@/lib/network";
-import { PrivatePaySoon } from "@/components/private-payday";
+import { CASH, NETWORK_NAME } from "@/lib/network";
+import { withdrawShareFee } from "@/lib/private-pay";
+import { PrivatePayRisks, PrivatePaySoon } from "@/components/private-payday";
 
 type Rest = "keep" | "withdraw";
 type Step = "idle" | "collecting" | "buying" | "done";
@@ -37,9 +40,11 @@ type Repeat = "once" | "always";
  * 2. Wait for Fairblock to deliver it.
  * 3. Buy the chosen assets into the person's own vault (one-time buys, so no SaveEZ fee).
  * The rest can stay private, so the full salary never shows on chain.
+ * Collecting is an exit (to the person's own wallet) and is never blocked by the jurisdiction gate; the
+ * buys go through useTx and its gate like every other buy.
  */
 export function PrivateCollect(props: { p: Portfolio; address: string | undefined; canAct: boolean }) {
-  // Fairblock private pay is off on Robinhood Chain (lib/confidential.ts): nothing is read from it.
+  // Fairblock private pay runs only on Robinhood Chain mainnet (lib/private-pay.ts): on testnet nothing is read from it.
   if (!PRIVATE_PAY_AVAILABLE) return <PrivatePaySoon />;
   return <PrivateCollectInner {...props} />;
 }
@@ -55,6 +60,7 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
   const [repeat, setRepeat] = useState<Repeat>("once");
   const [saved, setSaved] = useState(false);
   const waiting = usePrivatePayWaiting(address);
+  const fees = useFairblockFees();
 
   // A saved "every payday" split fills the choices in, so collecting is one tap.
   useEffect(() => {
@@ -82,6 +88,9 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
   const names = preview.symbols.map((x) => posOf(x).asset.name);
   const namesText = names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const busy = !!pp.busy || step === "collecting" || step === "buying" || !canAct;
+  // Fairblock's withdrawal fee, shown before collecting: a share of the amount (taken from it) plus a fixed fee in ETH.
+  const f = fees.data;
+  const shareFee = f && toWithdraw > 0n ? withdrawShareFee(toWithdraw, f.withdrawPpm) : 0n;
 
   async function collectAndInvest() {
     if (toWithdraw === 0n) return;
@@ -130,9 +139,12 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
     <Card
       title="Private pay"
       tip="Your employer can pay you without the amount showing on chain. Only you can read it: it is decrypted in your browser. Collect it here and invest a share in the same step. Whatever you do not withdraw stays private."
-      badge={<Badge tone="grow">{IS_TESTNET ? "Test" : "Real"} on {NETWORK_NAME}</Badge>}
+      badge={<Badge tone="warn">New on {NETWORK_NAME}</Badge>}
     >
       <p className="text-caption text-muted">Confidential transfers by Fairblock. {CASH.symbol}.</p>
+      <div className="mt-4">
+        <PrivatePayRisks role="member" />
+      </div>
 
       {waiting.data && step === "idle" && (
         <div className="mt-4">
@@ -218,7 +230,29 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
                   );
                 })}
                 <Row label={rest === "keep" ? "Stays private" : "To your wallet"}>${fmtUsdc(restAmount)}</Row>
-                <Row label={`${BRAND.name} fee`}>None (one-time buy)</Row>
+                {toWithdraw > 0n && (
+                  <Row label="Fairblock fee" tip="Fairblock's own withdrawal fee: a small share of the amount, plus a fixed fee paid in ETH from your wallet. Gas comes on top.">
+                    {f ? (
+                      <>
+                        {fmtUsdc(shareFee)} {CASH.symbol} + {fmtFairblockFee(f.withdrawFixedFee, f.feeToken)}
+                      </>
+                    ) : (
+                      fees.isError ? (
+                        <button type="button" className="font-semibold text-brand-ink underline underline-offset-2" onClick={() => fees.refetch()}>
+                          Could not read. Try again
+                        </button>
+                      ) : (
+                        <span className="text-muted">Reading…</span>
+                      )
+                    )}
+                  </Row>
+                )}
+                {toWithdraw > 0n && f && (
+                  <Row label="Reaches your wallet">
+                    {fmtUsdc(toWithdraw - shareFee)} {CASH.symbol}
+                  </Row>
+                )}
+                <Row label={`${BRAND.name} fee`}>None</Row>
               </div>
               <div className="space-y-1 px-1 text-caption text-muted">
                 {repeat === "always" && (
@@ -229,10 +263,10 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
                     />
                   </p>
                 )}
-                <p>Fairblock takes a small fee on each withdrawal. Amounts that leave the private balance are visible on chain.</p>
+                <p>Amounts that leave the private balance are visible on chain. Keep a little ETH in your wallet for Fairblock&apos;s fee and gas.</p>
               </div>
 
-              <Button className="w-full sm:w-auto" disabled={busy || toWithdraw === 0n} onClick={collectAndInvest}>
+              <Button className="w-full sm:w-auto" disabled={busy || toWithdraw === 0n || !f} onClick={collectAndInvest}>
                 {investGross > 0n
                   ? `Collect and invest $${fmtUsdc(investGross)}${saved && repeat === "always" ? " as usual" : ""}`
                   : `Collect $${fmtUsdc(toWithdraw)} to my wallet`}
@@ -282,12 +316,15 @@ function PrivatePaySetupInner({ address, canAct }: { address: string | undefined
     return <p className="mt-3 text-caption text-grow">{pp.status === "confirming" ? "Private pay: Fairblock is confirming your account." : "Private pay is on: your employer can pay you privately."}</p>;
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-sunken px-4 py-3">
-      <p className="max-w-md text-caption text-muted">
-        <LabelTip
-          label="Turn on private pay now."
-          tip="Your employer can then pay you without the amount showing on chain. One signature and one transaction."
-        />
-      </p>
+      <div className="max-w-md space-y-1">
+        <p className="text-caption text-muted">
+          <LabelTip
+            label="Turn on private pay now."
+            tip="Your employer can then pay you without the amount showing on chain. One signature and one transaction."
+          />
+        </p>
+        <PrivatePayRisks role="member" compact />
+      </div>
       <Button size="sm" variant="secondary" disabled={!!pp.busy || !canAct} onClick={pp.turnOn}>
         {pp.busy ? "Check your wallet…" : "Turn on private pay"}
       </Button>
@@ -331,6 +368,7 @@ export function PrivateRecords({ address, role }: { address: string | undefined;
             <span>
               {recordLabel(r)}
               {r.name ? ` · ${r.name}` : ""}
+              {r.status === "failed" ? " · failed" : r.status === "sent" ? " · not confirmed yet" : ""}
               <span className="ml-2 text-caption text-muted">{new Date(r.at).toLocaleString()}</span>
             </span>
             <span className="tabular-nums">{r.amount} {CASH.symbol}</span>

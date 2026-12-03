@@ -2,7 +2,7 @@ import http from "node:http"; import { readFileSync, writeFileSync, existsSync }
 const KIT=resolve(import.meta.dirname); const OUT=process.argv[2]; const TYPE=process.argv[3]||'';
 const srv=http.createServer((q,s)=>{ if(q.method==='POST'&&q.url==='/save'){const b=[];q.on('data',d=>b.push(d));q.on('end',()=>{writeFileSync(OUT,Buffer.concat(b));s.end('ok');});return;}
   const p=join(KIT,decodeURIComponent(q.url.split('?')[0])); if(!p.startsWith(KIT)||!existsSync(p)){s.statusCode=404;return s.end();}
-  s.setHeader('content-type',{'.html':'text/html','.png':'image/png'}[extname(p)]||'application/octet-stream'); s.end(readFileSync(p)); });
+  s.setHeader('content-type',{'.html':'text/html','.png':'image/png','.js':'text/javascript','.mp4':'video/mp4'}[extname(p)]||'application/octet-stream'); s.end(readFileSync(p)); });
 await new Promise(r=>srv.listen(0,'127.0.0.1',r)); const port=srv.address().port;
 const DP=9900+Math.floor(Math.random()*90);
 const ch=spawn("C:/Program Files/Google/Chrome/Application/chrome.exe",["--headless=new",`--remote-debugging-port=${DP}`,`--user-data-dir=${join(tmpdir(),'saveez-encode-profile')}`,"--no-first-run","--disable-background-timer-throttling","--disable-renderer-backgrounding",`http://127.0.0.1:${port}/encode.html`],{stdio:'ignore'});
@@ -13,5 +13,5 @@ ws.addEventListener('message',m=>{const d=JSON.parse(m.data); if(d.id&&P.has(d.i
 const ev=e=>new Promise(r=>{const i=++id;P.set(i,r);ws.send(JSON.stringify({id:i,method:'Runtime.evaluate',params:{expression:e,awaitPromise:true,returnByValue:true}}));});
 await sleep(1500);
 console.log(JSON.stringify((await ev('probe()')).result));
-if(TYPE==='wc'){ const r=await ev('encode2(600,30)'); console.log(JSON.stringify(r.result||r)); } else if(TYPE){ const r=await ev(`encode(600,30,${JSON.stringify(TYPE)})`); console.log(JSON.stringify(r.result)); }
+if(TYPE==='check'){ const r=await ev(`checkAV(${JSON.stringify(OUT)})`); console.log(JSON.stringify(r.result||r)); } else if(TYPE==='av'){ const r=await ev('encode3(600,30)'); console.log(JSON.stringify(r.result||r)); } else if(TYPE==='wc'){ const r=await ev('encode2(600,30)'); console.log(JSON.stringify(r.result||r)); } else if(TYPE){ const r=await ev(`encode(600,30,${JSON.stringify(TYPE)})`); console.log(JSON.stringify(r.result)); }
 ws.close(); ch.kill(); srv.close(); process.exit(0);
