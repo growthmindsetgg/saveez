@@ -44,3 +44,24 @@ export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize
     className,
   );
 }
+
+/**
+ * The action in a card header or table bar ("Set a plan", "Borrow", "Manage", "Open Rewards"): a small
+ * satin secondary button with ink text and a chevron (globals.css .card-action), 44px tall on phones and
+ * 36px from sm up. Ink, not the link colour, so it reads as a control and never as violet text on dark.
+ */
+const CARD_BUTTON =
+  "press-flat face-secondary inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-md font-medium tracking-[-0.005em] text-ink min-h-11 sm:min-h-9 text-[14px] leading-5";
+// Built on its own (not on buttonClass "sm") so no two size or text classes compete in the cascade.
+export const cardActionClass = cx(CARD_BUTTON, "card-action gap-1.5 pl-3.5 pr-2.5");
+
+/**
+ * The same button for a card-header toggle that stays on the page ("See all badges", "Adjust"): no chevron,
+ * because the chevron means "goes somewhere".
+ */
+export const cardToggleClass = cx(CARD_BUTTON, "px-3.5");
+
+/** A quieter companion next to a card action ("Stress test" beside "Repay"): ghost, same height. */
+export const cardGhostClass = cx(
+  "press-flat inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-md px-3 font-medium tracking-[-0.005em] text-ink-soft hover:bg-hover hover:text-ink min-h-11 sm:min-h-9 text-[14px] leading-5",
+);

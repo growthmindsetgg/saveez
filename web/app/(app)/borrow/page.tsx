@@ -12,6 +12,7 @@ import { Suspense, useId, useState, type ReactNode } from "react";
 import { useViewer } from "@/components/providers";
 import { useAccountState } from "@/lib/useAccount";
 import { Badge, Button, Card, Field, FillAmount, Notice, PageHeader, ReviewPanel, Select, TxStatus, type ReviewItem } from "@/components/ui";
+import { cardActionClass } from "@/components/styles";
 import { EMERGENCY_SLIPPAGE_BPS, MIN_EMERGENCY_SLIPPAGE_BPS, emergencyRuleCall, emergencySlippageError, withdrawCall } from "@/lib/actions";
 import { ADDR, ASSETS, BORROWABLE, CASH, SIP_FEE_BPS, assetByToken, feeLabel } from "@/lib/contracts";
 import { amountProblem, fmtAsset, fmtHealth, fmtPct, fmtUsdc, parseAmount } from "@/lib/format";
@@ -231,7 +232,7 @@ function BorrowPageInner() {
         aside={
           <>
             <Badge>Variable rate</Badge>
-            <Link href="/risk" className="hit text-small font-medium text-brand-ink underline-offset-4 hover:underline">
+            <Link href="/risk" className={cardActionClass}>
               See the risks
             </Link>
           </>

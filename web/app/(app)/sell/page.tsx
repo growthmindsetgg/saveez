@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useId, useState } from "react";
 import { type ContractFunctionParameters } from "viem";
 import { useReadContracts } from "wagmi";
 import { LaunchingSoon } from "@/components/app/launching-soon";
@@ -53,6 +53,8 @@ import {
   holdingOf,
   isExpired,
   limitOrderCalls,
+  limitPriceAbove,
+  limitPriceInput,
   limitPriceLabel,
   limitPriceOfFeed,
   limitUsdcOut,
@@ -63,6 +65,7 @@ import {
   reservedBlock,
   setSellKeeperAllowedCall,
   setSellRouterCall,
+  TAKE_PROFIT_STEPS_BPS,
   vsPriceLabel,
   type Funding,
   type Holding,
@@ -699,6 +702,10 @@ function LimitSell({
   const vs = limitVsPriceBps(limitPrice, pos.price);
   const atLeast = limitUsdcOut(amount, limitPrice, asset.decimals);
   const lowLimit = vs !== undefined && vs <= 0;
+  // A limit above the price now is a take-profit order: it sells when the price reaches it.
+  const takeProfit = vs !== undefined && vs > 0;
+  const steps = TAKE_PROFIT_STEPS_BPS.map((bps) => ({ bps, price: limitPriceAbove(pos.price, bps) }));
+  const takeProfitLabelId = useId();
   const days = Number(expiry);
   const buttonReason = reason ?? (atMaxOrders ? `You have ${MAX_OPEN_ORDERS} open orders` : limitIssue ? "Fix your price" : limitPrice <= 0n ? "Enter your price" : undefined);
 
@@ -712,7 +719,7 @@ function LimitSell({
     {
       label: "Your price",
       value: limitPrice > 0n ? `$${fmtUsdc(limitPrice)} per share` : "-",
-      hint: limitPrice > 0n && vs !== undefined ? vsPriceLabel(vs).replace(/^./, (c) => c.toUpperCase()) : undefined,
+      hint: limitPrice > 0n && vs !== undefined ? (takeProfit ? `Take profit, ${vsPriceLabel(vs)}` : vsPriceLabel(vs).replace(/^./, (c) => c.toUpperCase())) : undefined,
     },
     {
       label: "You get at least",
@@ -756,11 +763,49 @@ function LimitSell({
             <FillAmount onFill={() => pos.price && setLimit(fmtUsdc(limitPriceOfFeed(pos.price)).replace(/,/g, ""))} label="Use the price now">
               ${fmtPrice(pos.price)}
             </FillAmount>
-            {limitPrice > 0n && vs !== undefined ? `. Yours is ${vsPriceLabel(vs)}.` : ""}
           </>
           )
         }
       />
+
+      {/* Take profit (owner request): a limit above the price now sells when the price gets there. Steps set
+          the price once; the line below follows the live price. No steps below the price: there is no stop
+          loss (SellRouter only sells at or above a minimum price). */}
+      <div>
+        <span id={takeProfitLabelId} className="mb-1.5 block text-small font-medium text-ink-soft">
+          Take profit: sell when the price rises by
+        </span>
+        <div className="flex flex-wrap gap-2" role="group" aria-labelledby={takeProfitLabelId}>
+          {steps.map(({ bps, price }) => (
+            <Chip
+              key={bps}
+              disabled={price === undefined}
+              active={price !== undefined && limitPrice === price}
+              aria-label={`${bps / 100}% above the price now`}
+              onClick={() => price !== undefined && setLimit(limitPriceInput(price))}
+              className="tabular-nums"
+            >
+              +{bps / 100}%
+            </Chip>
+          ))}
+        </div>
+        <p className="mt-2 text-small text-muted" aria-live="polite">
+          {limitIssue || limitPrice <= 0n || vs === undefined ? (
+            "Pick a step or type your own price."
+          ) : takeProfit ? (
+            <>
+              Sells when {asset.symbol} reaches <span className="figure text-ink">${fmtUsdc(limitPrice)}</span>,{" "}
+              <span className="font-medium text-grow">{vsPriceLabel(vs)}</span>.
+            </>
+          ) : vs === 0 ? (
+            "Your price is the same as the price now."
+          ) : (
+            <>
+              Your price is <span className="font-medium text-danger">{vsPriceLabel(vs)}</span>.
+            </>
+          )}
+        </p>
+      </div>
 
       <div>
         <span className="mb-1.5 block text-small font-medium text-ink-soft">Expires</span>
@@ -776,7 +821,14 @@ function LimitSell({
       <SlippagePicker value={slippage} onChange={setSlippage} />
 
       {/* Warnings only when they apply (audit SL-4). */}
-      {lowLimit && <Notice tone="warn">Your price is at or below the price now, so the order can fill right away at about the market price.</Notice>}
+      {lowLimit &&
+        (vs !== undefined && vs < 0 ? (
+          <Notice tone="warn">
+            <span className="font-semibold">This is not a stop loss.</span> Your price is below the price now, so this order can fill right away, at about the market price. It does not wait for the price to fall. To sell at the market price, use Sell now.
+          </Notice>
+        ) : (
+          <Notice tone="warn">Your price is the same as the price now, so the order can fill right away at about the market price.</Notice>
+        ))}
       {atLeast > 0n && keeperSkips(atLeast, pos.price ? assetValue(amount, pos.price, asset.decimals) : undefined) && (
         <Notice tone="warn">This order is worth less than 1 {CASH.symbol}, so the keeper will not fill it. Only you can, with Fill now.</Notice>
       )}
@@ -784,7 +836,7 @@ function LimitSell({
 
       <ReviewPanel title="Your order" items={items} />
       <Button size="lg" className="w-full" disabled={buttonReason !== undefined} onClick={() => onPlace(limitPrice)}>
-        {buttonReason ?? "Place order"}
+        {buttonReason ?? (takeProfit ? "Place take-profit order" : "Place order")}
       </Button>
     </div>
   );

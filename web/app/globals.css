@@ -267,9 +267,9 @@
     --cobalt: #3b56ff;
     --cobalt-strong: #5068ff;
     --on-cobalt: #ffffff;
-    --brand-ink: #9aa8ff;
+    --brand-ink: #78a0ff;
     --cobalt-soft: #1a1f45;
-    --focus: #9aa8ff;
+    --focus: #78a0ff;
 
     --rail: #080907;
     --rail-card: #141512;
@@ -297,13 +297,13 @@
     --zone-danger: #4a1d24;
     --zone-warn: #3d3018;
 
-    --data-1: #9aa8ff;
+    --data-1: #78a0ff;
     --data-2: #6f82ff;
     --data-3: #3b56ff;
     --data-4: #2a3bb0;
     --data-5: #1c2566;
     --data-empty: rgb(255 255 255 / 0.07);
-    --chart-area: rgb(154 168 255 / 0.14);
+    --chart-area: rgb(120 160 255 / 0.14);
     --chart-grid: rgb(255 255 255 / 0.06);
     --tooltip: #f3f4ef;
     --on-tooltip: #0f100d;
@@ -366,9 +366,9 @@
   --cobalt: #3b56ff;
   --cobalt-strong: #5068ff;
   --on-cobalt: #ffffff;
-  --brand-ink: #9aa8ff;
+  --brand-ink: #78a0ff;
   --cobalt-soft: #1a1f45;
-  --focus: #9aa8ff;
+  --focus: #78a0ff;
 
   --rail: #080907;
   --rail-card: #141512;
@@ -396,13 +396,13 @@
   --zone-danger: #4a1d24;
   --zone-warn: #3d3018;
 
-  --data-1: #9aa8ff;
+  --data-1: #78a0ff;
   --data-2: #6f82ff;
   --data-3: #3b56ff;
   --data-4: #2a3bb0;
   --data-5: #1c2566;
   --data-empty: rgb(255 255 255 / 0.07);
-  --chart-area: rgb(154 168 255 / 0.14);
+  --chart-area: rgb(120 160 255 / 0.14);
   --chart-grid: rgb(255 255 255 / 0.06);
   --tooltip: #f3f4ef;
   --on-tooltip: #0f100d;
@@ -886,6 +886,18 @@ summary {
 }
 .dtable .r {
   text-align: right;
+}
+/* A table inside a card that can be narrow (Portfolio Holdings): tighter cells until its @container
+   wrapper is 46rem wide, so the columns always fit inside the card. */
+.dtable.dtable-fit th,
+.dtable.dtable-fit td {
+  padding-inline: 12px;
+}
+@container (min-width: 46rem) {
+  .dtable.dtable-fit th,
+  .dtable.dtable-fit td {
+    padding-inline: 20px;
+  }
 }
 
 /* Info tips: a small (i) after a label. */
@@ -2123,7 +2135,7 @@ dialog.gift-sheet::backdrop {
   --danger: #ff7a85;
   --danger-soft: #2e1517;
   --sunken: #10110e;
-  --brand-ink: #9aa8ff;
+  --brand-ink: #78a0ff;
   color: var(--rail-ink);
   border: 0;
   background-color: var(--rail);
@@ -2470,4 +2482,17 @@ dialog.gift-sheet::backdrop {
   :root:not([data-theme="light"]) .theme-flip .theme-flip-moon {
     display: none;
   }
+}
+
+/* Card actions (components/styles.ts cardActionClass): the small button in a card header ("Set a plan",
+   "Borrow", "Manage", "Open Rewards"). A trailing chevron says "goes somewhere". 44px tall on phones. */
+.card-action::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  opacity: 0.55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
 }

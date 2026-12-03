@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BADGES, gameState, newlyEarned, type Badge, type GameInput } from "@/lib/game";
-import { cx } from "@/components/styles";
+import { cardActionClass, cx } from "@/components/styles";
 import { fireConfetti } from "./confetti";
 
 /*
@@ -331,7 +331,7 @@ export function ProgressSummary({
       <span className="hidden text-caption tabular-nums text-muted md:inline">
         {g.earned.length} of {BADGES.length} badges
       </span>
-      <Link href={href} className="hit ml-auto inline-flex items-center text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
+      <Link href={href} className={cx(cardActionClass, "ml-auto")}>
         {linkLabel}
       </Link>
     </section>

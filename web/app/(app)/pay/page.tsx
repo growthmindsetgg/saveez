@@ -1,5 +1,6 @@
 "use client";
 
+import { cardActionClass } from "@/components/styles";
 import { PrivateCollect, PrivateRecords } from "@/components/private-collect";
 import { useEffect, useState } from "react";
 import { isAddress, parseEventLogs, type ContractFunctionParameters } from "viem";
@@ -294,7 +295,7 @@ function PayInner() {
         title="Payday"
         lead="Claim your pay. Investing part of it is optional."
         aside={
-          <a href={guideHref("employees")} className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
+          <a href={guideHref("employees")} className={cardActionClass}>
             How payday works
           </a>
         }

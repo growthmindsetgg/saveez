@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decodeFunctionData, encodeFunctionData, type Abi } from "viem";
 import { sellRouterAbi, vaultAbi } from "./abis.ts";
+import { fmtUsdc, parseUsdc } from "./format.ts";
 import { ASSETS, SELL_ROUTER, type Address } from "./contracts.ts";
 import {
   EXPIRY_MARGIN_SECONDS,
@@ -15,6 +16,8 @@ import {
   holdingOf,
   keeperSkips,
   limitOrderCalls,
+  limitPriceAbove,
+  limitPriceInput,
   limitPriceLabel,
   limitUsdcOut,
   limitVsPriceBps,
@@ -28,6 +31,7 @@ import {
   reservedBlock,
   sellCall,
   setSellRouterCall,
+  TAKE_PROFIT_STEPS_BPS,
   unfundedOrders,
   walletOrderNeed,
   walletSellApproval,
@@ -289,4 +293,36 @@ test("limitPriceLabel rounds up to the cent (audit S-04)", () => {
   assert.equal(limitPriceLabel(1_234_567n), "1.24 USDG");
   assert.equal(limitPriceLabel(1_230_000n), "1.23 USDG");
   assert.equal(limitPriceLabel(1_234_000_000n), "1,234.00 USDG");
+});
+
+test("take-profit steps: only above the price, rounded half up to whole cents", () => {
+  assert.deepEqual([...TAKE_PROFIT_STEPS_BPS], [100, 200, 500, 1000, 2000]);
+  assert.ok(TAKE_PROFIT_STEPS_BPS.every((b) => b > 0), "no step at or below the price now (there is no stop loss)");
+  const p = 15_118_000_000n; // $151.18 (8 decimals)
+  assert.equal(limitPriceAbove(p, 500), 158_740_000n, "151.18 * 1.05 = 158.739 -> 158.74");
+  assert.equal(limitPriceAbove(p, 100), 152_690_000n, "151.18 * 1.01 = 152.6918 -> 152.69");
+  assert.equal(limitPriceAbove(p, 2000), 181_420_000n, "151.18 * 1.2 = 181.416 -> 181.42");
+  assert.equal(limitPriceAbove(100_500_000n, 0), 1_010_000n, "exactly half a cent rounds up: 1.005 -> 1.01");
+  assert.equal(limitPriceAbove(100_499_999n, 0), 1_000_000n, "just under half a cent rounds down");
+  assert.equal(limitPriceAbove(undefined, 500), undefined);
+  assert.equal(limitPriceAbove(0n, 500), undefined);
+  assert.equal(limitPriceAbove(p, -100), undefined, "never below the price");
+  assert.equal(limitPriceAbove(p, 1.5), undefined);
+});
+
+test("a take-profit step round-trips through the price field, so its chip lights up", () => {
+  for (const price8 of [15_118_000_000n, 123_456_789_012n, 99_999_999n, 73_340_000_000n, 1_000_000_000_000n]) {
+    for (const bps of TAKE_PROFIT_STEPS_BPS) {
+      const limit = limitPriceAbove(price8, bps)!;
+      assert.equal(limit % 10_000n, 0n, "whole cents");
+      const text = limitPriceInput(limit);
+      assert.ok(!text.includes(","), "no thousands commas in the field");
+      assert.equal(parseUsdc(text), limit, `${text} parses back`);
+      assert.equal(parseUsdc(fmtUsdc(limit).replace(/,/g, "")), limit, "same as the field's own formatting");
+      const vs = limitVsPriceBps(limit, price8)!;
+      assert.ok(vs > 0 && Math.abs(vs - bps) <= 5, `about ${bps} bps above, got ${vs}`);
+    }
+  }
+  assert.equal(limitPriceInput(1_234_500_000n), "1234.50");
+  assert.equal(limitPriceInput(0n), "");
 });

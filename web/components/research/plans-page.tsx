@@ -92,10 +92,6 @@ export function PlansPage() {
               );
             })}
           </ul>
-          <p className="max-w-[68ch] text-caption text-muted">
-            If payments are ever switched on, a plan would be paid with a small {CASH.symbol} transfer from your own wallet and checked on the server.
-            They stay off until the team decides on prices and a legal check is done.
-          </p>
         </>
       )}
 

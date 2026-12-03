@@ -99,7 +99,7 @@ export function PortfolioAnalysisView({ a, preview = false }: { a: PortfolioAnal
                 )}
               </div>
               {h.borrowing && (
-                <p className="mt-2 max-w-[68ch] text-caption text-ink-soft">
+                <p className="mt-2 text-caption text-ink-soft">
                   <span className="text-muted">Borrowing note: </span>
                   {h.borrowing.text}
                 </p>

@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { AssetIcon, Chip, Field, cx } from "@/components/ui";
+import { cardToggleClass } from "@/components/styles";
 import type { Asset } from "@/lib/contracts";
 import { readPercent } from "@/lib/money-input";
 import { MAX_SPLIT_ASSETS, nudgeWeight, toggleAsset, weightsOf, type Split } from "@/lib/split";
@@ -158,7 +159,7 @@ export function SplitPicker({
                 {chosen.length > 1 && (
                   <button
                     type="button"
-                    className="min-h-11 text-caption font-medium text-brand-ink underline-offset-4 hover:underline sm:min-h-9"
+                    className={cardToggleClass}
                     onClick={() => {
                       if (adjust) onChange({ ...value, weights: undefined });
                       setAdjust(!adjust);

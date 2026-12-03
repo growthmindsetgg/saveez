@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { cardActionClass } from "@/components/styles";
 import { PriceChart } from "@/components/price-chart";
 import { AssetSelect } from "@/components/asset-select";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
@@ -545,7 +546,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
         title="Invest"
         lead="Buy into your own vault, once or on a schedule."
         aside={
-          <a href={guideHref("individuals")} className="hit text-small font-medium text-brand-ink underline-offset-4 hover:underline">
+          <a href={guideHref("individuals")} className={cardActionClass}>
             How investing works
           </a>
         }

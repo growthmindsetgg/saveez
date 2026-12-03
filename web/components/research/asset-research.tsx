@@ -126,7 +126,7 @@ function ChartRead({ c, facts, at }: { c: ChartReadSection; facts: Fact[]; at: s
                     Invalidated at <span className="font-medium tabular-nums text-ink">{fmtUsd(p.invalidation)}</span>
                   </span>
                 </div>
-                <p className="mt-1 max-w-[68ch] text-small text-ink-soft">{p.detail}</p>
+                <p className="mt-1 text-small text-ink-soft">{p.detail}</p>
                 <p className="mt-0.5 text-caption text-faint">Confirmed {fmtTime(p.asOf)}</p>
               </li>
             ))}
@@ -201,7 +201,7 @@ function Scores({ assetId, report }: { assetId: string; report: WeeklyReport }) 
     <>
       {report.scorecard && (
         <div className="mb-6">
-          <h3 className="mb-2 text-subhead font-semibold text-ink">Last week&apos;s call, week of {fmtDate(report.scorecard.weekOf)}</h3>
+          <h3 className="mb-2 text-subhead font-semibold text-ink">{report.kind === "sample" ? "Last week’s call (sample)" : <>Last week&apos;s call, week of {fmtDate(report.scorecard.weekOf)}</>}</h3>
           <ScorecardTable card={report.scorecard} only={assetId} />
           <BrierLine figure={ownBrier(report, assetId)} scope={`Bull, base and bear probabilities of recent reports, ${universeAsset(assetId)?.name ?? assetId} only`} />
         </div>
@@ -213,7 +213,8 @@ function Scores({ assetId, report }: { assetId: string; report: WeeklyReport }) 
         <LoadError error={sc.error} />
       ) : (
         <>
-          {sc.from === "sample" && <p className="mb-3 text-caption text-warn">Sample scores for the demo, not a real track record.</p>}
+          {/* The sample report already has its banner at the top; this line is only for real reports beside sample scores. */}
+          {sc.from === "sample" && report.kind !== "sample" && <p className="mb-3 text-caption text-warn">Sample scores for the demo, not a real track record.</p>}
           {sc.data.scores.length === 0 ? (
             <Empty>No scored calls yet. The record starts with the first daily run.</Empty>
           ) : (
@@ -265,7 +266,7 @@ function Scores({ assetId, report }: { assetId: string; report: WeeklyReport }) 
           </div>
         </>
       )}
-      <p className="mt-4 max-w-[68ch] text-caption text-muted">
+      <p className="mt-4 text-caption text-muted">
         Every call is scored in code after 1 and 5 trading days, right or wrong, and all of them stay here. A change is the price move since the call, not a
         return anyone made. No claim is made that these views beat plain regular buying.
       </p>
@@ -311,7 +312,13 @@ function Section({ s, r, scores }: { s: WeeklyAssetSection; r: WeeklyReport; sco
         tip="General research for everyone who reads the report, never a personal instruction."
         meta={
           <>
-            From the report for the week of {fmtDate(r.weekOf)} · <AsOf at={r.generatedAt} label="written" />
+            {r.kind === "sample" ? (
+              "From the sample report. Not real research."
+            ) : (
+              <>
+                From the report for the week of {fmtDate(r.weekOf)} · <AsOf at={r.generatedAt} label="written" />
+              </>
+            )}
           </>
         }
       >
@@ -325,7 +332,7 @@ function Section({ s, r, scores }: { s: WeeklyAssetSection; r: WeeklyReport; sco
             {v.levels ? (
               <>
                 <LevelsRow levels={v.levels} at={r.generatedAt} />
-                <p className="mt-1.5 max-w-[68ch] text-caption text-muted">{v.levels.basis}</p>
+                <p className="mt-1.5 text-caption text-muted">{v.levels.basis}</p>
               </>
             ) : (
               <p className="text-small text-muted">No buy zone or invalidation this week: not enough price data.</p>
@@ -420,7 +427,7 @@ function Section({ s, r, scores }: { s: WeeklyAssetSection; r: WeeklyReport; sco
 
       <ReportSection id="ar-data" title="Data and facts">
         <ReportPart first title="Borrowing note" data dataTip="Computed in code from the lending market's liquidation limit (LLTV).">
-          <p className="max-w-[68ch] text-body text-ink">{s.borrowing.text}</p>
+          <p className="text-body text-ink">{s.borrowing.text}</p>
           {s.borrowing.examples.length > 0 && (
             <div className="mt-3 overflow-x-auto">
               <table className="dtable min-w-[24rem]">
@@ -506,7 +513,8 @@ export function AssetResearch({ assetId }: { assetId: string }) {
         aside={ok ? <ViewChip view={s.view.view} conviction={s.view.conviction} withTip /> : undefined}
       />
       <ResearchTabs />
-      <BetaBanner show={!r || r.beta} />
+      {/* The sample shows one banner only: the sample one. */}
+      <BetaBanner show={r ? r.beta && r.kind !== "sample" : w.status !== "loading"} />
       {w.status === "error" && <LoadError error={w.error} />}
       <SampleBanner show={r?.kind === "sample"} what="report" why={w.status === "ready" && w.from === "sample" ? w.why : undefined} />
       <UniverseWarning assetId={assetId} />

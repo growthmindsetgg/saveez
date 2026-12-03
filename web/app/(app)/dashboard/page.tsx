@@ -1,5 +1,6 @@
 "use client";
 
+import { cardActionClass, cardGhostClass } from "@/components/styles";
 import { PrivatePaySetup, PrivatePayWaiting } from "@/components/private-collect";
 import { GiftWaitingCard } from "@/components/gifts/gift-waiting";
 import { useGameInput } from "@/components/app/progress-card";
@@ -212,10 +213,11 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
   return (
     <Card
       title="Your account"
+      badge={account.role ? <Badge>{account.role === "individual" ? "Personal" : account.role === "owner" ? "Business owner" : "Team member"}</Badge> : undefined}
       action={
         account.role ? (
-          <Link href="/start" className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
-            {account.role === "individual" ? "Personal" : account.role === "owner" ? "Business owner" : "Team member"} · change
+          <Link href="/start" className={cardActionClass} aria-label="Change account type">
+            Change
           </Link>
         ) : undefined
       }
@@ -307,7 +309,7 @@ function PaydayPlanCard({ p, now }: { p: Portfolio; now: number }) {
     <Card
       title="Payday plan"
       action={
-        <Link href="/pay" className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
+        <Link href="/pay" className={cardActionClass}>
           {legs.length ? "Edit plan" : "Set a plan"}
         </Link>
       }
@@ -365,7 +367,7 @@ function RecurringCard({ p, now }: { p: Portfolio; now: number }) {
     <Card
       title="Recurring buys"
       action={
-        <Link href="/invest" className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
+        <Link href="/invest" className={cardActionClass}>
           {recurring.length ? "Manage" : "Start one"}
         </Link>
       }
@@ -456,13 +458,13 @@ function LoanCard({ p, health, available, rate, rateText }: { p: Portfolio; heal
     <Card
       title="Loan"
       action={
-        <span className="flex items-center gap-4">
+        <span className="flex items-center gap-2">
           {loans.length > 0 && (
-            <Link href="/risk" className="hit text-small font-medium text-muted hover:text-ink">
+            <Link href="/risk" className={cardGhostClass}>
               Stress test
             </Link>
           )}
-          <Link href={loans.length ? "/borrow?tab=repay" : "/borrow"} className="hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
+          <Link href={loans.length ? "/borrow?tab=repay" : "/borrow"} className={cardActionClass}>
             {loans.length ? "Repay" : "Borrow"}
           </Link>
         </span>
@@ -754,8 +756,12 @@ export default function DashboardPage() {
             label="Available to borrow"
             tip={`How much more ${CASH.symbol} you can borrow now, within your borrow limit.`}
             icon={<TileIcon d="M3 9.5 12 4.5l9 5M5.5 11v6M10 11v6M14 11v6M18.5 11v6M3.5 20h17" />}
-            value={money(basket.available)}
-            sub={`of $${fmtUsdc(totalsUnknown ? undefined : basket.limit > basket.debt ? basket.limit - basket.debt : 0n)} max`}
+            // Floored to the cent (Money rounds): "available" must never show more than can be borrowed, and
+            // it then matches the Loan card's figure.
+            value={money(basket.available - (basket.available % 10_000n))}
+            // Not "of $X max": `available` adds up each asset's own room, so with one asset over its limit it
+            // can be more than the combined limit minus the debt, and "$3.20 of $2.77 max" read as a bug.
+            sub={`Borrow limit $${fmtUsdc(totalsUnknown ? undefined : basket.limit)}`}
           />
         )}
       </section>
@@ -828,28 +834,31 @@ export default function DashboardPage() {
           </div>
         ) : (
           <>
-            {/* Desktop table */}
-            {/* Fits without sideways scroll from 1024px: the allocation column only shows on very wide screens
-                (the Allocation card beside or below carries the same numbers). */}
-            <div className="hidden lg:block">
-              <table className="dtable table-fixed">
+            {/* Desktop table. Columns are sized by the card, not the viewport (a container query): the card is
+                narrowest beside the Allocation card on wide screens, so a viewport breakpoint let the columns
+                spill past the card edge when zoomed out. Number columns have fixed widths that fit their
+                header and figures, the asset column takes the rest and truncates, the allocation column only
+                shows when the card is wide enough (the Allocation card carries the same numbers), and below
+                the table's minimum width it scrolls inside the card instead of overflowing it. */}
+            <div className="@container hidden overflow-x-auto lg:block">
+              <table className="dtable dtable-fit min-w-[32rem] table-fixed">
                 <thead>
                   <tr>
                     <th scope="col">Asset</th>
-                    <th scope="col" className="r w-[22%] 2xl:w-[16%]">
+                    <th scope="col" className="r w-[6.5rem] whitespace-nowrap @min-[46rem]:w-[7.5rem]">
                       Value
                     </th>
-                    <th scope="col" className="r w-[22%] 2xl:w-[16%]">
+                    <th scope="col" className="r w-[8.5rem] whitespace-nowrap @min-[46rem]:w-[9.75rem]">
                       <LabelTip
                         label="Vs money put in"
                         tip={`Value now against the ${CASH.symbol} you put into this asset, before fees. It is not a cost basis: what you put in never goes down, so assets you withdraw or sell show as a loss here.`}
                       />
                     </th>
-                    <th scope="col" className="r hidden w-[18%] 2xl:table-cell">
+                    <th scope="col" className="r hidden w-[10.5rem] whitespace-nowrap @min-[50rem]:table-cell">
                       <LabelTip label="Allocation" tip="Share of your vault's asset value." />
                     </th>
                     {showSplit && (
-                      <th scope="col" className="r w-[12%] 2xl:w-[9%]">
+                      <th scope="col" className="r w-[5.5rem] whitespace-nowrap @min-[46rem]:w-[6.75rem]">
                         <LabelTip label="Payday" tip="Share of each payday that buys this asset." />
                       </th>
                     )}
@@ -866,10 +875,18 @@ export default function DashboardPage() {
                             <AssetIcon asset={x.asset} size={32} />
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
-                                <span className="truncate font-medium text-ink">{x.asset.name}</span>
+                                <span className="truncate font-medium text-ink" title={x.asset.name}>
+                                  {x.asset.name}
+                                </span>
                                 {x.collateral > 0n && (
-                                  <span title="Backs your loan. You can't withdraw it past what the loan allows.">
-                                    <Badge>Collateral</Badge>
+                                  <span className="shrink-0" title="Backs your loan. You can't withdraw it past what the loan allows.">
+                                    {/* A narrow card gets the lock (as on phones), so the name keeps its room. */}
+                                    <span className="hidden @min-[46rem]:inline">
+                                      <Badge>Collateral</Badge>
+                                    </span>
+                                    <svg viewBox="0 0 24 24" className="h-4 w-4 text-muted @min-[46rem]:hidden" fill="none" stroke="currentColor" strokeWidth="2" role="img" aria-label="Collateral">
+                                      <path d="M6 11h12v9H6zM9 11V8a3 3 0 016 0v3" strokeLinecap="round" strokeLinejoin="round" />
+                                    </svg>
                                   </span>
                                 )}
                               </div>
@@ -891,13 +908,13 @@ export default function DashboardPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="r">
+                        <td className="r whitespace-nowrap">
                           <span className="figure text-ink">${fmtUsdc(x.value)}</span>
                         </td>
-                        <td className="r">
+                        <td className="r whitespace-nowrap">
                           <ReturnCell value={x.value} putIn={x.putIn} priced={x.price !== undefined} />
                         </td>
-                        <td className="r hidden 2xl:table-cell">
+                        <td className="r hidden @min-[50rem]:table-cell">
                           <div className="flex items-center justify-end gap-3">
                             <span className="h-1 w-16 overflow-hidden rounded-xs bg-sunken" aria-hidden>
                               <i className="block h-full bg-data-1" style={{ width: `${Math.min(100, share)}%` }} />

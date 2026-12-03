@@ -23,7 +23,7 @@ import { EXPLORER, type Asset } from "@/lib/contracts";
 import type { TxState } from "@/lib/useTx";
 import { SuccessCheck } from "./fx/game-ui";
 import { LearnMore } from "./learn-more";
-import { buttonClass, cx, type ButtonSize, type ButtonVariant } from "./styles";
+import { buttonClass, cardActionClass, cx, type ButtonSize, type ButtonVariant } from "./styles";
 
 // Class helpers live in a plain module so server components can call them too.
 export { buttonClass, cx, type ButtonSize, type ButtonVariant } from "./styles";
@@ -244,7 +244,7 @@ export function PageHeader({
         {crumb && <div className="mb-3 flex items-center gap-2 text-caption text-muted">{crumb}</div>}
         <h1 className="font-display text-display-2 text-ink">{title}</h1>
         {/* Balanced, so a short lead never leaves one word on its own line. */}
-        {lead && <p className="mt-2 max-w-[60ch] text-balance text-body text-muted">{lead}</p>}
+        {lead && <p className="mt-2 max-w-[90ch] text-pretty text-body text-muted">{lead}</p>}
       </div>
       {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
     </header>
@@ -309,7 +309,8 @@ export function Card({
             )}
             {badge}
           </div>
-          {action}
+          {/* ml-auto: if a narrow phone pushes the action onto its own line, it stays on the right. */}
+          {action && <div className="ml-auto flex max-w-full min-w-0 items-center">{action}</div>}
         </div>
       )}
       {children}
@@ -317,10 +318,9 @@ export function Card({
   );
 }
 
-/** The quiet text link used in card headers and table bars ("Edit plan", "Repay"). */
+/** The card-header action ("Edit plan", "Repay"), as the shared small button (styles.ts cardActionClass). */
 export function TextLink({ children, className = "" }: { children: ReactNode; className?: string }) {
-  // `hit` gives the small link text a 44px touch area on phones without changing its look.
-  return <span className={cx("hit text-small font-medium text-brand-ink hover:underline hover:underline-offset-4", className)}>{children}</span>;
+  return <span className={cx(cardActionClass, className)}>{children}</span>;
 }
 
 /* ------------------------------------------------------------------------------------------------

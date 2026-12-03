@@ -942,8 +942,12 @@ Recorded while landing steps 1 to 4. Everything not listed here follows the spec
 17. **Dashboard.** The old hero card became the KPI row (6.6). The hero tile spans two columns, so the row
     uses a 5-column grid at xl when "Available to borrow" exists and 4 otherwise. The action buttons (one
     primary, "Start a SIP") moved into the page header. Holdings and Allocation sit side by side from xl;
-    the Allocation column of the holdings table only shows from 2xl (1536px), because the donut beside it
-    carries the same numbers, which also lets the table fit at 1024 to 1279px without sideways scroll.
+    the holdings table sizes its columns by the card's own width (a container query), not the viewport,
+    because the card is narrowest beside the donut on wide screens (about 580 to 770px). The Allocation
+    column only shows when the card is at least 50rem wide (in practice the one-column layout, where the
+    donut is below), cells tighten to 12px and Collateral becomes a lock icon under 46rem, and below the
+    table's minimum width it scrolls inside the card. (December 2026: the old 2xl breakpoint let the
+    columns spill past the card when the browser was zoomed out.)
 18. **Plan dot grid uses SipRouter's lifetime `runsDone`** for the asset (that is the only "done" integer on
     chain), so after a replaced or ended plan the dots count every recurring buy of that asset. The sentence
     under the dots says "N of M buys" with the same numbers, so text and picture always agree.

@@ -16,7 +16,6 @@ import type {
 import {
   BETA_LABEL,
   CERTAINTY_LABEL,
-  RESEARCH_DISCLAIMER,
   VIEW_LABEL,
   isDisplayable,
 } from "@/lib/research/types";
@@ -149,16 +148,15 @@ export function SampleBanner({
   return (
     <div
       role="status"
-      className="flex items-start gap-2.5 rounded-lg border border-current/20 bg-warn-soft px-3.5 py-3 text-small text-warn"
+      className="flex flex-col items-start gap-1.5 sm:flex-row sm:gap-2.5 rounded-lg border border-current/20 bg-warn-soft px-3.5 py-3 text-small text-warn"
     >
       <Badge tone="warn">Sample data</Badge>
       {children ? (
         <span>{children}</span>
       ) : (
         <span>
-          This {what} is hand-made demo data, not a real report. Prices in it
-          are sample numbers, not market prices, and every level, pattern
-          and event is made up for the demo.{why ? ` ${why}` : ""}
+          This {what} is an example to show the layout. Every number, date and
+          event in it is made up. The first real report comes out on a Monday.{why ? ` ${why}` : ""}
         </span>
       )}
     </div>
@@ -171,7 +169,7 @@ export function BetaBanner({ show = true }: { show?: boolean }) {
   return (
     <div
       role="note"
-      className="flex items-start gap-2.5 rounded-lg border border-line bg-sunken px-3.5 py-3 text-small text-ink-soft"
+      className="flex flex-col items-start gap-1.5 sm:flex-row sm:gap-2.5 rounded-lg border border-line bg-sunken px-3.5 py-3 text-small text-ink-soft"
     >
       <Badge>Beta</Badge>
       <span>
@@ -181,14 +179,21 @@ export function BetaBanner({ show = true }: { show?: boolean }) {
   );
 }
 
+/**
+ * The research page's one disclaimer line. Short on purpose, but it keeps every point that must stay
+ * visible: not advice, AI parts are marked, past calls can be wrong and tokenized assets can lose
+ * value, and no offer to US persons or restricted countries. (The longer shared wording,
+ * RESEARCH_DISCLAIMER in lib/research/types.ts, is still used by the API and agents.)
+ */
+export const RESEARCH_PAGE_DISCLAIMER = [
+  "Research only, not financial advice.",
+  "AI-written parts are marked. Past calls can be wrong and tokenized assets can lose value. Robinhood stock tokens are not offered to US persons or in restricted countries.",
+] as const;
+
 export function Disclaimer({ className = "" }: { className?: string }) {
   return (
-    <p className={cx("max-w-[68ch] text-caption text-muted", className)}>
-      {/* The shared wording, with its first sentence picked out. */}
-      <span className="font-medium text-warn">
-        {RESEARCH_DISCLAIMER.split(". ")[0]}.
-      </span>{" "}
-      {RESEARCH_DISCLAIMER.split(". ").slice(1).join(". ")}
+    <p className={cx("text-caption text-muted", className)}>
+      <span className="font-medium text-warn">{RESEARCH_PAGE_DISCLAIMER[0]}</span> {RESEARCH_PAGE_DISCLAIMER[1]}
     </p>
   );
 }
@@ -526,7 +531,7 @@ export function ReasonList({
       {items.map((r, i) => (
         <li key={i} className="py-3 first:pt-0 last:pb-0">
           {/* Body text at a readable measure, like a printed research note. */}
-          <p className="max-w-[68ch] text-body text-ink">{r.text}</p>
+          <p className="text-body text-ink">{r.text}</p>
           <CitedFacts ids={r.factIds} facts={facts} />
         </li>
       ))}

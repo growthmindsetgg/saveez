@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { BadgeGrid, BadgeIcon, BadgeTile, LevelChip, StreakFlame, XpBar, XpInfoLink, gameState } from "@/components/fx/game-ui";
 import { Card } from "@/components/ui";
+import { cardToggleClass } from "@/components/styles";
 import { BADGES, streakFor, type GameInput } from "@/lib/game";
 import { useGifts } from "@/lib/gifts/useGifts";
 import { STATUS } from "@/lib/gifts/status";
@@ -91,7 +92,7 @@ export function ProgressCard({ input }: { input: GameInput }) {
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((o) => !o)}
-          className="hit text-small font-medium text-brand-ink underline-offset-4 hover:underline"
+          className={cardToggleClass}
         >
           {open ? "Show less" : "See all badges"}
         </button>

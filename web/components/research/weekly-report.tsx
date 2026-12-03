@@ -170,7 +170,7 @@ export function BrierLine({ figure, scope }: { figure: unknown; scope: string })
       <p className="mt-1.5 text-caption text-muted">
         {scope}, {figure.calls} scored weekly calls.
       </p>
-      <p className="mt-1 max-w-[68ch] text-caption text-muted">{BRIER_TIP}</p>
+      <p className="mt-1 text-caption text-muted">{BRIER_TIP}</p>
     </div>
   );
 }
@@ -248,12 +248,18 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
         ai
         meta={
           <>
-            Week of {fmtDate(r.weekOf)} · <AsOf at={r.generatedAt} label="Written" />
+            {sample ? (
+              "Sample layout"
+            ) : (
+              <>
+                Week of {fmtDate(r.weekOf)} · <AsOf at={r.generatedAt} label="Written" />
+              </>
+            )}
           </>
         }
       >
         <Card>
-          <p className="max-w-[68ch] text-subhead font-normal text-ink">{r.market.summary}</p>
+          <p className="text-subhead font-normal text-ink">{r.market.summary}</p>
           {r.market.developments.length > 0 && (
             <div className="mt-5 border-t border-line pt-4">
               <ReasonList items={r.market.developments} facts={facts} />
@@ -290,7 +296,7 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
               {[...r.ideas.ranked]
                 .sort((a, b) => a.rank - b.rank)
                 .map((idea) => (
-                  <li key={`${idea.rank}-${idea.assetId}`} className="py-4 first:pt-0 last:pb-0">
+                  <li key={`${idea.rank}-${idea.assetId}`} className="py-3 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <span className="w-6 shrink-0 text-small font-semibold tabular-nums text-muted">
                         <span className="sr-only">Rank </span>
@@ -305,19 +311,19 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
                     <div className="mt-2 grid gap-2 sm:pl-[34px]">
                       {idea.reasons.map((x, i) => (
                         <div key={i}>
-                          <p className="max-w-[68ch] text-body text-ink">{x.text}</p>
+                          <p className="text-body text-ink">{x.text}</p>
                           <CitedFacts ids={x.factIds} facts={facts} />
                         </div>
                       ))}
                       <div>
-                        <p className="max-w-[68ch] text-body text-ink-soft">
+                        <p className="text-body text-ink-soft">
                           <span className="text-muted">Depends on: </span>
                           {idea.dependsOn.text}
                         </p>
                         <CitedFacts ids={idea.dependsOn.factIds} facts={facts} />
                       </div>
                       <div>
-                        <p className="max-w-[68ch] text-body text-ink-soft">
+                        <p className="text-body text-ink-soft">
                           <span className="text-muted">Main risk: </span>
                           {idea.mainRisk.text}
                         </p>
@@ -331,7 +337,7 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
           {r.ideas.exampleSplits.length > 0 && (
             <div className="mt-6 border-t border-line pt-5">
               <h3 className="text-subhead font-semibold text-ink">Example splits</h3>
-              <p className="mb-3 mt-1 max-w-[68ch] text-small text-muted">
+              <p className="mb-3 mt-1 text-small text-muted">
                 General examples of how a cautious and a growth-minded investor might spread money across these assets. Not an order for anyone.
               </p>
               <div className="grid gap-3 md:grid-cols-2">
@@ -355,23 +361,24 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
           <Card>
             <ol className="divide-y divide-line-soft">
               {r.wrongAbout.map((w, i) => (
-                <li key={i} className="py-4 first:pt-0 last:pb-0">
-                  <div className="flex items-start gap-2.5">
-                    <span aria-hidden className="w-6 shrink-0 text-small font-semibold tabular-nums text-muted">
-                      {i + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="max-w-[68ch] text-body text-ink">{w.text}</p>
+                <li key={i} className="flex items-start gap-2.5 py-3 first:pt-0 last:pb-0">
+                  <span aria-hidden className="w-6 shrink-0 pt-px text-small font-semibold tabular-nums text-muted">
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-body text-ink">{w.text}</p>
+                    {/* One row under the sentence: the assets it affects, then the sources toggle. The opened list drops to its own full-width line. */}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-caption text-muted [&>details]:mt-0 [&>details[open]]:basis-full">
                       {w.assetIds.length > 0 && (
-                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted">
+                        <span className="inline-flex flex-wrap items-center gap-x-2">
                           <span>Affects</span>
                           {w.assetIds.map((id) => (
-                            <Link key={id} href={`/research/${id}`} className="inline-flex min-h-11 items-center gap-1 text-ink-soft hover:text-ink hover:underline sm:min-h-0">
+                            <Link key={id} href={`/research/${id}`} className="inline-flex min-h-11 items-center gap-1 text-ink-soft hover:text-ink hover:underline sm:min-h-8">
                               <ResearchAssetIcon assetId={id} size={16} />
                               {assetName(id)}
                             </Link>
                           ))}
-                        </p>
+                        </span>
                       )}
                       <CitedFacts ids={w.factIds} facts={facts} />
                     </div>
@@ -388,7 +395,7 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
         title="Last week's scorecard"
         data
         tip="Every view from last week's report and what happened, worked out in code. Wrong calls stay visible."
-        meta={r.scorecard ? <>Views from the week of {fmtDate(r.scorecard.weekOf)}</> : undefined}
+        meta={r.scorecard && !sample ? <>Views from the week of {fmtDate(r.scorecard.weekOf)}</> : undefined}
       >
         <Card>
           {r.scorecard ? (
@@ -396,7 +403,7 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
               <ScorecardTable card={r.scorecard} />
               <div className="mt-6 border-t border-line pt-5">
                 <h3 className="mb-1 text-subhead font-semibold text-ink">Calibration so far</h3>
-                <p className="mb-3 max-w-[68ch] text-small text-muted">How often calls at each conviction level came true. Higher conviction should come true more often.</p>
+                <p className="mb-3 text-small text-muted">How often calls at each conviction level came true. Higher conviction should come true more often.</p>
                 <Calibration rows={r.scorecard.calibration} />
                 <BrierLine figure={r.scorecard.brier} scope="Bull, base and bear probabilities of recent reports, all assets" />
               </div>
@@ -407,11 +414,6 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
         </Card>
       </ReportSection>
 
-      <p className="max-w-[68ch] text-caption text-muted">
-        AI-written sections are marked. Written by {r.model.editor}, analysis by {r.model.analysts}. Risk review: {r.review.removedClaims} unsupported
-        claims removed, {r.review.sentBack} sections sent back. Run {r.runId}
-        {sample ? " (sample)" : ""}.
-      </p>
     </>
   );
 }
@@ -426,10 +428,11 @@ export function WeeklyReportPage() {
       <PageHeader
         title="Research"
         lead={`The Monday report on the most traded stocks and ETFs on ${BRAND.name}. Open one for its chart read and scenarios.`}
-        aside={r ? <Badge tone="neutral">Week of {fmtDate(r.weekOf)}</Badge> : undefined}
+        aside={r && r.kind !== "sample" ? <Badge tone="neutral">Week of {fmtDate(r.weekOf)}</Badge> : undefined}
       />
       <ResearchTabs />
-      <BetaBanner show={!r || r.beta} />
+      {/* The sample shows one banner only: the sample one. */}
+      <BetaBanner show={r ? r.beta && r.kind !== "sample" : w.status !== "loading"} />
       {w.status === "error" && <LoadError error={w.error} />}
       <SampleBanner show={r?.kind === "sample"} what="report" why={ready && w.from === "sample" ? w.why : undefined} />
 
@@ -446,13 +449,6 @@ export function WeeklyReportPage() {
       ) : null}
 
       <Disclaimer />
-      <p className="text-caption text-muted">
-        Reviewers:{" "}
-        <Link href="/research/review" className="hit underline underline-offset-2 hover:text-ink">
-          daily notes and grading
-        </Link>{" "}
-        (internal while testing).
-      </p>
     </>
   );
 }

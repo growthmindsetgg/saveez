@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import type { RefPrice, RouterId, RouterQuote, StockAggregate } from "@/lib/server/aggregator/types";
 import { Badge, Button, Card, LabelTip, Notice, Stat, buttonClass, cx } from "@/components/ui";
+import { cardActionClass } from "@/components/styles";
 import { fetchMarket } from "./api";
 import { BuyPanel } from "./buy-panel";
 import { BuyOffNotice, Change, ImpactValue, LiquidityMeter, Premium, Sources, TierBadge } from "./bits";
@@ -302,7 +303,7 @@ function Detail({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
           <InvestCard m={m} primary={!buyLive} />
           {buyEnabled ? <BuyPanel ticker={m.ticker} buyEnabled={buyEnabled} buyable={m.token.buyable} /> : <BuyOffNotice />}
           {held && (
-            <Link href={`/sell?asset=${held.symbol}`} className="hit block text-center text-small font-medium text-brand-ink underline-offset-4 hover:underline">
+            <Link href={`/sell?asset=${held.symbol}`} className={cx(cardActionClass, "w-full")}>
               Hold {held.symbol} in {BRAND.name}? Sell it
             </Link>
           )}

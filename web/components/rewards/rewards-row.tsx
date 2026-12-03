@@ -1,5 +1,6 @@
 "use client";
 
+import { cardActionClass } from "@/components/styles";
 import Link from "next/link";
 import { useMemo } from "react";
 import { BadgeIcon, LevelChip, gameState, streakLine } from "@/components/fx/game-ui";
@@ -65,7 +66,7 @@ export function RewardsRow({ input, className = "" }: { input: GameInput; classN
           This week: <span className="text-ink">{(w.thisWeek?.points ?? 0).toLocaleString("en-US")}</span> {w.network.testnet ? "test points" : "points"}
         </span>
       )}
-      <Link href="/points" className="hit ml-auto inline-flex items-center text-small font-medium text-brand-ink hover:underline hover:underline-offset-4">
+      <Link href="/points" className={cx(cardActionClass, "ml-auto")}>
         Open Rewards
       </Link>
     </section>

@@ -239,6 +239,33 @@ export function vsPriceLabel(bps: number | undefined): string {
   return `${pct}% ${bps > 0 ? "above" : "below"} the price now`;
 }
 
+/**
+ * Take-profit steps on the Limit sell form, in basis points above the price now (+1%, +2%, +5%, +10%, +20%).
+ * Only steps above the price: SellRouter sells at or above a minimum price, so an order below the price now
+ * can fill right away (at the next check) at about the market price. There is no stop loss (that would need
+ * a contract change or a keeper-side trigger, an owner decision).
+ */
+export const TAKE_PROFIT_STEPS_BPS = [100, 200, 500, 1000, 2000] as const;
+
+/**
+ * The limit price `bps` above a feed price (8 decimals), in cash base units (6 decimals) per whole token,
+ * rounded half up to whole cents so the price field shows exactly what is sent. Undefined without a price.
+ */
+export function limitPriceAbove(price8: bigint | undefined, bps: number): bigint | undefined {
+  if (!price8 || price8 <= 0n || !Number.isInteger(bps) || bps < 0) return undefined;
+  // price8 / 1e6 is cents; times (1 + bps / 10_000); then half up to whole cents.
+  const scaled = price8 * BigInt(10_000 + bps); // cents * 1e10
+  const cents = (scaled + 5_000_000_000n) / 10_000_000_000n;
+  return cents * 10_000n;
+}
+
+/** The price field's text for a limit price: "1234.50" (no thousands commas, two decimals). */
+export function limitPriceInput(limitPrice: bigint): string {
+  if (limitPrice <= 0n) return "";
+  const cents = (limitPrice + 5_000n) / 10_000n;
+  return `${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
+}
+
 /** `pct` percent of a balance (100 gives exactly the balance, so nothing is left behind by rounding). */
 export function amountOfPercent(balance: bigint, pct: number): bigint {
   if (!Number.isFinite(pct) || pct <= 0 || balance <= 0n) return 0n;

@@ -20,6 +20,7 @@ import { GiftBadge } from "./gifts/gift-waiting";
 import { useViewer } from "./providers";
 import { ThemeButton, ThemeToggle } from "./theme";
 import { Button, cx } from "./ui";
+import { cardActionClass } from "./styles";
 import { SiteNotices } from "./site-notices";
 import { ConnectButton, pickerJustCancelled, SwitchWalletButton, useDisconnectAll } from "./wallet/connect-button";
 
@@ -957,7 +958,7 @@ function SetupNotice() {
   return (
     <div role="note" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-sunken px-4 py-2.5">
       <p className="min-w-0 text-small text-ink">Finish setting up your account to invest. Selling, repaying, withdrawing and claiming pay work without it.</p>
-      <Link href="/start" className="shrink-0 text-small font-medium text-brand-ink underline underline-offset-2">
+      <Link href="/start" className={cardActionClass}>
         Finish setup
       </Link>
     </div>

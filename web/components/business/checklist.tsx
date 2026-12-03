@@ -1,6 +1,7 @@
 "use client";
 
 import { cx } from "@/components/ui";
+import { cardActionClass, cardGhostClass } from "@/components/styles";
 import type { ChecklistStep } from "@/lib/business";
 
 function Tick() {
@@ -78,7 +79,7 @@ export function BusinessChecklist({
                   <button
                     type="button"
                     onClick={() => onGo(s.id)}
-                    className="hit mt-1 text-caption font-semibold text-brand-ink underline underline-offset-2"
+                    className={isNext ? cx(cardActionClass, "mt-2") : cx(cardGhostClass, "card-action -ml-3 mt-1 gap-1.5 pr-2.5")}
                   >
                     {isNext ? "Do this now" : "Go there"}
                     <span className="sr-only">: {s.title}</span>

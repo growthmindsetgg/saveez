@@ -104,7 +104,7 @@ function NoteCard({ n, enabled }: { n: ResearchNote; enabled: boolean }) {
               {n.model.escalated ? `, escalated to ${n.model.escalated}` : ""}
             </span>
           </div>
-          <p className="mt-2 max-w-[68ch] text-body text-ink">{n.summary}</p>
+          <p className="mt-2 text-body text-ink">{n.summary}</p>
           {n.levels && (
             <div className="mt-2">
               <LevelsRow levels={n.levels} compact at={n.dataAsOf} />
