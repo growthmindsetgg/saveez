@@ -457,7 +457,7 @@
    "kind": "stock",
    "address": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
    "decimals": 18,
-   "tier": "borrow",
+   "tier": "buy-once",
    "uiMultiplier": 1,
    "feed": {
     "address": "0xA3a468A452940B7D6b69991207B508c609a98Ef2",

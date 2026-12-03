@@ -8,7 +8,7 @@ import { TESTNET_TICKERS } from "./contracts.ts";
 
 const DIR = fileURLToPath(new URL("../public/logos/", import.meta.url));
 const TICKERS = new Set((tokens.tokens as { symbol: string }[]).map((t) => t.symbol));
-/** The 22 vault assets (tier sip or borrow). */
+/** The 21 vault assets (tier sip or borrow). */
 const VAULT = (tokens.tokens as { symbol: string; tier: string }[]).filter((t) => t.tier === "sip" || t.tier === "borrow").map((t) => t.symbol);
 
 test("every logo in the manifest is a file in public/logos, small, and keyed on a real Robinhood ticker", () => {
@@ -50,8 +50,8 @@ test("PNG logos are real 96 by 96 PNGs", () => {
   }
 });
 
-test("all 22 vault assets and all testnet tokens have a real logo", () => {
-  assert.equal(VAULT.length, 22);
+test("all 21 vault assets and all testnet tokens have a real logo", () => {
+  assert.equal(VAULT.length, 21);
   for (const t of [...VAULT, ...TESTNET_TICKERS]) assert.ok(logoSrc(t), `${t} has no logo`);
 });
 

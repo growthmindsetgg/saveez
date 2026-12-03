@@ -66,7 +66,7 @@ Working tree note: `git status --short` shows an untracked `broadcast/DeployRobi
 | D6 | Accept the contract-level open items | **Owner decision** | Write down acceptance of: no sequencer feed (D-C-15), permanent keeper key (D-C-02), fail-closed `oraclePaused()` check, double multiplier in the SPCX/GOOGL/AAPL Morpho oracle (D-C-10), borrow fee skippable at Morpho (D-C-09). | `docs/SECURITY-AUDIT.md`, "Recommendations, before mainnet deployment" item 1 |
 | D8 | Keeper daily send cap (can change later, a Vercel setting) | **Owner decision** | `KEEPER_MAX_TX_PER_DAY`, default 500, 25 to 5,000. Once reached, the keeper stops for the rest of the UTC day for everything: buys, paydays, order fills and gift refunds (people can still run their own). Size it for the expected plans and paydays; about 500 sends at today's gas is well under 0.01 ETH. | `web/lib/server/keeper.ts` `maxTxPerDay`; `docs/LAUNCH.md` 7.1 |
 | D9 | Keeper chain-stall threshold and status page (can change later) | **Owner or team decision** | Keep the 5-minute default or set `KEEPER_MAX_BLOCK_AGE_SECONDS=60` (the checklist's "about 60 seconds"; lower means more skipped runs on a quiet chain). The bot does not read Robinhood's status page: decide who watches it and when the cron is switched off. | `web/lib/server/keeper.ts` `maxBlockAgeSeconds`; checklist G |
-| D7 | Asset list | **Done** (fixed in the script) | 22 assets, 5 borrowable (NVDA, SPY, SPCX, GOOGL, AAPL). Adding one later needs a new deployment. | `script/DeployRobinhood.s.sol` `assetList()`; `docs/MAINNET.md` |
+| D7 | Asset list | **Done** (fixed in the script) | 21 assets, 5 borrowable (NVDA, SPY, SPCX, GOOGL, AAPL). COIN was dropped on 3 Dec 2026 (owner decision) after the deploy dry run failed with `COIN: pool too thin in range` (about 704 USDG in range against the 1,000 USDG minimum); the depth check was not lowered. Adding one later needs a new deployment. | `script/DeployRobinhood.s.sol` `assetList()`; `docs/MAINNET.md` |
 
 ---
 
@@ -87,7 +87,7 @@ Working tree note: `git status --short` shows an untracked `broadcast/DeployRobi
 | 3.11 | Verify source on Blockscout | **Not done** (owner). The Blockscout flags have **never been tried** against this explorer | `docs/MAINNET.md` step 5 (`--verify --verifier blockscout --verifier-url https://robinhoodchain.blockscout.com/api/`); Sourcify or the website as fallback |
 | 3.12 | Check every contract has code and both `keeper()` calls print your keeper | **Not done** (owner) | `cast code` and `cast call ... "keeper()(address)"` lines in `docs/MAINNET.md` step 6 |
 | 3.13 | Copy the record and regenerate ABIs | **Not done** (owner) | `forge build` then `python web/scripts/gen-abis.py`. It copies `deployments/robinhood.json` to `web/lib/deployments/robinhood.json` and refuses a file unless `chainId` is 4663 and every token, feed and pool address is unchanged (`web/scripts/gen-abis.py:43-59`). Then `cd web; npm test` |
-| 3.14 | Production build for mainnet on this PC | **Not done** (owner) | `$env:NEXT_PUBLIC_NETWORK = "robinhood"`, `$env:NEXT_PUBLIC_SITE_URL = "https://yourdomain.com"`, `npm run build` (`docs/LAUNCH.md` 3.1) |
+| 3.14 | Production build for mainnet on this PC | **Not done** (owner) | `$env:NEXT_PUBLIC_NETWORK = "robinhood"`, `$env:NEXT_PUBLIC_SITE_URL = "https://saveez.app"`, `npm run build` (`docs/LAUNCH.md` 3.1) |
 | 3.15 | Commit and tag the addresses | **Not done** (owner) | `docs/LAUNCH.md` 3.1 (`mainnet-addresses` branch, tag `mainnet-v1`) |
 | 3.16 | Empty the deployer | **Not done** (owner). Real money, cannot be undone | `docs/LAUNCH.md` 3.2 |
 
@@ -105,7 +105,8 @@ Costs (gas is paid in ETH on Robinhood Chain):
 | Item | Status | Evidence |
 |---|---|---|
 | Web build switched to mainnet with `NEXT_PUBLIC_NETWORK=robinhood` (Production only; unset means testnet, any other value stops the build) | **Not done** (owner, in Vercel) | `web/lib/network-config.ts`; `docs/LAUNCH.md` 4.1 and 4.3 |
-| `NEXT_PUBLIC_SITE_URL` set (production build refuses without it) | **Not done** (owner) | `docs/LAUNCH.md` 4.3; audit A-12 |
+| Custom domain `saveez.app` (registered at Namecheap, DNS on Namecheap BasicDNS: A `@` and CNAME `www` to Vercel; `www.saveez.app` redirects 308 to the apex; HTTPS certificate issued) | **Done** (3 December 2026, on the testnet build) | Vercel project `saveez`, Domains; `https://saveez.app` answers 200 |
+| `NEXT_PUBLIC_SITE_URL` set (production build refuses without it) | **Done** for Production: `https://saveez.app`, with `SITE_DOMAIN=saveez.app` (3 December 2026). Sign-in messages must now name saveez.app, so sign-in works on saveez.app, not on saveez-sand.vercel.app | `docs/LAUNCH.md` 4.3; audit A-12 |
 | Vercel Production env: `NEXT_PUBLIC_RPC_URL` (browser key), `ROBINHOOD_RPC_URL` and `KEEPER_RPC_URL` (server keys, `eth_simulateV1`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET` (32+ characters), `SITE_DOMAIN`, `CRON_SECRET`, `KEEPER_PRIVATE_KEY`, chat key and `CHAT_*` budgets | **Not done** (owner) | `docs/LAUNCH.md` 4.3; template `web/.env.production.example` |
 | Left unset in Production: `NEXT_PUBLIC_MARKETS_BUY`, `GEO_ALLOW_UNKNOWN`, `GEO_TEST_COUNTRY`, `NEXT_PUBLIC_DEV_ACCOUNT`, research flags | **Owner decision** (recommended: unset) | `docs/LAUNCH.md` 4.3 |
 | Previews stay on testnet, no keeper key, no production database, behind Standard Protection | **Not done** (owner) | `docs/LAUNCH.md` 4.3, 4.5 |
@@ -150,7 +151,7 @@ Nothing has run on Robinhood Chain mainnet. The real contracts have never receiv
 | Area | Tested where | Gap |
 |---|---|---|
 | Deploy script with every provenance check | Mainnet **fork** (passes today) | Never run against the live chain with your keystore (your dry run) |
-| Real Uniswap v3 pools, real Chainlink feeds, real Robinhood tokens, real Morpho markets, Steakhouse vault | Mainnet **fork** (buys of all 22 assets, borrow and repay on the 5 markets, 30-day earn, sells, sandwich matrix) | Fork tests give stale weekend feeds a fresh timestamp; live trading-day behaviour and real keeper timing are untested |
+| Real Uniswap v3 pools, real Chainlink feeds, real Robinhood tokens, real Morpho markets, Steakhouse vault | Mainnet **fork** (buys of all 21 assets, borrow and repay on the 5 markets, 30-day earn, sells, sandwich matrix) | Fork tests give stale weekend feeds a fresh timestamp; live trading-day behaviour and real keeper timing are untested |
 | Web app against real contracts | **Testnet** 46630 uses SaveEZ's own test tokens, settable test feeds, a test exchange (not Uniswap) and fixture Morpho. The repo also documents click-testing on a local anvil fork of mainnet (`CLAUDE.md`, "Local fork") | No record found in this review of a full app run against a mainnet fork with the current code; never against live mainnet |
 | Keeper bot | Unit tests (`web/lib/server/keeper.test.ts`, `keeper-run.test.ts`, `web/lib/audit/keeper-starvation.test.ts`); fork tests drive keeper-style calls directly | The route itself (paging, lock row in Supabase, stall guard) has not run against a live database or chain; never on mainnet. Run it once on testnet with a staging database (item J) |
 | Blockscout verification flags | Never tried | Fallbacks listed in `docs/MAINNET.md` step 5 |

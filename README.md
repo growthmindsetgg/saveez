@@ -2,11 +2,11 @@
 
 Stock SIPs, made ez.
 
-SaveEZ makes recurring investing (a SIP, or systematic investment plan) easy for anyone. Pick Robinhood stock and ETF tokens on Robinhood Chain, set a small buy that repeats, and hold everything in a vault that only you control. Everything is counted in USDG, a digital dollar issued by Paxos. 22 stock and ETF tokens can go in a vault, the Markets page compares all 205 Robinhood tokens, and AI agents can prepare (never sign) transactions through an agent API.
+SaveEZ makes recurring investing (a SIP, or systematic investment plan) easy for anyone. Pick Robinhood stock and ETF tokens on Robinhood Chain, set a small buy that repeats, and hold everything in a vault that only you control. Everything is counted in USDG, a digital dollar issued by Paxos. 21 stock and ETF tokens can go in a vault, the Markets page compares all 205 Robinhood tokens, and AI agents can prepare (never sign) transactions through an agent API.
 
 **SaveEZ is an independent project. It is not affiliated with, endorsed by or sponsored by Robinhood or Paxos.** "Robinhood" and the token names belong to their owners and are used only to say which tokens SaveEZ works with.
 
-App: https://saveez.app (placeholder domain: change it in `docs-site/build.mjs` and anywhere you publish before going live).
+App: https://saveez.app (live now with the Robinhood Chain testnet build, test money only; it switches to mainnet after the mainnet deployment).
 
 ## Status, honestly
 
@@ -19,7 +19,7 @@ App: https://saveez.app (placeholder domain: change it in `docs-site/build.mjs` 
 ## Features
 
 - **Recurring buys (SIPs).** Buy once (free) or set one recurring plan per asset from your own wallet: any amount from 1 USDG, weekly or every 2 or 4 weeks, for 1 to 520 buys. The plan ends by itself after the last buy. Only you, the SaveEZ trigger bot (unless you switch it off) or a helper wallet you approve can run a due buy. A buy the bot runs fills at most 1% below the Chainlink price after the pool fee (the keeper slippage cap, set at deployment), even if your plan allows more. A buy can run until half an interval after its slot; after that it is skipped, not caught up. Automatic buys wait while a token's price is stale or Robinhood has flagged it with `oraclePaused()`.
-- **22 assets.** The Robinhood stock and ETF tokens that have a verified Chainlink price feed and a Uniswap v3 USDG pool with at least $50k: NVDA, SPY, SPCX, MSTR, QQQ, META, CRCL, GOOGL, TSLA, USO, COIN, AAPL, MU, AMZN, AMD, PLTR, INTC, MSFT, GME, SLV, SGOV and DELL. No crypto.
+- **21 assets.** The Robinhood stock and ETF tokens that have a verified Chainlink price feed and a Uniswap v3 USDG pool with at least $50k and enough in-range depth: NVDA, SPY, SPCX, MSTR, QQQ, META, CRCL, GOOGL, TSLA, USO, AAPL, MU, AMZN, AMD, PLTR, INTC, MSFT, GME, SLV, SGOV and DELL. No crypto. Coinbase (COIN) was dropped on 3 Dec 2026 because its pool was too thin in range; it stays on Markets.
 - **Markets.** The Markets page (`/markets`) lists all 205 Robinhood tokens with Chainlink reference prices, market data from HoodScan and quotes from several DEX routers. "Buy at best price" builds a checked, price-protected buy through KyberSwap or Velora. It is switched off until `NEXT_PUBLIC_MARKETS_BUY=1`.
 - **Your own vault.** One ownerless vault contract per person. No admin or owner function can move funds out. Idle USDG in the vault can earn interest in the Steakhouse USDG vault (a Morpho Vault V2).
 - **Payday investing for businesses.** A business funds a USDG treasury and pays its team once or on a schedule (at most once a day). Each team member claims to any wallet and can send a share of each payday into assets, once or every payday. Missed paydays are skipped.
@@ -140,7 +140,7 @@ Local contract tests (real Morpho code, local mock tokens and feeds):
 
     forge test
 
-Fork tests on a private copy of Robinhood Chain mainnet (deploys SaveEZ with the real deploy logic, buys all 22 assets through the real pools, borrows and repays on the five Morpho markets, earns in the Steakhouse vault, checks that a sandwich attempt is refused, that the keeper slippage cap and the `oraclePaused()` refusal work on real pools, and that a look-alike token is refused at deployment; costs nothing):
+Fork tests on a private copy of Robinhood Chain mainnet (deploys SaveEZ with the real deploy logic, buys all 21 assets through the real pools, borrows and repays on the five Morpho markets, earns in the Steakhouse vault, checks that a sandwich attempt is refused, that the keeper slippage cap and the `oraclePaused()` refusal work on real pools, and that a look-alike token is refused at deployment; costs nothing):
 
     $env:FOUNDRY_PROFILE="fork"; forge test; $env:FOUNDRY_PROFILE=$null
 
@@ -185,7 +185,7 @@ Known limits:
 - **No sequencer uptime feed.** Chainlink publishes none for Robinhood Chain, so the contracts cannot tell when the chain was just down. The trigger bot should skip runs when Robinhood's status page reports trouble.
 - **Thin lending markets.** The five Morpho markets are about 88 to 90% borrowed, so large loans can fail. Three of them (SPCX, GOOGL, AAPL) use a custom oracle that stops pricing when the feed is very old and counts the dividend multiplier twice (it values collateral about 0.02% to 0.11% above SaveEZ's price, growing slowly).
 - **"Buy at best price" stays off** until the KyberSwap router's source on Robinhood Chain has been verified (it could not be read) and a small real buy has been tested.
-- Each asset is bought from one Uniswap v3 pool; a 10,000 USDG buy costs 0.2% to 6% in price impact depending on the asset.
+- Each asset is bought from one Uniswap v3 pool; a 10,000 USDG buy costs 0.2% to about 5% in price impact depending on the asset.
 - There is no sell route yet. People withdraw tokens to their own wallet and sell elsewhere.
 - The keeper address is fixed at deployment. If its key is lost, people can still run their own buys or approve another executor. If it leaks, the thief can make keeper-run buys worse by at most the keeper slippage cap (plus the pool fee and any oracle-to-pool gap) per due buy until people switch the keeper off; the default bot cannot be replaced without a new deployment.
 - A vault has one owner key and no recovery.

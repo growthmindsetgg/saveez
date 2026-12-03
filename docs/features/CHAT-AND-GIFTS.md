@@ -2,7 +2,7 @@
 
 Status: both features are built. The chat assistant is in the app, and GiftBox is part of the Robinhood Chain deployment (`script/DeployRobinhood.s.sol`), which has not been run yet. This document is the design they were built from: the chat assistant with signed action cards, and gift boxes holding one stock, a mix, a surprise mix or a research pick. Section 4 has the one-paragraph product summary.
 
-> Written for Base. On 29 November 2026 SaveEZ moved to Robinhood Chain (chain id 4663): the cash token is USDG (Global Dollar by Paxos, 6 decimals), the assets are 22 Robinhood stock and ETF tokens, buys go through one Uniswap v3 pool per asset (`UniswapV3SwapAdapter`), and there is no hosted test network and no mock token (development runs on a local anvil fork of mainnet). Function and field names that say `usdc` were kept so the ABIs did not change; on Robinhood Chain they mean USDG. The text below is updated where the old wording became wrong.
+> Written for Base. On 29 November 2026 SaveEZ moved to Robinhood Chain (chain id 4663): the cash token is USDG (Global Dollar by Paxos, 6 decimals), the assets are 21 Robinhood stock and ETF tokens (22 until COIN was dropped on 3 Dec 2026), buys go through one Uniswap v3 pool per asset (`UniswapV3SwapAdapter`), and there is no hosted test network and no mock token (development runs on a local anvil fork of mainnet). Function and field names that say `usdc` were kept so the ABIs did not change; on Robinhood Chain they mean USDG. The text below is updated where the old wording became wrong.
 
 ---
 
@@ -120,7 +120,7 @@ Box types the sender picks:
 | **Surprise** | a random mix of 2 to 4 assets with random ratios | the app, when sending. The sender can choose not to see it, so it is a surprise for both |
 | **SaveEZ research pick** | the mix (or the single top asset) from the latest approved Monday report, chosen **at the moment the box is opened**, so it follows the newest research | the research, at opening time |
 
-Any of the 22 SaveEZ assets can go in a box, including invest-only ones such as Tesla. The research pick uses only the researched assets (NVIDIA, Apple, Alphabet and the S&P 500 ETF, `web/lib/research/universe.ts`).
+Any of the 21 SaveEZ assets can go in a box, including invest-only ones such as Tesla. The research pick uses only the researched assets (NVIDIA, Apple, Alphabet and the S&P 500 ETF, `web/lib/research/universe.ts`).
 
 ### 2.2 The key design choice: the box holds USDG and buys when it is opened
 

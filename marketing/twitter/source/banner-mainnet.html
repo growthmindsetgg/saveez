@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+body{width:1500px;height:500px}
+.stage{width:1500px;height:500px}
+.field{position:absolute;left:836px;top:22px;grid-template-columns:repeat(32,12px);gap:9px;
+  -webkit-mask-image:radial-gradient(62% 60% at 55% 50%, #000 30%, transparent 85%);}
+.field .dot{width:12px;height:12px}
+.copy{position:absolute;left:150px;top:96px;width:700px}
+.chip{height:34px;padding:0 15px 0 13px;font-size:15px}
+h1{margin-top:20px;font-size:64px;line-height:1.02;font-weight:600;letter-spacing:-0.03em;color:var(--rail-ink)}
+p.sub{margin-top:14px;font-size:23px;line-height:1.38;color:var(--rail-muted);letter-spacing:-0.005em;max-width:520px}
+p.sub b{color:var(--rail-ink-soft);font-weight:500}
+.cap{position:absolute;left:1046px;top:318px;font-size:15px;color:var(--rail-muted);letter-spacing:.01em}
+.cap b{color:var(--rail-ink-soft);font-weight:500}
+</style></head><body><div class="stage">
+<div class="dots field" id="field"></div>
+<div class="copy">
+  <span class="chip"><i style="background:var(--cobalt)"></i>Now live on mainnet</span>
+  <h1>Stock SIPs, made ez.</h1>
+  <p class="sub">Invest a fixed amount on a schedule.<br><b>Hold it in a vault only you control.</b></p>
+</div>
+</div>
+<script>
+const f=document.getElementById('field'); const cols=32, rows=22, litRow=10, lit=19;
+for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const d=document.createElement('div');d.className='dot'+(r===litRow&&c<lit?' on':'')+(r===litRow&&c===lit?' next':'');f.appendChild(d);}
+window.renderAt=()=>{};
+</script></body></html>

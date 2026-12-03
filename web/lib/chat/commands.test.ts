@@ -86,10 +86,10 @@ test("tickers: $nvda, NVDA and GOOG resolve to vault assets; other tickers, old 
   assert.equal((intentOf(parse("/buy $GOOG 5")).params as { asset: string }).asset, "GOOGL");
   assert.equal((intentOf(parse("/buy spy 5")).params as { asset: string }).asset, "SPY");
   // Not a vault asset (another Robinhood token, or nothing at all): say so and point to Markets.
-  errorOf(parse("/buy $XYZ 5"), /^\$XYZ is not one of SaveEZ's 22 vault assets\. Type \$ to see them\. Other Robinhood tokens are on the Markets page\.$/);
-  errorOf(parse("/buy $NFLX 5"), /NFLX is not one of SaveEZ's 22 vault assets.*Markets page/);
+  errorOf(parse("/buy $XYZ 5"), /^\$XYZ is not one of SaveEZ's 21 vault assets\. Type \$ to see them\. Other Robinhood tokens are on the Markets page\.$/);
+  errorOf(parse("/buy $NFLX 5"), /NFLX is not one of SaveEZ's 21 vault assets.*Markets page/);
   // The old app symbols (mNVDA, mcbBTC) are gone.
-  for (const t of ["mNVDA", "$mnvda", "$cbBTC", "$WETH", "GOLD"]) errorOf(parse(`/buy ${t} 5`), /not one of SaveEZ's 22 vault assets/);
+  for (const t of ["mNVDA", "$mnvda", "$cbBTC", "$WETH", "GOLD"]) errorOf(parse(`/buy ${t} 5`), /not one of SaveEZ's 21 vault assets/);
   // Cyrillic A at the end of NVDA.
   errorOf(parse("/buy $NVDА 5"), /plain letters/);
   errorOf(parse("$NVDА", { held: [], info: info() }), /plain letters/);
@@ -103,7 +103,7 @@ test("tickers: $nvda, NVDA and GOOG resolve to vault assets; other tickers, old 
   assert.equal(symbolOfTicker("USDC"), null);
   assert.equal(symbolOfTicker("NFLX"), null);
   assert.equal(symbolOfTicker("NВDA"), null);
-  assert.equal(notVaultAsset("amzn x"), "That is not one of SaveEZ's 22 vault assets. Type $ to see them. Other Robinhood tokens are on the Markets page.");
+  assert.equal(notVaultAsset("amzn x"), "That is not one of SaveEZ's 21 vault assets. Type $ to see them. Other Robinhood tokens are on the Markets page.");
 });
 
 test("every command's happy path is an intent that passes parseAction", () => {
@@ -188,7 +188,7 @@ test("info commands: /balance, /positions, /portfolio, /help, $NVDA and /borrow 
   // Without balances loaded, info views say so instead of showing zeros.
   errorOf(parse("/balance"), /loading/);
   errorOf(parse("$NVDA"), /loading/);
-  errorOf(parse("$XYZ", c), /\$XYZ is not one of SaveEZ's 22 vault assets.*Markets page/);
+  errorOf(parse("$XYZ", c), /\$XYZ is not one of SaveEZ's 21 vault assets.*Markets page/);
   errorOf(parse("$NFLX", c), /Markets page/);
   errorOf(parse(`$${C}`, c), /cash/);
   errorOf(parse("$USDC", c), new RegExp(`no USDC on SaveEZ.*${C}`));

@@ -183,7 +183,7 @@ echo
 echo "b. Find Apple and the best price across venues (works before launch too)"
 get list /api/agent/list_assets
 check list "list_assets lists AAPL with its accepted spellings" 'd.ok && d.assets.some(a => a.ticker === "AAPL" && a.accepts.includes("$AAPL"))'
-check list "list_assets: 22 Robinhood tokens, cash token USDG, launch status" "d.count === 22 && d.cashToken.symbol === 'USDG' && d.cashToken.decimals === 6 && d.contractsDeployed === ($DEPLOYED)"
+check list "list_assets: 21 Robinhood tokens, cash token USDG, launch status" "d.count === 21 && d.cashToken.symbol === 'USDG' && d.cashToken.decimals === 6 && d.contractsDeployed === ($DEPLOYED)"
 get srch "/api/agent/search_markets?query=apple"
 check srch "search_markets(apple) finds AAPL" 'd.ok && d.saveezAssets.length === 1 && d.saveezAssets[0].ticker === "AAPL"'
 get quote "/api/agent/get_quote?ticker=apple&usdg=25"

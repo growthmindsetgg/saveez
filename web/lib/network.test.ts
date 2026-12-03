@@ -30,13 +30,29 @@ import { RESEARCH_PAYMENTS_ON } from "./research/access/pay.ts";
 const robinhood = process.env.SAVEEZ_TEST_DEPLOYMENT === "1" ? robinhoodTest : robinhoodReal;
 const m = robinhood as Record<string, unknown>;
 
+/**
+ * The SaveEZ side of the record: the contracts the deploy script creates and the three wallets it records.
+ * Everything else (Robinhood tokens, feeds, pools, markets, protocol addresses) must be identical.
+ */
+const SAVEEZ_KEY = /^(sipRouter|sellRouter|payroll|vaultFactory|vaultImplementation|giftBox|priceGuard|priceAdapter|swapAdapter|yieldAdapter|deployer|feeRecipient|keeper|[A-Z]+LendingAdapter)$/;
+
 test("the test deployment differs from the real one only in SaveEZ contract addresses", () => {
   const real = robinhoodReal as Record<string, unknown>;
   const fake = robinhoodTest as Record<string, unknown>;
   assert.deepEqual(Object.keys(fake).sort(), Object.keys(real).sort());
   for (const k of Object.keys(real)) {
-    if (real[k] === "") assert.match(String(fake[k]), /^0x[0-9a-f]{40}$/, `${k} gets a placeholder`);
-    else assert.deepEqual(fake[k], real[k], `${k} is unchanged`);
+    if (real[k] === "" || (SAVEEZ_KEY.test(k) && real[k] !== fake[k])) {
+      assert.ok(SAVEEZ_KEY.test(k) || real[k] === "", `${k} may only differ if it is a SaveEZ address`);
+      assert.match(String(fake[k]), /^0x[0-9a-f]{40}$/, `${k} gets a placeholder`);
+    } else assert.deepEqual(fake[k], real[k], `${k} is unchanged`);
+  }
+});
+
+test("mainnet is deployed: every SaveEZ contract in the real record has an address (3 Dec 2026)", () => {
+  const real = robinhoodReal as Record<string, unknown>;
+  for (const k of ["sipRouter", "sellRouter", "payroll", "vaultFactory", "vaultImplementation", "giftBox", "priceGuard", "priceAdapter", "swapAdapter", "yieldAdapter"]) {
+    assert.match(String(real[k]), /^0x[0-9a-fA-F]{40}$/, `${k} is deployed`);
+    assert.notEqual(String(real[k]).toLowerCase(), "0x0000000000000000000000000000000000000000", `${k} is not zero`);
   }
 });
 type SourceAsset = { symbol: string; token: string; tier: string; decimals: number; kind: string; feed: { address: string }; v3Pool: { address: string } | null; morphoMarket: { id: string; usable: boolean; lltvWad: string } | null };
@@ -112,8 +128,8 @@ test("contracts.ts loads robinhood.json and keeps its exported API", () => {
   assert.equal(contracts.MAX_UINT, (1n << 256n) - 1n);
 });
 
-test("the assets are exactly the 22 Robinhood SIP tokens, 18 decimals, matching the source of truth", () => {
-  assert.equal(SIP.length, 22);
+test("the assets are exactly the 21 Robinhood SIP tokens, 18 decimals, matching the source of truth", () => {
+  assert.equal(SIP.length, 21);
   assert.deepEqual(contracts.ASSETS.map((a) => a.symbol).sort(), SIP.map((a) => a.symbol).sort());
   assert.deepEqual(m.assetSymbols, contracts.ASSETS.map((a) => a.symbol), "no asset is dropped for missing details");
   for (const a of contracts.ASSETS) {
@@ -131,7 +147,7 @@ test("the assets are exactly the 22 Robinhood SIP tokens, 18 decimals, matching 
   }
   assert.equal(contracts.assetByToken(SIP.find((a) => a.symbol === "AAPL")!.token.toLowerCase())?.symbol, "AAPL");
   assert.equal(contracts.assetBySymbol("nvda")?.name, "NVIDIA");
-  for (const bad of ["AAPLc", "cbBTC", "WETH", "PAXG", "mAAPL"]) assert.equal(contracts.assetBySymbol(bad), undefined, bad);
+  for (const bad of ["AAPLc", "cbBTC", "WETH", "PAXG", "mAAPL", "COIN"]) assert.equal(contracts.assetBySymbol(bad), undefined, bad);
 });
 
 test("only NVDA, SPY, SPCX, GOOGL and AAPL have a (usable) Morpho market", () => {

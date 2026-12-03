@@ -281,7 +281,9 @@ test("D-W-10 contracts.ts never imports the test deployment; outside the test ru
     ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./lib/test-env.ts", "--input-type=module", "-e", 'const m = await import("./lib/contracts.ts"); console.log(JSON.stringify(m.DEPLOYMENT.sipRouter))'],
     { env, encoding: "utf8" },
   );
-  assert.equal(JSON.parse(out.trim().split("\n").pop()!), "");
+  const realRecord = JSON.parse(readFileSync(new URL("../../deployments/robinhood.json", import.meta.url), "utf8")) as { sipRouter: string };
+  assert.equal(JSON.parse(out.trim().split("\n").pop()!), realRecord.sipRouter);
+  assert.notEqual(realRecord.sipRouter.toLowerCase(), "0x9b6296489089469aeab70238ad0fe62b79861e35", "the real record is not the test one");
 });
 
 /* D-W-11: third-party revert text is never shown as is. */

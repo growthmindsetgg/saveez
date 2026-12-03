@@ -12,7 +12,7 @@ SaveEZ runs on **Robinhood Chain** (chain id 4663, hex `0x1237`), gas in ETH. Ev
 
 Every response names the network: `{"network": {"key": "robinhood", "name": "Robinhood Chain", "chainId": 4663, "mainnet": true, "explorer": "https://robinhoodchain.blockscout.com", "cashToken": "USDG"}}`.
 
-- SaveEZ buys **22** Robinhood stock and ETF tokens (tier `sip` or `borrow` in `docs/robinhood-assets.json`), by plain ticker: NVDA, SPY, SPCX, MSTR, QQQ, META, CRCL, GOOGL, TSLA, USO, COIN, AAPL, MU, AMZN, AMD, PLTR, INTC, MSFT, GME, SLV, SGOV, DELL. Borrowing goes through existing Morpho markets and is limited to NVDA, SPY, SPCX, GOOGL and AAPL (the only ones with a market holding real money). The loan tools are `prepare_borrow`, `prepare_repay`, `prepare_lock` and `prepare_rebalance`.
+- SaveEZ buys **21** Robinhood stock and ETF tokens (tier `sip` or `borrow` in `docs/robinhood-assets.json`), by plain ticker: NVDA, SPY, SPCX, MSTR, QQQ, META, CRCL, GOOGL, TSLA, USO, AAPL, MU, AMZN, AMD, PLTR, INTC, MSFT, GME, SLV, SGOV, DELL. `list_assets` returns the live list and `count`. Borrowing goes through existing Morpho markets and is limited to NVDA, SPY, SPCX, GOOGL and AAPL (the only ones with a market holding real money). The loan tools are `prepare_borrow`, `prepare_repay`, `prepare_lock` and `prepare_rebalance`.
 - Market data (`search_markets`, `get_quote`, `get_stock_aggregate`, `/md/markets`) covers all **205** Robinhood stock and ETF tokens on the chain, priced across venues with Chainlink reference prices (`web/lib/server/aggregator`). Tokens SaveEZ does not buy are compare only.
 - Crypto (BTC, ETH, ...) is not offered and is refused with a fixed explanation.
 
@@ -101,7 +101,7 @@ Caching (security audit A-08): `next.config.ts` asks for `Vary: Accept` on the H
 
 | Tool | Kind | Input | Use it for |
 | --- | --- | --- | --- |
-| `list_assets` | read | `{}` | The 22 tokens SaveEZ buys, accepted spellings, the cash token, limits, fees, launch status, who may buy. No network calls. |
+| `list_assets` | read | `{}` | The tokens SaveEZ buys (21), accepted spellings, the cash token, limits, fees, launch status, who may buy. No network calls. |
 | `search_markets` | read | `{ query? }` | Find a stock or ETF by name or ticker; market data for all 205 Robinhood tokens. An empty query lists everything. |
 | `get_quote` | read | `{ ticker, usdg? }` (default 100) | Best price across venues with the Chainlink reference, plus the SaveEZ buy estimate once live, with one `answer` sentence. Any Robinhood ticker works (non-SaveEZ tokens: market data only). |
 | `get_stock_aggregate` | read | `{ ticker, sizesUsd? }` | Full detail for one Robinhood token: every venue's price for each trade size, liquidity, impact, best route, with a compact `summary` first. |
@@ -268,7 +268,7 @@ Against a local production build (`npm run build; npm start`), the country check
 
 ## Raising the isitagentready score after deploy
 
-Status (scan of https://saveez-sand.vercel.app, 2 December 2026, all checks on): **92, Level 5 (Agent-Native)**. Every scored check passes except DNS-AID (Discoverability 3/4); Content 1/1, Bot Access Control 2/2, API/Auth/MCP/Skills 6/6 (A2A card included). Optional, unscored: OAuth discovery and OAuth Protected Resource fail on purpose (no auth exists; see 8), Auth.md and Personal Agent Protocol were missing and are now served (`/auth.md`, `/.well-known/poppy.json`), Web Bot Auth and commerce are neutral. So 100 needs DNS-AID, which needs a domain whose DNS you control (not `*.vercel.app`).
+Status (scan of https://saveez-sand.vercel.app, 2 December 2026, all checks on): **92, Level 5 (Agent-Native)**. A default scan of https://saveez.app on 3 December 2026 also gave 92, Level 5 (API/Auth/MCP/Skills 5/5 without the A2A check). Every scored check passes except DNS-AID (Discoverability 3/4); Content 1/1, Bot Access Control 2/2, API/Auth/MCP/Skills 6/6 (A2A card included). Optional, unscored: OAuth discovery and OAuth Protected Resource fail on purpose (no auth exists; see 8), Auth.md and Personal Agent Protocol were missing and are now served (`/auth.md`, `/.well-known/poppy.json`), Web Bot Auth and commerce are neutral. So 100 needs DNS-AID, which needs SVCB records and DNSSEC. saveez.app's DNS is on Namecheap BasicDNS, which offers no SVCB or HTTPS record type, so DNS-AID needs a DNS host that does (for example Cloudflare, `docs/LAUNCH.md` 5.2 and 5.3).
 
 What code can do is done above. These steps happen outside the code:
 

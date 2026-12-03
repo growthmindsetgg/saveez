@@ -19,7 +19,7 @@ The owner asked the assistant to make these choices while they were away. Each o
 
 13. **Businesses from prohibited countries** (Robinhood's prohibited list in web/lib/jurisdiction.ts) are refused at registration. US, Canada, UK and Switzerland may register; the form notes that people living there cannot invest a share of pay, only take it as cash.
 14. **Saved every-payday plan.** On /pay, a person who already saved an every-payday plan (and may invest) starts from that plan, not from None, so a standing plan is not skipped by accident. Everyone else starts at None.
-15. **Markets filter.** The "Only tokens SaveEZ can buy" chip became "Ready for a SIP" (the 22 vault assets).
+15. **Markets filter.** The "Only tokens SaveEZ can buy" chip became "Ready for a SIP" (the vault assets, 21 since 3 Dec 2026).
 16. **Navigation.** Sell is also in the team member bar. Bars hold at most seven items so they fit at 1024px; Payday, Gifts or Research move into the menu where a bar has no room.
 17. **Portfolio column** "Vs money put in" compares today's value with all money put in, so a sale or withdrawal reads as a drop; the tip says so.
 

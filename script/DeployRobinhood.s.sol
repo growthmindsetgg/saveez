@@ -165,7 +165,8 @@ contract DeployRobinhood is Script {
     /// Every pool must hold at least this much USDG (D-C-04 / D-C-08; the smallest listed pool held 29k).
     uint256 public constant MIN_POOL_USDG = 10_000e6;
     /// ... and enough in-range liquidity that this much USDG moves its price by no more than about 2% (the thinnest
-    /// listed pools, PLTR and COIN, absorbed about 2,400 and 2,900 USDG on 29 Nov 2026).
+    /// listed pools, PLTR and COIN, absorbed about 2,400 and 2,900 USDG on 29 Nov 2026; on 3 Dec 2026 COIN's had
+    /// fallen to about 704 USDG, so COIN was removed from assetList()).
     uint256 public constant MIN_POOL_DEPTH_USDG = 1_000e6;
     /// Most a market oracle may differ from SaveEZ's feed, in bps (D-C-08; the custom oracle's double multiplier,
     /// D-C-10, was 0.02% to 0.11% on 29 Nov 2026).
@@ -234,12 +235,13 @@ contract DeployRobinhood is Script {
         SellRouter sellRouter;
     }
 
-    /// @notice The 22 SaveEZ assets: every token with tier "sip" or "borrow" in docs/robinhood-assets.json.
+    /// @notice The 21 SaveEZ assets: every token with tier "sip" or "borrow" in docs/robinhood-assets.json.
     /// Borrowable only where the Morpho market is usable (>= 10k USDG supplied): NVDA, SPY, SPCX, GOOGL, AAPL.
-    /// The other 17 have only dust markets and are invest only. The CRWV market (priced with the CRCL feed)
-    /// is excluded; CRWV is not a SIP asset.
+    /// The other 16 have only dust markets and are invest only. The CRWV market (priced with the CRCL feed)
+    /// is excluded; CRWV is not a SIP asset. COIN was dropped on 3 Dec 2026: its v3 pool's in-range depth
+    /// (about 704 USDG) was under MIN_POOL_DEPTH_USDG, so it is tier "buy-once" now.
     function assetList() public view virtual returns (AssetCfg[] memory a) {
-        a = new AssetCfg[](22);
+        a = new AssetCfg[](21);
         a[0] = _asset("NVDA", 0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC, 0x379EC4f7C378F34a1B47E4F3cbeBCbAC3E8E9F15, "RHNVDA / USD", 0xd4EB21209C4D6093f80B5b84f5C45cc093EA14a3, 500);
         _market(a[0], 0xf5ff7d546af5e72f3912d2aa723088fd0bf66fddc158714995637714d9db6e4c, 0.625e18, 0x37CF511fA79B8446f1C23D6a81Df117F28240bE0, OracleKind.MorphoChainlinkV2, bytes32(0));
         a[1] = _asset("SPY", 0x117cc2133c37B721F49dE2A7a74833232B3B4C0C, 0x319724394D3A0e3669269846abE664Cd621f9f6A, "RHSPY / USD", 0xa7Bb1AC63BBaB0C44316E6c8C455213441689167, 500);
@@ -254,19 +256,18 @@ contract DeployRobinhood is Script {
         _market(a[7], 0x7fa81b10e5d21b2e4c571f862442bc11aff2ed14f02335868d0ff933fd40d0ba, 0.625e18, 0x12Ec3474D1e321e0aAB065278B97FBC7eDa5F424, OracleKind.Custom, 0x3aab2560180c187329bf3a77897f6229a262fd4eee8ee1056b8356c8b57923c9);
         a[8] = _asset("TSLA", 0x322F0929c4625eD5bAd873c95208D54E1c003b2d, 0x4A1166a659A55625345e9515b32adECea5547C38, "RHTSLA / USD", 0xf4ACdAEEB7022862A763C9B1B885e11191c889E3, 3000);
         a[9] = _asset("USO", 0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344, 0x75a9c76Ef439e2C7c2E5a34Ab105EcFe3766431c, "RHUSO / USD", 0x02175608F1b5E6b5ed221cCFdC7Be197D111D915, 3000);
-        a[10] = _asset("COIN", 0x6330D8C3178a418788dF01a47479c0ce7CCF450b, 0xA3a468A452940B7D6b69991207B508c609a98Ef2, "Robinhood COIN / USD", 0x3a6eC0aa6C702323414d449B5F60f4B742A82dED, 500);
-        a[11] = _asset("AAPL", 0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9, 0x6B22A786bAa607d76728168703a39Ea9C99f2cD0, "Robinhood AAPL / USD", 0xAae0d815EE56e4092a5E5C2911E676Fea50B2d6D, 500);
-        _market(a[11], 0xdeb4782d012d5fd3b24962538c2f6559049d70bda4dabd2e4212dacb96c28d45, 0.625e18, 0xD625d488D552775D2867194C618B945E5dDfE097, OracleKind.Custom, 0x1fbc6d30920a1b8cca852864460f317c72a14a6b7228f3fae202152b7d2f9fd3);
-        a[12] = _asset("MU", 0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD, 0x425EEFdCf05ed6526C3cE61Af99429A228a6d596, "RHMU / USD", 0xd057B1Bc54917855BBee58eAd58647f47caB35E5, 3000);
-        a[13] = _asset("AMZN", 0x12f190a9F9d7D37a250758b26824B97CE941bF54, 0xD5a1508ceD74c084eBf3cBe853e2C968fB2a651C, "Robinhood AMZN / USD", 0x8AC92DA74AB5F3b1d024Dc1943Ad7e15Dc4179Ef, 3000);
-        a[14] = _asset("AMD", 0x86923f96303D656E4aa86D9d42D1e57ad2023fdC, 0x943A29E7ae51A4798823ca9eEd2ed533B2A22C72, "RHAMD / USD", 0x48D284A2A4d3DC1b3Da08231Fe44317e7e7Aa51f, 3000);
-        a[15] = _asset("PLTR", 0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A, 0x820ABedFF239034956B7A9d2F0a331f9F075eB4c, "Robinhood PLTR / USD", 0x851680416A4f4E1c463d45171d61ACDdBc8554c0, 3000);
-        a[16] = _asset("INTC", 0xc72b96e0E48ecd4DC75E1e45396e26300BC39681, 0x3f390C5C24628Ac7C489515402235FeAD71D1913, "RHINTC / USD", 0x2e5a92f5013a64661A49312111be2e8aBd33F56a, 3000);
-        a[17] = _asset("MSFT", 0xe93237C50D904957Cf27E7B1133b510C669c2e74, 0x45C3C877C15E6BA2EBB19eA114Ea508d14C1Af2E, "RHMSFT / USD", 0xeb60bCD1D920ad6E102690CCFC6fB488899E1510, 3000);
-        a[18] = _asset("GME", 0x1b0E319c6A659F002271B69dB8A7df2F911c153E, 0x27C71df6A64fB476468EdF256CF72c038baB5B67, "Robinhood GME / USD", 0xE9713f453aDB9245B19559790c96F470a18F2fDF, 10000);
-        a[19] = _asset("SLV", 0x411eFb0E7f985935DAec3D4C3ebaEa0d0AD7D89f, 0x209b73908e92Ae021826eD79609845451Ecba2ce, "Robinhood SLV / USD", 0x8cB787e6c315D464775289BaD00FDD67d53Ecb3D, 3000);
-        a[20] = _asset("SGOV", 0x92FD66527192E3e61d4DDd13322Aa222DE86F9B5, 0xa0DF4ee0fFf975306345875E3548Fcc519577A11, "Robinhood SGOV-USD", 0xfAb520051f96F4D2a32c22B6a3dD7fFfdf231bFe, 3000);
-        a[21] = _asset("DELL", 0x941AE714EC6D8130c7B75d67160Ca08f1e7d11Dd, 0x1C6c8cADBe02E19129c39dDB92281cE4c0bf206b, "Robinhood DELL-USD", 0xc30c89cB7815A1488b7998D15eEC73961707Fc5a, 10000);
+        a[10] = _asset("AAPL", 0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9, 0x6B22A786bAa607d76728168703a39Ea9C99f2cD0, "Robinhood AAPL / USD", 0xAae0d815EE56e4092a5E5C2911E676Fea50B2d6D, 500);
+        _market(a[10], 0xdeb4782d012d5fd3b24962538c2f6559049d70bda4dabd2e4212dacb96c28d45, 0.625e18, 0xD625d488D552775D2867194C618B945E5dDfE097, OracleKind.Custom, 0x1fbc6d30920a1b8cca852864460f317c72a14a6b7228f3fae202152b7d2f9fd3);
+        a[11] = _asset("MU", 0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD, 0x425EEFdCf05ed6526C3cE61Af99429A228a6d596, "RHMU / USD", 0xd057B1Bc54917855BBee58eAd58647f47caB35E5, 3000);
+        a[12] = _asset("AMZN", 0x12f190a9F9d7D37a250758b26824B97CE941bF54, 0xD5a1508ceD74c084eBf3cBe853e2C968fB2a651C, "Robinhood AMZN / USD", 0x8AC92DA74AB5F3b1d024Dc1943Ad7e15Dc4179Ef, 3000);
+        a[13] = _asset("AMD", 0x86923f96303D656E4aa86D9d42D1e57ad2023fdC, 0x943A29E7ae51A4798823ca9eEd2ed533B2A22C72, "RHAMD / USD", 0x48D284A2A4d3DC1b3Da08231Fe44317e7e7Aa51f, 3000);
+        a[14] = _asset("PLTR", 0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A, 0x820ABedFF239034956B7A9d2F0a331f9F075eB4c, "Robinhood PLTR / USD", 0x851680416A4f4E1c463d45171d61ACDdBc8554c0, 3000);
+        a[15] = _asset("INTC", 0xc72b96e0E48ecd4DC75E1e45396e26300BC39681, 0x3f390C5C24628Ac7C489515402235FeAD71D1913, "RHINTC / USD", 0x2e5a92f5013a64661A49312111be2e8aBd33F56a, 3000);
+        a[16] = _asset("MSFT", 0xe93237C50D904957Cf27E7B1133b510C669c2e74, 0x45C3C877C15E6BA2EBB19eA114Ea508d14C1Af2E, "RHMSFT / USD", 0xeb60bCD1D920ad6E102690CCFC6fB488899E1510, 3000);
+        a[17] = _asset("GME", 0x1b0E319c6A659F002271B69dB8A7df2F911c153E, 0x27C71df6A64fB476468EdF256CF72c038baB5B67, "Robinhood GME / USD", 0xE9713f453aDB9245B19559790c96F470a18F2fDF, 10000);
+        a[18] = _asset("SLV", 0x411eFb0E7f985935DAec3D4C3ebaEa0d0AD7D89f, 0x209b73908e92Ae021826eD79609845451Ecba2ce, "Robinhood SLV / USD", 0x8cB787e6c315D464775289BaD00FDD67d53Ecb3D, 3000);
+        a[19] = _asset("SGOV", 0x92FD66527192E3e61d4DDd13322Aa222DE86F9B5, 0xa0DF4ee0fFf975306345875E3548Fcc519577A11, "Robinhood SGOV-USD", 0xfAb520051f96F4D2a32c22B6a3dD7fFfdf231bFe, 3000);
+        a[20] = _asset("DELL", 0x941AE714EC6D8130c7B75d67160Ca08f1e7d11Dd, 0x1C6c8cADBe02E19129c39dDB92281cE4c0bf206b, "Robinhood DELL-USD", 0xc30c89cB7815A1488b7998D15eEC73961707Fc5a, 10000);
     }
 
     /// @notice Reads fees from env (SIP_FEE_BPS, BORROW_FEE_BPS, EARN_FEE_BPS; defaults 15/10/10), capped at 20 bps.

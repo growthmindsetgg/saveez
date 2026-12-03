@@ -307,7 +307,7 @@ function resolveAmount(params: { amount: string; unit: "percent" | "tokens" | "u
 
 /**
  * Every address a chat card may call, and every address argument it may contain besides the wallet:
- * the cash token, the SipRouter, the vault factory, the GiftBox, the 22 asset tokens and the person's
+ * the cash token, the SipRouter, the vault factory, the GiftBox, the vault asset tokens and the person's
  * own vault. The zero address is never on it (a contract that is not deployed yet is ZERO).
  */
 function allowlist(ctx: BuildContext) {

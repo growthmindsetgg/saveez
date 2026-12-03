@@ -4,7 +4,7 @@ A short summary of research done for SaveEZ outside this repository. Four resear
 
 **Not investment advice. Every backtest number below is illustrative, not a forecast.**
 
-> Written for Base in November 2026, as a historical record. The "9 assets" studied below were the old test network's asset list (7 stocks plus Bitcoin and Ether). On 29 November 2026 SaveEZ moved to Robinhood Chain: Themes now uses 22 Robinhood stock and ETF tokens and no crypto (`web/lib/themes/catalog.ts`). The backtest was not re-run on the new list; its conclusions about mood, Smart DCA and caps as targets still shape the design.
+> Written for Base in November 2026, as a historical record. The "9 assets" studied below were the old test network's asset list (7 stocks plus Bitcoin and Ether). On 29 November 2026 SaveEZ moved to Robinhood Chain: Themes now uses 21 Robinhood stock and ETF tokens (22 until COIN was dropped on 3 Dec 2026) and no crypto (`web/lib/themes/catalog.ts`). The backtest was not re-run on the new list; its conclusions about mood, Smart DCA and caps as targets still shape the design.
 
 ## TL;DR
 

@@ -6,7 +6,7 @@ Source text for the `/docs#themes` section of the site (now the guide's Themes h
 
 Pick the themes you care about and a risk level. SaveEZ suggests a split for your next buys across Robinhood stock and ETF tokens, and you decide whether to use it. The split comes from fixed, published rules. No AI model picks your investments. This is information, not advice, and it does not aim to beat the market.
 
-Themes only use tokens SaveEZ can buy on Robinhood Chain: the 22 SaveEZ assets. Two more Robinhood tokens, Sandisk (SNDK) and the gold ETF (GLD), appear in a theme as a preview only and are never bought. There is no crypto in Themes. Coinbase (COIN), Circle (CRCL) and Strategy (MSTR) are stocks whose business is crypto, so they share one small cap.
+Themes only use tokens SaveEZ can buy on Robinhood Chain: the 21 SaveEZ assets. Two more Robinhood tokens, Sandisk (SNDK) and the gold ETF (GLD), appear in a theme as a preview only and are never bought. There is no crypto in Themes. Circle (CRCL) and Strategy (MSTR) are stocks whose business is crypto, so they share one small cap.
 
 ### Risk levels
 
@@ -23,7 +23,7 @@ Every suggested split keeps these targets:
 - No single stock above 15%.
 - No single theme above 40%. With one theme, at most 40% is invested; pick more themes to invest more.
 - The AI and chips group (NVIDIA, AMD, Micron, Intel, Microsoft, Dell, Palantir and Sandisk) together at most 35%, because they tend to move together.
-- Crypto-linked stocks (Coinbase, Circle, Strategy) together at most 5% on Steady, 10% on Balanced and 15% on Bold.
+- Crypto-linked stocks (Circle, Strategy) together at most 5% on Steady, 10% on Balanced and 15% on Bold.
 - Each volatile risk-slice name (SpaceX, Strategy, the oil fund) at most 2.5%.
 - A cash cushion of at least 5% (20% on Steady).
 

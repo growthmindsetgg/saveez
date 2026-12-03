@@ -310,7 +310,7 @@ test("mainnet (robinhood) in a fresh process: unchanged, chain 4663, USDG, juris
   assert.equal((p.gate as { reason: string } | null)?.reason, "country");
   assert.equal(p.testnetNote, null);
   assert.ok("attestationRequired" in (p.attestationBlock as object));
-  assert.equal((p.assets as unknown[]).length, 22);
+  assert.equal((p.assets as unknown[]).length, 21);
   assert.equal(p.bySymbolTest, null, "no test tickers on mainnet");
   // Private pay: on, with the pinned Fairblock contract on chain 4663.
   assert.equal(p.PRIVATE_PAY_AVAILABLE, true);

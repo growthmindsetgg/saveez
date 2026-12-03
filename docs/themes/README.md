@@ -12,14 +12,14 @@ It summarises the research behind Themes so that everyone working on SaveEZ, and
 
 ## Themes v1 in one paragraph
 
-The person picks the themes they care about (for example AI and chips, or big tech) and a risk level (Steady, Balanced or Bold). A deterministic engine in plain TypeScript, not an AI model, turns that into a split for new buys with set targets: no single stock above 15 percent, no theme above 40 percent, a limit on crypto-linked stocks (Coinbase (COIN), Circle (CRCL), Strategy (MSTR)) and a cash cushion in USDG. The targets shape new buys only; without a sell path a holding can drift above them, and the app says so. Each holding can show a Value score (how far below its 52-week high it is, compared with its own history) and a Mood score (a summary of recent news, weighted by how material it is). Neither predicts prices. (Smart DCA was dropped after a backtest, see research-agent.md.) Rebalancing uses new money only: the next payday or recurring buy goes to the underweight holdings, through the existing calls `Payroll.setSipPlanMany` (employees) or `SipRouter.setPlan` and `SipRouter.invest` (individuals). Approve mode only: the person confirms every plan change and every buy. No contract change is needed for v1. Every suggestion comes with a short "why" card and an entry in a decision log.
+The person picks the themes they care about (for example AI and chips, or big tech) and a risk level (Steady, Balanced or Bold). A deterministic engine in plain TypeScript, not an AI model, turns that into a split for new buys with set targets: no single stock above 15 percent, no theme above 40 percent, a limit on crypto-linked stocks (Circle (CRCL), Strategy (MSTR)) and a cash cushion in USDG. The targets shape new buys only; without a sell path a holding can drift above them, and the app says so. Each holding can show a Value score (how far below its 52-week high it is, compared with its own history) and a Mood score (a summary of recent news, weighted by how material it is). Neither predicts prices. (Smart DCA was dropped after a backtest, see research-agent.md.) Rebalancing uses new money only: the next payday or recurring buy goes to the underweight holdings, through the existing calls `Payroll.setSipPlanMany` (employees) or `SipRouter.setPlan` and `SipRouter.invest` (individuals). Approve mode only: the person confirms every plan change and every buy. No contract change is needed for v1. Every suggestion comes with a short "why" card and an entry in a decision log.
 
 ## What v1 does not do
 
 - No selling. The contracts only buy, so there is no sell-side rebalancing.
 - No automatic mode. Nothing runs without the person's confirmation.
 - No pooled money, no fund token, no change to the vault, the fee or the lending path.
-- No new assets. Themes works with the 22 assets the deployment has, plus two Robinhood tokens shown as a preview only (SNDK, GLD).
+- No new assets. Themes works with the 21 assets the deployment has, plus two Robinhood tokens shown as a preview only (SNDK, GLD).
 
 ## Files
 

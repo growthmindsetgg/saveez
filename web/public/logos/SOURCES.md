@@ -22,7 +22,7 @@ To add or replace one: put a 96 by 96 PNG (transparent outside the mark) or a si
 | GOOGL | Alphabet Class A | borrow | site icon published on google.com (via Google's public favicon service) |
 | TSLA | Tesla | borrow | Simple Icons 16.39.0 `tesla` (CC0), brand colour #CC0000, upstream https://www.tesla.com/tesla-gallery |
 | USO | United States Oil Fund | borrow | site icon https://www.uscfinvestments.com/site-template/assets/favicon/apple-touch-icon.png (USCF, the fund issuer) |
-| COIN | Coinbase | borrow | site icon published on coinbase.com (via Google's public favicon service) |
+| COIN | Coinbase | buy-once | site icon published on coinbase.com (via Google's public favicon service) |
 | AAPL | Apple | borrow | Simple Icons 16.39.0 `apple` (CC0), brand colour #000000, upstream https://www.apple.com |
 | MU | Micron Technology | borrow | site icon published on micron.com (via Google's public favicon service) |
 | AMZN | Amazon | borrow | site icon published on amazon.com (via Google's public favicon service) (low resolution: 48 px source) |

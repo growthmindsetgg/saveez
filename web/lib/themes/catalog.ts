@@ -3,10 +3,11 @@
  * themes. Tickers are Robinhood symbols (the same as lib/contracts.ts ASSETS). Built only from
  * tokens in docs/robinhood-assets.json (read on chain, 2026-11-29). See docs/themes/concept.md.
  *
- * Buyable here = the 22 SaveEZ SIP assets (tier "sip" or "borrow"). Two other Robinhood tokens
+ * Buyable here = the SaveEZ SIP assets (tier "sip" or "borrow", lib/contracts.ts ASSETS). Two other Robinhood tokens
  * (tier "buy-once": SNDK and GLD) appear in a theme as a preview only and are never bought.
  * There is no crypto here: SaveEZ offers stock and ETF tokens only. Stocks whose business is crypto
- * (Coinbase, Circle, Strategy) are flagged `cryptoLike` and share one cap.
+ * (Circle, Strategy) are flagged `cryptoLike` and share one cap. Coinbase (COIN) left on 3 Dec 2026 when it
+ * stopped being a vault asset (tier "buy-once": its pool is too thin in range for recurring buys).
  */
 
 export type AssetKind = "stock" | "fund";
@@ -40,7 +41,6 @@ export const CATALOG: CatalogAsset[] = [
   { ticker: "SNDK", name: "Sandisk", kind: "stock", aiChips: true, riskOnly: true },
   { ticker: "TSLA", name: "Tesla", kind: "stock" },
   { ticker: "SPCX", name: "SpaceX", kind: "stock", riskOnly: true },
-  { ticker: "COIN", name: "Coinbase", kind: "stock", cryptoLike: true },
   { ticker: "CRCL", name: "Circle", kind: "stock", cryptoLike: true },
   { ticker: "MSTR", name: "Strategy", kind: "stock", cryptoLike: true, riskOnly: true },
   // ETFs. They sit in the stock part of a plan and keep the same per-asset target.
@@ -97,8 +97,8 @@ export const THEMES: Theme[] = [
   {
     id: "crypto-linked",
     name: "Crypto-linked stocks",
-    thesis: "Companies whose business is crypto: an exchange, a stablecoin issuer and a bitcoin holding company. No crypto itself.",
-    tickers: ["COIN", "CRCL", "MSTR"],
+    thesis: "Companies whose business is crypto: a stablecoin issuer and a bitcoin holding company. No crypto itself.",
+    tickers: ["CRCL", "MSTR"],
   },
 ];
 

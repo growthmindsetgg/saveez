@@ -23,7 +23,7 @@ SaveEZ is live on testnet.
 
 Stock SIPs, made ez: pick a stock token, set a recurring buy, and it lands in your own vault.
 
-Test money only, no real value. Try it: https://saveez-sand.vercel.app
+Test money only, no real value. Try it: https://saveez.app
 
 Not investment advice. Not for US persons or restricted countries.
 ```
@@ -129,4 +129,79 @@ Each claim above matches the corrected wording in docs/LEGAL-REVIEW-PACK.md sect
 ## Before posting
 
 - If the website changes at mainnet, update the link in the launch post.
-- At mainnet, rewrite the launch post and post 6/6 (drop "testnet" and "test money", keep the notice line and the not-affiliated line), and only after the legal review.
+- At mainnet, use the "Mainnet version" below instead, and only after the legal review.
+
+---
+
+# Mainnet version (launch day only)
+
+Post this **only once the SaveEZ contracts are live on Robinhood Chain mainnet and the legal review is done**. Before that it would be a false claim. Replace the link with the final site address if it changes.
+
+## Mainnet launch post
+
+Attach: `promo-card-mainnet-1200x675.png` (or `promo-video-mainnet-1280x720.mp4`).
+
+```
+SaveEZ is now live on mainnet.
+
+Stock SIPs, made ez: pick a stock token, set a recurring buy, and it lands in your own vault.
+
+Real money: prices can fall and you can lose money. Try it: https://saveez.app
+
+Not investment advice. Not for US persons or restricted countries.
+```
+
+[278 characters]
+
+**Alt text for the mainnet promo card:**
+
+> SaveEZ promo card on a dark background. Headline: Stock SIPs, made ez. Below it: Invest a fixed amount on a schedule. Hold it in a vault only you control. On the right, a sample plan card marked Sample data: SPY plan, 50 dollars every Friday, 52 buys, shown as 52 dots with 12 filled, and the text 12 of 52 buys, next Friday 9:00. Footer: Now live on mainnet. Not investment advice. Not for US persons or restricted countries.
+
+**Alt text for the mainnet video:** use the video alt text above, but end it with: Ends on: now live on mainnet. Not investment advice. Not for US persons or restricted countries.
+
+## Mainnet thread
+
+Posts 2/6 (vault), 4/6 (payroll) and 5/6 (agent API) stay exactly as above. Use these for 1/6, 3/6 and 6/6:
+
+### 1/6: what it is
+
+```
+What is SaveEZ?
+
+A SIP for stocks: invest a fixed amount on a schedule, for a set number of buys (1 to 520). Plans end by themselves.
+
+You pick from Robinhood stock and ETF tokens on Robinhood Chain and pay in USDG, a dollar stablecoin.
+```
+
+[236 characters]
+
+### 3/6: borrow without selling
+
+```
+Need cash without selling?
+
+5 stock tokens (NVDA, SPY, SPCX, GOOGL, AAPL) can back a USDG loan on existing Morpho markets. SaveEZ does not run a lending pool.
+
+No repayment date, but a loan can be liquidated if the stock falls far enough.
+```
+
+[238 characters]
+
+### 6/6: fees and notices
+
+```
+Fees: 0.15% on recurring buys. One-time buys are free. The contracts are not independently audited yet.
+
+SaveEZ is independent and is not affiliated with Robinhood.
+
+Not investment advice. Prices can fall. Not for US persons or restricted countries.
+```
+
+[249 characters]
+
+## Check on launch day before posting
+
+- **Fee:** "0.15% on recurring buys, one-time buys free" is the planned fee (owner decision, 3 December 2026). Fees are fixed when the contracts are deployed, so check the deployed `sipFeeBps` is 15 (0.15%). If it differs, change the number.
+- **Audit:** if an independent audit has been done by then, replace "The contracts are not independently audited yet." with the real status. Never write "audited" unless it is true.
+- **Borrowing:** check the same 5 tokens still have a usable Morpho market (docs/robinhood-assets.json, `morphoMarket.usable`).
+- **Link:** the final site address.

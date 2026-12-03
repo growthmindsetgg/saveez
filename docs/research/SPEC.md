@@ -21,7 +21,7 @@ Research covers **borrowable assets only**. On Robinhood Chain that means four a
 
 Left out on purpose:
 - SpaceX (SPCX) has a usable Morpho market but is left out for now: its public listing could not be confirmed for the chart and filing sources.
-- The 17 invest-only assets (their Morpho markets are dust) are excluded.
+- The 16 invest-only assets (their Morpho markets are dust) are excluded.
 - Before the move, the universe was Bitcoin, Ether, gold, NVIDIA, Apple and an S&P 500 fund token on Base. None of the first three exists as a SaveEZ asset on Robinhood Chain.
 
 Any asset added later must be borrowable when it is added; `checkResearchable` refuses any asset without a usable lending market in the deployment file.

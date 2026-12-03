@@ -28,6 +28,12 @@ Alternative that names the chain (it uses the Robinhood name, so it carries the 
 
 (153 characters)
 
+Mainnet version (swap it in only once SaveEZ is live on mainnet):
+
+> Stock SIPs, made ez. Set a recurring buy of stock tokens and hold them in your own vault. Now live on mainnet. Not advice. Not for US persons.
+
+(142 characters)
+
 ## Location
 
 `Onchain · testnet for now`
@@ -36,14 +42,14 @@ Change it to `Onchain` when SaveEZ is live on Robinhood Chain mainnet.
 
 ## Website
 
-`https://saveez-sand.vercel.app`
+`https://saveez.app`
 
-This is the current testnet site. **Update it at mainnet** to the final domain (the app's `NEXT_PUBLIC_SITE_URL`).
+The live site. It runs the testnet build today and switches to mainnet on the same address, so this link does not change at mainnet.
 
 ## Profile picture and header
 
 - Profile picture: `avatar-400.png` (or `avatar-1024.png`, X scales it down).
-- Header: `banner-1500x500.png`. It says "Live on testnet · test money". Replace it at mainnet (re-render from `source/banner.html` with the chip text changed or removed).
+- Header: `banner-1500x500.png`. It says "Live on testnet · test money". At mainnet, swap it for `banner-mainnet-1500x500.png` ("Now live on mainnet"), which is ready.
 
 ## Pinned post
 

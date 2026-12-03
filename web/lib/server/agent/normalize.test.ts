@@ -23,7 +23,7 @@ const AAPL = ASSETS.find((a) => a.symbol === "AAPL")!;
 
 test("assets are the plain Robinhood tickers, and the ticker of an asset is its symbol", () => {
   assert.ok(AAPL, "AAPL is a SaveEZ asset");
-  assert.equal(ASSETS.length, 22);
+  assert.equal(ASSETS.length, 21);
   for (const a of ASSETS) {
     assert.match(a.symbol, /^[A-Z]{1,5}$/);
     assert.equal(baseTicker(a), a.symbol);

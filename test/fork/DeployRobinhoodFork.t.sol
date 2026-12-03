@@ -43,7 +43,7 @@ contract DeployRobinhoodForkTest is RobinhoodForkBase {
     }
 
     function test_fork_deploy_wiring() public view {
-        assertEq(cfg.length, 22);
+        assertEq(cfg.length, 21);
         assertEq(d.factory.stockCount(), cfg.length);
         assertEq(d.factory.borrowFeeBps(), 10);
         assertEq(d.factory.earnFeeBps(), 10);

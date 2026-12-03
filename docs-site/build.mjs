@@ -27,8 +27,8 @@ const deployment = JSON.parse(readFileSync(deploymentFile, "utf8"));
 if (deployment.chainId !== 4663) throw new Error(`${deploymentFile}: chainId ${deployment.chainId}, expected 4663 (Robinhood Chain)`);
 const assetInfo = new Map(JSON.parse(readFileSync(join(repo, "docs", "robinhood-assets.json"), "utf8")).assets.map((a) => [a.symbol, a]));
 
-// The public address of the app. "https://saveez.app" is a placeholder: change it here to the real
-// domain before publishing, then rebuild. The copy served by the app itself links to its own origin.
+// The public address of the app (the live domain since 3 December 2026). The copy served by the app
+// itself links to its own origin.
 const APP_URL = "https://saveez.app";
 // Robinhood Chain's official block explorer (Blockscout).
 const SCAN = "https://robinhoodchain.blockscout.com/address/";

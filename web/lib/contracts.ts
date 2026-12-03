@@ -140,7 +140,7 @@ export type Asset = {
 type Meta = { name: string; kind: AssetKind; color: string };
 
 /**
- * The 22 Robinhood stock and ETF tokens SaveEZ offers as SIP assets: tier "sip" or "borrow" in
+ * The 21 Robinhood stock and ETF tokens SaveEZ offers as SIP assets: tier "sip" or "borrow" in
  * docs/robinhood-assets.json (a verified Chainlink feed and a Uniswap v3 USDG pool with at least
  * $50k). All have 18 decimals. Other Robinhood tokens are shown on Markets only.
  */
@@ -155,7 +155,6 @@ const META: Record<string, Meta> = {
   GOOGL: { name: "Alphabet", kind: "stock", color: "#4285f4" },
   TSLA: { name: "Tesla", kind: "stock", color: "#cc0000" },
   USO: { name: "US Oil Fund", kind: "fund", color: "#78350f" },
-  COIN: { name: "Coinbase", kind: "stock", color: "#0052ff" },
   AAPL: { name: "Apple", kind: "stock", color: "#111111" },
   MU: { name: "Micron", kind: "stock", color: "#0072c6" },
   AMZN: { name: "Amazon", kind: "stock", color: "#e47911" },

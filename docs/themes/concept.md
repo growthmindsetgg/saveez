@@ -17,7 +17,7 @@ Nobody combines "themes I like", "bought at a better price" and "sentiment as a 
 
 ## Theme catalogue
 
-Built only from Robinhood stock and ETF tokens on Robinhood Chain (`web/lib/themes/catalog.ts`). Buyable means one of the 22 SaveEZ SIP assets; SNDK and GLD (tier `buy-once`, no SaveEZ route; GLD's price feed is not verified) appear as a preview only and are never bought. There is no hosted test network and no mock token.
+Built only from Robinhood stock and ETF tokens on Robinhood Chain (`web/lib/themes/catalog.ts`). Buyable means one of the 21 SaveEZ SIP assets; SNDK and GLD (tier `buy-once`, no SaveEZ route; GLD's price feed is not verified) appear as a preview only and are never bought. There is no hosted test network and no mock token.
 
 | Theme | Holdings |
 |---|---|
@@ -26,7 +26,7 @@ Built only from Robinhood stock and ETF tokens on Robinhood Chain (`web/lib/them
 | Future movers | TSLA, SPCX (SPCX is risk bucket only) |
 | Steady core | SPY, QQQ, SGOV |
 | Commodities | SLV, USO (risk bucket only), GLD (preview) |
-| Crypto-linked stocks | Coinbase (COIN), Circle (CRCL), Strategy (MSTR, risk bucket only). No crypto itself |
+| Crypto-linked stocks | Circle (CRCL), Strategy (MSTR, risk bucket only). No crypto itself. Coinbase (COIN) left on 3 Dec 2026 when it stopped being a vault asset |
 | Cash cushion | USDG |
 | Locked cards | Healthcare, clean energy, global stocks | 
 
@@ -102,7 +102,7 @@ News text is untrusted. Research shows hidden-text and look-alike-letter headlin
 
 - Sentiment never buys on its own. Positive mood alone gives at most a neutral weight. An upward tilt needs a positive Value score too.
 - A sudden spike in mentions (z-score above 3) or a Fear and Greed reading above 80 sets a hype flag that reduces buying.
-- Fixed list of assets: only the deployment's 22 Robinhood stock and ETF tokens, plus USDG as cash. No crypto, no memecoins (Robinhood Chain has many meme coins launched against stock tickers; Themes never touches them).
+- Fixed list of assets: only the deployment's 21 Robinhood stock and ETF tokens, plus USDG as cash. No crypto, no memecoins (Robinhood Chain has many meme coins launched against stock tickers; Themes never touches them).
 - A material event needs 2 independent reputable sources or one filing before it changes weights. Social-only stories cap at materiality 0.2.
 - Skip a trade if the pool price is too far from the oracle or slippage is too high (policy.md).
 

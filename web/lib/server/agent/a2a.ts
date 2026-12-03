@@ -55,7 +55,7 @@ const TOPIC_WORDS: [RegExp, string][] = [
 ];
 
 /** SaveEZ tickers that are also everyday English words: in lower case they are read as words. */
-const WORD_TICKERS = new Set(["coin", "spy", "meta", "dell", "mu"]);
+const WORD_TICKERS = new Set(["spy", "meta", "dell", "mu"]);
 
 const STOP = new Set(["I", "A", "SIP", "ETF", "ETFS", "USD", "USDC", "USDG", "AI", "OK", "THE", "AND", "API", "MCP", "BEST", "WHAT", "BUY", "SELL", "LIMIT", "ALL", "MY", "HALF"]);
 
@@ -67,7 +67,7 @@ function assetInText(t: string): string | undefined {
     if (STOP.has(bare.toUpperCase())) continue;
     const r = resolveAsset(bare);
     // A lower-case word only counts when it is the ticker itself ("aapl"), not a name ("strategy"), and
-    // not when that ticker is also an everyday word ("coin", "spy", "meta"): those need "$" or capitals.
+    // not when that ticker is also an everyday word ("spy", "meta", "dell"): those need "$" or capitals.
     const lowerOk = r.ok && r.value.ticker.toLowerCase() === bare.toLowerCase() && !WORD_TICKERS.has(bare.toLowerCase());
     if (r.ok && (/^[A-Z$]/.test(w) || lowerOk)) return r.value.ticker;
   }

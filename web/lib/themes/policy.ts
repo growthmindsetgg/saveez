@@ -12,7 +12,7 @@ export type SleeveTargets = {
   usdc: number;
   /** The cash cushion never goes below this. */
   usdcFloor: number;
-  /** Most the crypto-linked stocks (Coinbase, Circle, Strategy) may take together. There is no crypto itself. */
+  /** Most the crypto-linked stocks (Circle, Strategy) may take together. There is no crypto itself. */
   cryptoCap: number;
 };
 

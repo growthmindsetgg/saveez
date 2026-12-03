@@ -14,6 +14,8 @@ A plain-language version for founders, users and partners is in [docs/SECURITY-I
 
 **Network.** The first round was done while SaveEZ targeted Base. The same day, SaveEZ moved to Robinhood Chain mainnet (chain id 4663), with USDG as its cash token and 22 Robinhood stock and ETF tokens as vault assets. First-round findings keep their original wording (for example "USDC"); on Robinhood Chain read USDG. The second round reviewed the Robinhood Chain code itself. SaveEZ is not deployed yet.
 
+**Asset list change (3 Dec 2026).** Both rounds reviewed a list of 22 vault assets, and the findings below keep that number; the limits and recommendations use the current count. On 3 Dec 2026 COIN was removed because the deploy dry run stopped with `COIN: pool too thin in range` (about 704 USDG of in-range depth against the script's 1,000 USDG minimum); the check was not lowered. The deploy script now lists 21 assets (5 borrowable, 16 invest only), and COIN is tier `buy-once`.
+
 ---
 
 ## Fix status
@@ -420,9 +422,9 @@ On 29 November 2026 SaveEZ moved from Base to Robinhood Chain mainnet (chain id 
 
 ### Thin Morpho markets
 
-- Only 5 of the 22 assets have a Morpho market with real money in it (at least 10,000 USDG supplied). They were 88 to 90% borrowed when read, so only about a tenth of their supply can be borrowed at a time, and lenders can withdraw at any time. A larger loan simply fails.
-- The other 17 markets are dust and are not offered for borrowing. One market (`0x7350ef54...`) takes CRWV as collateral but prices it with the CRCL feed; the deploy script refuses it.
-- Each asset is bought from one Uniswap v3 pool. A 10,000 USDG buy costs 0.2% to 6% in price impact depending on the asset (COIN and PLTR are the worst). The deploy script now requires at least 10,000 USDG in each pool and enough in-range depth that 1,000 USDG moves the price by at most about 2%.
+- Only 5 of the 21 assets have a Morpho market with real money in it (at least 10,000 USDG supplied). They were 88 to 90% borrowed when read, so only about a tenth of their supply can be borrowed at a time, and lenders can withdraw at any time. A larger loan simply fails.
+- The other 16 markets are dust and are not offered for borrowing. One market (`0x7350ef54...`) takes CRWV as collateral but prices it with the CRCL feed; the deploy script refuses it.
+- Each asset is bought from one Uniswap v3 pool. A 10,000 USDG buy costs 0.2% to about 5% in price impact depending on the asset (COIN and PLTR were the worst, at 5.9% and 5.2%; COIN was dropped from the asset list on 3 Dec 2026 when its in-range depth fell to about 704 USDG, under the deploy script's 1,000 USDG minimum). The deploy script now requires at least 10,000 USDG in each pool and enough in-range depth that 1,000 USDG moves the price by at most about 2%.
 
 ### Router builds differ from the audited Base versions
 
@@ -555,7 +557,7 @@ Each has an owner and a "done" test in [docs/SECURITY-CHECKLIST.md](SECURITY-CHE
 1. **Independent audit.** Get a professional third-party audit of the contracts (Payroll, SipRouter, EmployeeVault, VaultFactory, GiftBox, PriceGuard and the adapters, including `UniswapV3SwapAdapter`), and ideally of the app's money paths and the markets buy route. These internal reviews do not replace it.
 2. **Legal review** of who may use SaveEZ, the attestation wording, the terms and the privacy notice, and of what the geo controls can and cannot do.
 3. **Bug bounty.** Run a public bug bounty with clear scope and rewards once the audit fixes are in.
-4. **Monitoring.** Alert on: chat model spend against the daily budget, keeper runs hitting caps or failing, keeper-run fills far from the Chainlink price, the rate limiter failing open, stale or deviating price feeds, `oraclePaused()` on any of the 22 tokens, the stock-token registry's pause and blocklist events, USDG pauses and freezes involving SaveEZ addresses, unusual recurring-buy executions, large market buys and fee recipient activity.
+4. **Monitoring.** Alert on: chat model spend against the daily budget, keeper runs hitting caps or failing, keeper-run fills far from the Chainlink price, the rate limiter failing open, stale or deviating price feeds, `oraclePaused()` on any of the 21 tokens, the stock-token registry's pause and blocklist events, USDG pauses and freezes involving SaveEZ addresses, unusual recurring-buy executions, large market buys and fee recipient activity.
 5. **Limits.** Start invite-only with small amounts. The contracts have no owner, so they cannot enforce deposit caps or be paused: any limit lives in the app and does not stop someone calling the contracts directly. Be honest about that in user-facing text.
 6. **Incident plan.** Write down who decides and who acts, and what can actually be done: switch off feature flags (markets buy, chat actions), stop the keeper, show a notice, tell people how to switch off the keeper, cancel plans and lower approvals, and publish what happened. A contract bug means a new deployment and helping users move.
 

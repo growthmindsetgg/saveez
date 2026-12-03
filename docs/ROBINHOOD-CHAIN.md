@@ -19,9 +19,9 @@ The source of truth is `docs/robinhood-assets.json`. This page summarises it and
 
    | Tier | Count | Notes |
    |---|---|---|
-   | borrow | 22 | Also meets every sip condition. Only 5 have a Morpho market with real money in it (≥ 10k USDG supplied): NVDA, SPY, SPCX, GOOGL, AAPL. The other 17 markets are dust ($1–$301 supplied). |
+   | borrow | 21 | Also meets every sip condition. Only 5 have a Morpho market with real money in it (≥ 10k USDG supplied): NVDA, SPY, SPCX, GOOGL, AAPL. The other 16 markets are dust ($1–$301 supplied). |
    | sip (only) | 0 | Every sip-qualifying token also has at least a dust Morpho market, so the literal definition puts it in borrow. **Filter with `tier in ('sip','borrow')`.** |
-   | buy-once | 48 | |
+   | buy-once | 49 | Includes COIN since 3 Dec 2026 (see below). |
    | listed | 135 | |
 
    Use `morphoMarket.usable` before offering borrowing.
@@ -85,7 +85,7 @@ The `GLD / USD` feed is a special case:
 - It is not Robinhood-branded. Chainlink tags it "Crypto", and it updated over the weekend.
 - We could not confirm that it prices the Robinhood GLD token, so it is marked `verified:false` and GLD is not tiered as sip.
 
-## SIP and borrow list (22)
+## SIP and borrow list (21)
 
 How to read this table:
 - "v3 TVL" comes from the pool's balances, read on chain. It matches HoodScan's per-pool figure (AAPL: 114,798 vs 114,809).
@@ -106,7 +106,6 @@ How to read this table:
 | GOOGL | stock | 0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3 | 0xF6f373a0…638b | 0x34D0dC12…19b7 (500) | $528,658 | 0.3% / 0.69% | – | 0x7fa81b10… (0.625) | 308,138 / 269,001 | yes |
 | TSLA | stock | 0x322F0929c4625eD5bAd873c95208D54E1c003b2d | 0x4A1166a6…7C38 | 0xf4ACdAEE…89E3 (3000) | $508,011 | 0.55% / 0.79% | – | 0xb41b34c5… (0.625) | 301 / 12 | no |
 | USO | etf | 0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344 | 0x75a9c76E…431c | 0x02175608…D915 (3000) | $1,473,108 | 0.31% / 0.35% | – | 0x6b8a1f62… (0.625) | 3 / 0 | no |
-| COIN | stock | 0x6330D8C3178a418788dF01a47479c0ce7CCF450b | 0xA3a468A4…8Ef2 | 0x3a6eC0aa…2dED (500) | $254,704 | 0.69% / 5.91% | 3.51% | 0x508b47fb… (0.625) | 4 / 0 | no |
 | AAPL | stock | 0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9 | 0x6B22A786…2cD0 | 0xAae0d815…2d6D (500) | $114,798 | 0.21% / 1.83% | 0.55% | 0xdeb4782d… (0.625) | 234,739 / 204,068 | yes |
 | MU | stock | 0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD | 0x425EEFdC…d596 | 0xd057B1Bc…35E5 (3000) | $375,687 | 0.14% / 0.99% | – | 0x9df4f54a… (0.625) | 12 / 0 | no |
 | AMZN | stock | 0x12f190a9F9d7D37a250758b26824B97CE941bF54 | 0xD5a1508c…651C | 0x8AC92DA7…79Ef (3000) | $411,185 | 0.32% / 0.49% | – | 0xb35a172b… (0.77) | 1 / 1 | no |
@@ -121,8 +120,9 @@ How to read this table:
 
 Full addresses are in the JSON. Notes on specific rows:
 - **SPY:** its TVL ($55.8k) only just clears the $50k bar, and a 10k USDG buy pays 1.5 %.
-- **COIN and PLTR:** most of their v3 liquidity is out of range, so a 10k USDG buy pays 5.9 % (COIN) and 5.2 % (PLTR). Cap order sizes, or route these through v4 or an aggregator.
-- **v4 alternatives:** for AAPL, META, MSTR, PLTR and COIN, the v4 pool quotes better at 10k (`v4Pool` holds the full PoolKey). The tier rules still route SIP through v3.
+- **PLTR:** most of its v3 liquidity is out of range, so a 10k USDG buy pays 5.2 %. Cap order sizes, or route it through v4 or an aggregator.
+- **COIN (dropped on 3 Dec 2026):** it was in this list (pool `0x3a6eC0aa…2dED`, fee 500, a 10k USDG buy paid 5.9 %). On 3 Dec 2026 its pool held about 213k USDG but only about 704 USDG of depth in range, under the deploy script's 1,000 USDG minimum, so it is tier `buy-once` now and left the vault list. It stays on Markets.
+- **v4 alternatives:** for AAPL, META, MSTR and PLTR (and COIN, now buy-once), the v4 pool quotes better at 10k (`v4Pool` holds the full PoolKey). The tier rules still route SIP through v3.
 - **Failed quotes:** 78 of 180 v4 quote calls reverted, mostly on pools with hooks. Those pools were skipped.
 
 How the Morpho markets were chosen:
@@ -133,11 +133,12 @@ How the Morpho markets were chosen:
 - **Utilisation.** The usable markets are 88–90 % utilised, so there is little idle USDG to borrow.
 - **Bad market.** Market `0x7350ef54…` takes CRWV as collateral but prices it with the CRCL feed. It is excluded and flagged.
 
-## Buy-once (48)
+## Buy-once (49)
 
 These tokens have no qualifying feed or no v3 pool of $50k or more, but do have at least $10k of liquidity somewhere. One-time buys should go through an aggregator.
 
 - **Have a feed but too little v3 liquidity:** TSM ($42.7k v3), SNDK, CRWV, BABA, USAR, ASML. NBIS and ORCL have no v3 USDG pool at all.
+- **COIN (since 3 Dec 2026):** feed verified and $254k in v3, but too little in-range depth for the deploy script (about 704 USDG against 1,000), so it left the SIP list.
 - **GLD:** $1.54M in v3, but its feed is unverified.
 - **ANT (Anthropic):** $1.19M in v3, no feed.
 - **The rest:** HIMS, TTWO, RDDT, AMC, MRNA, AVGO, COST, BE, DJT, GLXY, LLY, NFLX, NU, F, PENG, RIVN, RBLX, QUBT, FIG, BA, JNJ, PFE, SKHY, MCD, IBM, TTEQ, NET, LULU, BB, SNAP, SNOW, LITE, SHOP, VTI, WYFI, MRVL, UPS and PYPL.

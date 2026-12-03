@@ -162,7 +162,7 @@ test("an address in the latest message reaches the model only as the typed-addre
   assert.match(SYSTEM, /never call it a placeholder/);
 });
 
-test("Robinhood Chain: the instructions name the network, USDG and the 22 vault assets only, and point elsewhere for other tokens", () => {
+test("Robinhood Chain: the instructions name the network, USDG and the vault assets only, and point elsewhere for other tokens", () => {
   assert.ok(SYSTEM.includes(NETWORK_NAME));
   assert.ok(SYSTEM.includes(`${CASH.symbol} (${CASH.name}`));
   assert.match(SYSTEM, /Markets page/);

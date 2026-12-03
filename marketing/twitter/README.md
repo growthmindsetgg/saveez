@@ -10,6 +10,8 @@ Everything for the SaveEZ X account: profile picture, header, bio, launch post a
 | `avatar-1024.png` | 1024 x 1024 px, 299 KB | Master of the profile picture (sharper upload, other uses). |
 | `banner-1500x500.png` | 1500 x 500 px, 122 KB | Header. Ink stage, dot-grid signature, "Stock SIPs, made ez." and the vault line. Text sits clear of the avatar area (bottom left) and the strips phones crop. |
 | `promo-card-1200x675.png` | 1200 x 675 px, 170 KB | Image for the launch post. Sample plan card labelled "Sample data", testnet line and the notice line. |
+| `banner-mainnet-1500x500.png` | 1500 x 500 px, 121 KB | Same header with "Now live on mainnet" (cobalt dot). **Use only once SaveEZ is live on mainnet.** |
+| `promo-card-mainnet-1200x675.png` | 1200 x 675 px, 169 KB | Same card with "Now live on mainnet". **Use only once SaveEZ is live on mainnet.** |
 | `promo-video-1280x720.mp4` | 1280 x 720 px, 20 s, 30 fps, H.264 with AAC stereo music, 9.6 MB | The promo video with its music. Plays in Chrome with sound; not yet test-uploaded to X. |
 | `promo-video-mainnet-1280x720.mp4` | 1280 x 720 px, 20 s, 30 fps, H.264 with AAC stereo music, 9.6 MB | Same video, end card "Now live on mainnet". **Post only once SaveEZ is actually live on mainnet** (it is not deployed there yet). |
 | `promo-music.wav` | 20 s, 48 kHz stereo, 3.8 MB | The music on its own (original, composed in code, nothing to license). |
@@ -22,6 +24,8 @@ Everything for the SaveEZ X account: profile picture, header, bio, launch post a
 | `source/avatar.html` | 0.8 KB | Profile picture design. |
 | `source/banner.html` | 1.6 KB | Header design. |
 | `source/card.html` | 3.9 KB | Promo card design. |
+| `source/banner-mainnet.html` | 1.6 KB | Header design, mainnet version. |
+| `source/card-mainnet.html` | 4.0 KB | Promo card design, mainnet version. |
 | `source/promo.html` | 9.3 KB | The promo video as a frame-by-frame timeline (scene changes on a 120 BPM beat). |
 | `source/promo-mainnet.html` | 9.3 KB | The same timeline with the mainnet end card. |
 | `source/music.py` | 7.2 KB | Composes the music (Python with numpy) and writes `music.wav` and `music.f32`. |
@@ -52,7 +56,7 @@ Do these on x.com in a desktop browser (the phone app works too).
 
 ## At mainnet
 
-Update the website in the profile, the link in the launch post, the bio and location ("testnet"), the header chip "Live on testnet · test money", and the testnet line on the promo card. For the video, switch to `promo-video-mainnet-1280x720.mp4` (already made). Do that only after the legal review (docs/LEGAL-REVIEW-PACK.md).
+Update the website in the profile, the link in the launch post, the bio and location ("testnet"), and swap in the ready-made mainnet files: `banner-mainnet-1500x500.png` (header), `promo-card-mainnet-1200x675.png` (post image) and `promo-video-mainnet-1280x720.mp4` (video). Do that only after the legal review (docs/LEGAL-REVIEW-PACK.md).
 
 ## Re-render
 

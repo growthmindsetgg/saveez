@@ -215,7 +215,7 @@ test("A-03 fixed: the pinned registry equals docs/robinhood-assets.json, and the
     assert.equal(p.buyable, expected, `${a.symbol} buyable`);
   }
   const buyOnce = pinnedBuyable().filter((t) => t.tier === "buy-once").map((t) => t.symbol).sort();
-  assert.deepEqual(buyOnce, ["ASML", "BABA", "CRWV", "NBIS", "ORCL", "SNDK", "TSM", "USAR"]);
+  assert.deepEqual(buyOnce, ["ASML", "BABA", "COIN", "CRWV", "NBIS", "ORCL", "SNDK", "TSM", "USAR"]);
   assert.equal(pinnedBuyable().length, 30);
   assert.equal(pinnedBySymbol("GLD")!.buyable, false, "GLD's feed is unverified");
   assert.equal(isBuyable("listed", { verified: true }), false);

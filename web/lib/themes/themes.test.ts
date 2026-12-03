@@ -14,7 +14,7 @@ import {
 import { ASSETS } from "../contracts.ts";
 import assetsJson from "../../../docs/robinhood-assets.json" with { type: "json" };
 
-// What can be bought here: the 22 SaveEZ SIP assets on Robinhood Chain.
+// What can be bought here: the SaveEZ SIP assets on Robinhood Chain (21 since COIN left on 3 Dec 2026).
 const SIP = ASSETS.map((a) => a.symbol);
 const ROBINHOOD = new Set((assetsJson as unknown as { assets: { symbol: string }[] }).assets.map((a) => a.symbol));
 const EVERYTHING = CATALOG.map((a) => a.ticker);
@@ -31,7 +31,8 @@ test("the catalog is Robinhood stock and ETF tokens only, every SIP asset but GM
   const themed = new Set(THEMES.flatMap((t) => t.tickers));
   assert.deepEqual(SIP.filter((s) => !themed.has(s)), ["GME"]);
   for (const old of ["AAPLc", "NVDAc", "cbBTC", "WETH", "PAXG", "deSPXA"]) assert.equal(assetOf(old), undefined, old);
-  assert.deepEqual(CATALOG.filter((a) => a.cryptoLike).map((a) => a.ticker).sort(), ["COIN", "CRCL", "MSTR"]);
+  assert.deepEqual(CATALOG.filter((a) => a.cryptoLike).map((a) => a.ticker).sort(), ["CRCL", "MSTR"]);
+  assert.equal(assetOf("COIN"), undefined, "COIN is not a vault asset (tier buy-once since 3 Dec 2026), so no theme offers it");
 });
 
 test("Balanced, AI and big tech: 11 SIP stocks, every cap kept, Sandisk preview only", () => {
@@ -92,8 +93,8 @@ test("a cheap stock is tilted up, at most 25 percent, and an expensive one down"
 
 test("Steady keeps crypto-linked stocks at or under 5 percent even with that theme", () => {
   const plan = buildPlan({ themes: ["crypto-linked"], risk: "steady", available: EVERYTHING });
-  const crypto = plan.holdings.filter((h) => ["COIN", "CRCL", "MSTR"].includes(h.ticker)).reduce((s, h) => s + h.bps, 0);
-  assert.deepEqual(plan.holdings.map((h) => [h.ticker, h.bps]), [["COIN", 250], ["CRCL", 250]]);
+  const crypto = plan.holdings.filter((h) => ["CRCL", "MSTR"].includes(h.ticker)).reduce((s, h) => s + h.bps, 0);
+  assert.deepEqual(plan.holdings.map((h) => [h.ticker, h.bps]), [["CRCL", 500]], "MSTR is risk bucket only, so Circle alone fills the 5% cap");
   assert.ok(crypto <= 500, `crypto ${crypto}`);
   assert.ok(plan.usdcBps >= 2000);
   assert.ok(plan.holdings[0].why.some((w) => /Crypto-linked stocks capped at 5%/.test(w)));

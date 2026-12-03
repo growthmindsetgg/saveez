@@ -14,7 +14,7 @@ import { CASH } from "../network.ts";
  * (send only) say "the 0x address the person typed in this message" (kind typed_address): the browser
  * reads that address from the person's own text, never from the model.
  *
- * Assets are only the 22 Robinhood stock and ETF tickers in the deployment file
+ * Assets are only the Robinhood stock and ETF tickers in the deployment file
  * (web/lib/deployments/robinhood.json, `assetSymbols`), matched exactly (no Unicode tricks), so a
  * look-alike name, an address or any other Robinhood token is refused. Before the check, amounts
  * written like "$1,000 USDG" and tickers in lower case like "nvda" are normalized (normalizeAmount,

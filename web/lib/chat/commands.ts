@@ -22,7 +22,7 @@ import { addressesIn } from "./recipient.ts";
  * No intent carries an address: a typed 0x address becomes to {kind:"typed_address"}, and the browser
  * reads the address from the person's own text (the result's `text`), as for the model's sends.
  *
- * Assets are the 22 SaveEZ vault assets (Robinhood tickers such as $AAPL); any other ticker is refused
+ * Assets are the SaveEZ vault assets (Robinhood tickers such as $AAPL); any other ticker is refused
  * with a pointer to the Markets page. Cash is USDG (lib/network.ts CASH). /sell sells now at market,
  * /limit-sell places a limit sell order ("at" a USDG price per share) and /cancel-orders cancels open
  * orders; the cash of a sale only goes to the person's own vault or wallet.

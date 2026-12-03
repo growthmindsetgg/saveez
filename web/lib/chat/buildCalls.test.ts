@@ -49,8 +49,8 @@ function assertOnlyMine(calls: Call[]) {
   }
 }
 
-test("the test deployment is what these tests assume: 22 Robinhood tokens, USDG cash, five borrowable", () => {
-  assert.equal(ASSETS.length, 22);
+test("the test deployment is what these tests assume: 21 Robinhood tokens, USDG cash, five borrowable", () => {
+  assert.equal(ASSETS.length, 21);
   assert.ok(ASSETS.every((a) => a.decimals === 18 && a.symbol === a.symbol.toUpperCase() && !a.mock));
   assert.equal(ADDR.cash, CASH.address);
   assert.deepEqual(ASSETS.filter((a) => a.borrowable).map((a) => a.symbol).sort(), ["AAPL", "GOOGL", "NVDA", "SPCX", "SPY"]);
@@ -476,10 +476,12 @@ test("allowlist: the zero address is never accepted (no sell desk, nothing undep
   refused(buildPlan({ action: "send", params: { to: { kind: "typed_address" }, asset: C, amount: "1", unit: "usdc", from: "wallet" } }, ctx({ recipient: { ok: true, typed: true, wallet: ZERO } })), /zero address/);
 });
 
-test("only the 22 vault assets: another Robinhood ticker or USDC gets no card", () => {
+test("only the 21 vault assets: another Robinhood ticker (COIN, NFLX) or USDC gets no card", () => {
   const rich = ctx({ quotes: { oracleOut: 1000n }, vaultUsdc: usd(50), positions: positions({ NVDA: { idle: shares(1) } }) });
   for (const i of [
     { action: "buy", params: { asset: "NFLX", usdc: "5" } },
+    { action: "buy", params: { asset: "COIN", usdc: "5" } },
+    { action: "recurring_buy", params: { asset: "COIN", usdc: "5", every: "weekly", buys: 4 } },
     { action: "recurring_buy", params: { asset: "NFLX", usdc: "5", every: "weekly", buys: 4 } },
     { action: "borrow", params: { asset: "NFLX", usdc: "5", risk: "mid" } },
     { action: "withdraw", params: { asset: "USDC", amount: "5", unit: "usdc" } },

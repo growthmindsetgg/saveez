@@ -41,7 +41,7 @@ contract DeltaFixesForkTest is RobinhoodForkBase {
         d.router.setPlan(a.token, uint96(50 * U), 7 days, slippageBps, 0, 52);
     }
 
-    /// D-C-01: every one of the 22 tokens answered `oraclePaused()` at deployment, so the guard honours it. With
+    /// D-C-01: every one of the 21 tokens answered `oraclePaused()` at deployment, so the guard honours it. With
     /// SPCX's flag raised, recurring buys and gift openings are refused; once it drops they run on the real pool.
     function test_fork_D_C_01_oraclePaused_refusesRouterAndGiftBox() public {
         DeployRobinhood.AssetCfg memory a = cfg[_idx("SPCX")];

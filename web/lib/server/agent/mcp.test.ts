@@ -368,8 +368,10 @@ test("A2A message/send answers text questions and runs prepare tools from a data
   assert.deepEqual(routeText("which network is this on?"), { tool: "explain", args: { topic: "network" } });
   // Tickers that are everyday words only count in capitals or with "$".
   assert.deepEqual(routeText("which coin can I buy"), { tool: "list_assets", args: {} });
-  assert.deepEqual(routeText("what about $coin"), { tool: "get_quote", args: { ticker: "COIN" } });
-  assert.deepEqual(routeText("price of COIN"), { tool: "get_quote", args: { ticker: "COIN" } });
+  assert.deepEqual(routeText("what about $meta"), { tool: "get_quote", args: { ticker: "META" } });
+  assert.deepEqual(routeText("price of META"), { tool: "get_quote", args: { ticker: "META" } });
+  // COIN left the vault list on 3 Dec 2026: in capitals it is a Markets lookup, not a SaveEZ quote.
+  assert.deepEqual(routeText("price of COIN"), { tool: "get_stock_aggregate", args: { ticker: "COIN" } });
   assert.deepEqual(routeText("should I spy on prices"), { tool: "list_assets", args: {} });
   assert.deepEqual(routeText("price of aapl"), { tool: "get_quote", args: { ticker: "AAPL" } });
   assert.deepEqual(routeText("is there a testnet?"), { tool: "explain", args: { topic: "network" } });

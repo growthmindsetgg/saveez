@@ -50,7 +50,7 @@ Use the launch post from `launch-post.md` and the video alt text there. If you p
 ```
 Stock SIPs, made ez. Pick a stock token, set a recurring buy, and watch each buy land in your own vault.
 
-Live on testnet with test money: https://saveez-sand.vercel.app
+Live on testnet with test money: https://saveez.app
 
 Not investment advice. Not for US persons or restricted countries.
 ```

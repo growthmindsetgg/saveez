@@ -13,7 +13,7 @@ SaveEZ contracts** on top of them.
 | Piece | On the testnet | On mainnet |
 |---|---|---|
 | Cash | **SaveEZ Test USDG** (tUSDG, 6 decimals) with a faucet | USDG by Paxos |
-| Assets | 10 test stock tokens: tNVDA, tSPY, tSPCX, tQQQ, tMETA, tGOOGL, tTSLA, tAAPL, tAMZN, tMSFT ("SaveEZ Test Apple" and so on, 18 decimals) | 22 Robinhood stock and ETF tokens |
+| Assets | 10 test stock tokens: tNVDA, tSPY, tSPCX, tQQQ, tMETA, tGOOGL, tTSLA, tAAPL, tAMZN, tMSFT ("SaveEZ Test Apple" and so on, 18 decimals) | 21 Robinhood stock and ETF tokens |
 | Prices | test feeds, started at the real mainnet price on 30 Nov 2026; the team can move them | Chainlink |
 | Exchange | a test exchange that buys **and sells** at the test price minus the real pool's fee (0.05% or 0.3%) | Uniswap v3 pools |
 | Borrowing | Morpho Blue (the real Morpho code) with test markets for tNVDA, tSPY, tSPCX, tGOOGL, tAAPL, 1,000,000 tUSDG each | existing Morpho markets |

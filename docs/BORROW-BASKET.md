@@ -420,7 +420,7 @@ Everything in section 2 uses existing functions: `multicall`, `borrow`, `repay`,
   `EmployeeVault.debtOf`, reads `healthFactor` in `try/catch` (skipping legs whose oracle reverts) and returns the
   minimum. `emergencyActive` and `claim` use `weakestLoan` when `rule.stock == address(0)`. `_requireBorrowable`
   stays for explicit stocks.
-- **Bounds:** at most 22 stocks to scan, 5 with adapters. Solidity has no immutable arrays, so keep the
+- **Bounds:** at most 21 stocks to scan, 5 with adapters. Solidity has no immutable arrays, so keep the
   borrowable stocks in a storage array written once in the constructor (no setter). Then the claim path does not
   loop over invest-only assets.
 - **Safety:** no new power. It still only buys with the employee's own salary share and locks it in their own vault

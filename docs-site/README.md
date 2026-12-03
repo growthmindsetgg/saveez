@@ -25,7 +25,7 @@ What the build does:
 - Puts the pages into one page with the sidebar, search, "On this page" and the theme toggle.
 - Fills the address, market, asset and fee tables from the Robinhood Chain deployment record, read only: `deployments/robinhood.json` at the repository root when it exists (written by a broadcast of `script/DeployRobinhood.s.sol`), otherwise `web/lib/deployments/robinhood.json`. `deployments/robinhood.template.json` is never read. Asset names and kinds come from `docs/robinhood-assets.json`. Until the SaveEZ contracts are deployed, their rows say "Not deployed yet"; the token, feed, pool and Morpho market addresses are real. An asset counts as borrowable when it has a Morpho market id in the record. Placeholders look like `<!--@markets-->` (`assets`, `core`, `external`, `markets`, `fees`, `counts`, `borrowableList`, `investOnlyList`).
 - Shows "Not deployed yet" in the top bar until the record has Payroll, SipRouter and VaultFactory addresses, then "Robinhood Chain".
-- `{{APP}}` becomes the app's address. `APP_URL` in `build.mjs` is a placeholder (`https://saveez.app`); change it to the real domain before publishing. In the copy served by the app it becomes the app's own origin.
+- `{{APP}}` becomes the app's address. `APP_URL` in `build.mjs` is the live domain (`https://saveez.app`). In the copy served by the app it becomes the app's own origin.
 - Fails if any page contains an em dash or an en dash.
 - Writes CRLF line endings.
 - For the app copy, links assets from `/guide/assets/` and leaves out Google Fonts, because the app's security headers only allow fonts from its own origin. The CSS falls back to heavy system faces (Arial Black, Segoe UI Black) for headings there.

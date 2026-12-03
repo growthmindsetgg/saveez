@@ -7,9 +7,10 @@ import { ACTION_TOOLS } from "./tools.ts";
 
 const C = CASH.symbol;
 
-test("the asset allowlist is exactly the deployed symbols: the 22 Robinhood vault tickers", () => {
+test("the asset allowlist is exactly the deployed symbols: the 21 Robinhood vault tickers", () => {
   assert.deepEqual([...ASSET_SYMBOLS], (deployment as { assetSymbols: string[] }).assetSymbols);
-  assert.equal(ASSET_SYMBOLS.length, 22);
+  assert.equal(ASSET_SYMBOLS.length, 21);
+  assert.ok(!(ASSET_SYMBOLS as readonly string[]).includes("COIN"), "COIN left the vault list on 3 Dec 2026");
   assert.deepEqual([...ASSET_SYMBOLS].sort(), ASSETS.map((a) => a.symbol).sort());
   assert.equal(CASH_SYMBOL, C);
   assert.ok(!(ASSET_SYMBOLS as readonly string[]).includes(C));

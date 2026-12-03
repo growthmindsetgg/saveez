@@ -102,7 +102,7 @@ export const LIQUIDITY_LABEL: Record<Liquidity, string> = {
 /**
  * What a person can do with a token on SaveEZ, from its tier (docs/robinhood-assets.json). The label
  * says "Invest + borrow" only where a Morpho market with enough money in it exists (`borrowUsable`):
- * all 22 vault assets have tier "borrow", but only 5 can be borrowed against.
+ * all vault assets have tier "borrow", but only 5 can be borrowed against.
  */
 export type TierKey = "invest-borrow" | "invest" | "buy-once" | "info";
 

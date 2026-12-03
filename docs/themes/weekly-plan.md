@@ -2,7 +2,7 @@
 
 The plan for a weekly news refresh and rebalance suggestions in Themes, updated with the research review in research-agent.md. The live weekly news refresh for Themes is not built yet: Themes uses a hand-built market mood snapshot, labelled as such. The separate weekly research report (docs/research) is built.
 
-> Written for Base. On 29 November 2026 SaveEZ moved to Robinhood Chain (chain id 4663). Themes now uses Robinhood stock and ETF tokens only, with no crypto: the crypto cap became a cap on crypto-linked stocks (Coinbase (COIN), Circle (CRCL), Strategy (MSTR)). Cost figures below were estimated for 9 and 14 tickers on the old asset list; the Robinhood catalog has 24 tickers (22 buyable plus 2 previews), so expect costs to scale up roughly in proportion until re-measured.
+> Written for Base. On 29 November 2026 SaveEZ moved to Robinhood Chain (chain id 4663). Themes now uses Robinhood stock and ETF tokens only, with no crypto: the crypto cap became a cap on crypto-linked stocks (Circle (CRCL), Strategy (MSTR); Coinbase (COIN) left on 3 Dec 2026). Cost figures below were estimated for 9 and 14 tickers on the old asset list; the Robinhood catalog has 23 tickers (21 buyable plus 2 previews), so expect costs to scale up roughly in proportion until re-measured.
 
 ## What stays the same
 

@@ -356,7 +356,7 @@
     "verified": true
   },
   "tiers": {
-    "sip": "Chainlink Robinhood feed (verified) AND Uniswap v3 TOKEN/USDG pool with liquidityUsd >= 50,000 (TVL from pool balances)",
+    "sip": "Chainlink Robinhood feed (verified) AND Uniswap v3 TOKEN/USDG pool with liquidityUsd >= 50,000 (TVL from pool balances) AND enough in-range v3 depth that 1,000 USDG moves the price by at most about 2% (the deploy script's MIN_POOL_DEPTH_USDG check; COIN failed it on 3 Dec 2026 and is buy-once)",
     "borrow": "sip AND a Morpho Blue market (collateral=token, loan=USDG) whose oracle reads the same Chainlink feed (proxy, SVR proxy or aggregator) with quote = none or USDG/USD. Literal definition: most qualifying markets are dust; use morphoMarket.usable (supply >= 10,000 USDG) before offering borrowing",
     "buy-once": "not sip, liquidityUsd (HoodScan, any venue; on-chain v3 TVL when not on HoodScan) >= 10,000",
     "listed": "everything else"
@@ -1245,7 +1245,7 @@
       "kind": "stock",
       "token": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
       "decimals": 18,
-      "tier": "borrow",
+      "tier": "buy-once",
       "isin": "US19260Q1076",
       "uiMultiplier": "1.000000000000000000",
       "feed": {
@@ -1339,7 +1339,7 @@
       "volume24hUsd": 96386,
       "holders": 27999,
       "marketDataVerified": false,
-      "notes": "4 v3 TOKEN/USDG pools exist; 3 skipped (zero in-range liquidity or price >5% off reference) | v3 pool TVL $254704 but a 10k USDG buy pays 5.91% over reference (liquidity mostly out of range) | Morpho USDG market exists but is dust: 4 USDG supplied / 0 borrowed"
+      "notes": "4 v3 TOKEN/USDG pools exist; 3 skipped (zero in-range liquidity or price >5% off reference) | v3 pool TVL $254704 but a 10k USDG buy pays 5.91% over reference (liquidity mostly out of range) | Morpho USDG market exists but is dust: 4 USDG supplied / 0 borrowed | Dropped from the SaveEZ vault list 3 Dec 2026: v3 pool in-range depth ~704 USDG, under the deploy script's 1,000 USDG minimum (MIN_POOL_DEPTH_USDG), so tier buy-once (one-time buys through the aggregator only)"
     },
     {
       "symbol": "AAPL",

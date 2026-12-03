@@ -94,7 +94,7 @@ export const DIVERSIFIED_POSITIONS = 10;
 /** A single asset at or above this share gets a plain concentration fact. */
 export const LARGE_SHARE = 0.4;
 /** SaveEZ stocks that are members of the S&P 500, so the S&P 500 ETF (SPY) already holds them. */
-export const SPX_MEMBERS = ["AAPL", "NVDA", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AMD", "INTC", "MU", "DELL", "PLTR", "COIN"];
+export const SPX_MEMBERS = ["AAPL", "NVDA", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AMD", "INTC", "MU", "DELL", "PLTR"];
 /** Broad index funds: the S&P 500 ETF and the Nasdaq-100 ETF. */
 const BROAD_FUNDS = new Set(["SPY", "QQQ"]);
 

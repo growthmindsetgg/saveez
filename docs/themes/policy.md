@@ -2,15 +2,15 @@
 
 These are the rules the deterministic engine would follow. They come from the research default policy, adapted to SaveEZ's words and contracts. All numbers are working values that can still change. The AI model never sets or overrides any of them. Where this page and `web/lib/themes/policy.ts` differ, the code wins.
 
-> Written for Base. On 29 November 2026 SaveEZ moved to Robinhood Chain (chain id 4663). Themes now works only with Robinhood stock and ETF tokens: the 22 SaveEZ SIP assets plus two preview-only tokens (SNDK and GLD), listed in `web/lib/themes/catalog.ts`. There is no crypto, so the crypto sleeve became a cap on crypto-linked stocks (Coinbase (COIN), Circle (CRCL), Strategy (MSTR)), and the cash cushion is kept in USDG. The numbers below are updated to match the code.
+> Written for Base. On 29 November 2026 SaveEZ moved to Robinhood Chain (chain id 4663). Themes now works only with Robinhood stock and ETF tokens: the 21 SaveEZ SIP assets plus two preview-only tokens (SNDK and GLD), listed in `web/lib/themes/catalog.ts`. There is no crypto, so the crypto sleeve became a cap on crypto-linked stocks (Circle (CRCL), Strategy (MSTR); Coinbase (COIN) left the asset list on 3 Dec 2026), and the cash cushion is kept in USDG. The numbers below are updated to match the code.
 
 The caps are enforced in code on every suggested split, and checked again right before a transaction is built. They are **targets for new buys, not limits on holdings**: the contracts cannot sell, and a 2018 to 2026 backtest of new-money-only rebalancing (run on the Base-era asset list) saw a crypto slice drift to about 41 percent and one stock to about 31 percent (research-agent.md). The app shows a drift notice when a holding is above its target. Holding them as hard limits would need a sell path, which is a contract change (proposed in its own issue).
 
 ## Why the rules look like this
 
-- The usable universe is small. Robinhood lists 205 stock and ETF tokens on Robinhood Chain, but only 22 have both a verified Chainlink feed and a Uniswap v3 USDG pool with at least $50k (tier `sip` or `borrow` in `docs/robinhood-assets.json`). These are the SaveEZ assets: 17 stocks and 5 ETFs (SPY, QQQ, SGOV, SLV, USO).
+- The usable universe is small. Robinhood lists 205 stock and ETF tokens on Robinhood Chain, but only 21 have both a verified Chainlink feed and a Uniswap v3 USDG pool with at least $50k and enough in-range depth (tier `sip` or `borrow` in `docs/robinhood-assets.json`). These are the SaveEZ assets: 16 stocks and 5 ETFs (SPY, QQQ, SGOV, SLV, USO).
 - Most of the stocks are large US tech companies and move together. "Diversified" here means a few groups (large tech, broad ETFs, real assets, cash), not hundreds of names. The app should say so plainly.
-- Coinbase (COIN), Circle (CRCL) and Strategy (MSTR) move with crypto prices, so they share one crypto-linked cap.
+- Circle (CRCL) and Strategy (MSTR) move with crypto prices, so they share one crypto-linked cap.
 - NVDA, AMD, MU, INTC, MSFT, DELL, PLTR and SNDK form an AI and chips cluster (`aiChips` in the catalog; GOOGL, META and AMZN partly too).
 
 ## Sleeves
@@ -18,7 +18,7 @@ The caps are enforced in code on every suggested split, and checked again right 
 | Sleeve | What it holds |
 |---|---|
 | Stocks (core) | The person's themes, mapped onto the tokenized stocks that exist. At least 5 names where the asset list allows it |
-| Crypto-linked stocks | No crypto itself. COIN, CRCL and MSTR sit in the stock sleeve but share one cap |
+| Crypto-linked stocks | No crypto itself. CRCL and MSTR sit in the stock sleeve but share one cap |
 | Risk bucket | A small slice for high-volatility names (`riskOnly` in the catalog: SPCX, MSTR, USO, and SNDK as a preview). Balanced and Bold only |
 | Cash cushion (USDG) | Spare USDG, kept as cash. A buffer for price gaps and for new buys. In the vault it can earn interest through the existing yield adapter |
 
@@ -43,7 +43,7 @@ Note: the earlier concept draft gave risk buckets of 5, 10 and 20 percent. This 
 |---|---|
 | Single stock | 15% of the portfolio (20% of the stock sleeve) |
 | Single theme | 40% of the portfolio |
-| Crypto-linked stocks (COIN, CRCL, MSTR together) | 5% Steady, 10% Balanced, 15% Bold |
+| Crypto-linked stocks (CRCL, MSTR together) | 5% Steady, 10% Balanced, 15% Bold |
 | Cash cushion | at least 5% (Steady: at least 20%) |
 | AI and chips cluster (NVDA, AMD, MU, INTC, MSFT, DELL, PLTR, SNDK) | 35% of the portfolio |
 | Any group with 90-day pairwise correlation above 0.85 | treated as one cluster, 35% |
@@ -109,7 +109,7 @@ What today's contracts allow, and what that means for the policy.
 
 | Constraint | Effect on Themes v1 |
 |---|---|
-| 22 Robinhood stock and ETF tokens on Robinhood Chain; no hosted test network (development runs on a local anvil fork of mainnet) | The stock sleeve can be met with real assets. SNDK and GLD (tier `buy-once`, no SaveEZ route) show as preview only and are never bought |
+| 21 Robinhood stock and ETF tokens on Robinhood Chain; no hosted test network (development runs on a local anvil fork of mainnet) | The stock sleeve can be met with real assets. SNDK and GLD (tier `buy-once`, no SaveEZ route) show as preview only and are never bought |
 | Payroll plans hold at most 6 assets (`MAX_ALLOCATIONS = 6`) | A theme basket must fit in 6 holdings per payday. The engine picks the 6 that close the most drift |
 | SipRouter has one recurring plan per asset (`setPlan`, `cancelPlan`), each with 1 to 520 buys (`buysLeft`), and only the person, the SaveEZ keeper or an executor the person approved can run it | An individual's basket is several plans, one per asset, plus one-time `invest` calls |
 | Contracts can only buy (no sell path in `UniswapV3SwapAdapter`) | Rebalancing is new money only: the next payday share or recurring buy goes to underweight holdings. Real selling needs a contract change, an agreed issue and a redeploy |

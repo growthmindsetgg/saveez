@@ -6,7 +6,7 @@ import robinhoodTestnetTestDeployment from "./deployments/robinhood-testnet.test
  *
  * Network: the suite runs as Robinhood Chain MAINNET unless NEXT_PUBLIC_NETWORK is already set. A
  * plain build now defaults to testnet (lib/network-config.ts), but most tests check mainnet facts
- * (the 22 real assets, USDG, the jurisdiction gate), and network values are module-level constants
+ * (the 21 real assets, USDG, the jurisdiction gate), and network values are module-level constants
  * that a test file cannot change after its imports ran. Testnet is covered by lib/network-modes.test.ts,
  * which starts child processes with NEXT_PUBLIC_NETWORK unset and set to "robinhood-testnet" (the
  * child gets NEXT_PUBLIC_NETWORK="" for unset, which this file leaves alone), and by the pure helpers
