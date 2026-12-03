@@ -1,6 +1,6 @@
 # SaveEZ
 
-SaveEZ makes investing in stocks as a SIP (systematic investment plan) easy for anyone. People pick Robinhood stock and ETF tokens on Robinhood Chain, set a recurring buy (or invest a share of every payday), and hold everything in a vault only they control. Networks: Robinhood Chain testnet (chain id 46630, the current default, test money with no value: test USDG with a faucet, 10 test stock tokens, settable feeds, see docs/TESTNET.md) and Robinhood Chain mainnet (chain id 4663, an Arbitrum Orbit L2, gas paid in ETH, real money; the target once the testnet is finalised). SaveEZ is not deployed on mainnet yet.
+SaveEZ makes investing in stocks as a SIP (systematic investment plan) easy for anyone. People pick Robinhood stock and ETF tokens on Robinhood Chain, set a recurring buy (or invest a share of every payday), and hold everything in a vault only they control. Networks: Robinhood Chain testnet (chain id 46630, the default build when NEXT_PUBLIC_NETWORK is unset, test money with no value: test USDG with a faucet, 10 test stock tokens, settable feeds, see docs/TESTNET.md) and Robinhood Chain mainnet (chain id 4663, an Arbitrum Orbit L2, gas paid in ETH, real money; the target once the testnet is finalised). SaveEZ is deployed on mainnet (3 Dec 2026, addresses in deployments/robinhood.json, sources verified on Sourcify) and live at https://saveez.app; the testnet site is https://testnet.saveez.app.
 
 ## Core idea
 
