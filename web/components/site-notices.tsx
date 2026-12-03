@@ -45,7 +45,7 @@ function FullNotices() {
       {IS_TESTNET ? (
         <p>
           <strong className="font-semibold text-ink">Test network.</strong> This site runs on {NETWORK_NAME} with {MONEY_WORDS}. Nothing here can be swapped for real
-          money or real stock. {BRAND.name} is not deployed on Robinhood Chain mainnet yet.
+          money or real stock. The real-money {BRAND.name} runs on Robinhood Chain mainnet at saveez.app.
         </p>
       ) : null}
       {/* The guide's own Notices page (docs-site/src/pages/15b-notices.html) holds the same text (red audit N-01, R2-A10). */}

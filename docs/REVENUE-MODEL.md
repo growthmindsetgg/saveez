@@ -1,6 +1,6 @@
 # SaveEZ revenue model: what the code charges today
 
-Status: review of 2 December 2026 (commit `58f9b6e`). Read only: no code was changed, nothing was deployed. SaveEZ is not deployed on mainnet, so every fee below is still a setting that the owner chooses at deployment. **Once deployed, fees can never change** (they are `immutable` in the contracts and there is no owner).
+Status: review of 2 December 2026 (commit `58f9b6e`). Read only: no code was changed, nothing was deployed. At the time SaveEZ was not deployed on mainnet, so every fee below was still a setting the owner chose at deployment. **Update 3 December 2026:** deployed with option A (SIP fee 15 bps, read on chain; borrow and earn fees 10 bps a year, from the deployment record). **Once deployed, fees can never change** (they are `immutable` in the contracts and there is no owner).
 
 The owner's stated model: **"0.15% for confidential and 0.15% for recurring".**
 

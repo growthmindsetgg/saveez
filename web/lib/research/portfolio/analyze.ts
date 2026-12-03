@@ -14,6 +14,7 @@ import type {
 } from "../types.ts";
 import { borrowNote } from "../borrow.ts";
 import { coveredByResearch, type Catalog, type CatalogAsset } from "./catalog.ts";
+import { universeAsset } from "../universe.ts";
 
 /**
  * Portfolio check (team spec docs/research/SPEC.md, sections 3.8 and 6). Pure TypeScript: no
@@ -360,7 +361,8 @@ export function analyzePortfolio(input: PortfolioInput, ctx: PortfolioContext): 
       valueUsd: p.valueUsd,
       share: p.share,
       coveredByResearch: p.covered,
-      generalView: p.covered ? (ctx.views[p.asset.assetId] ?? null) : null,
+      // Views are keyed by the research id (NVDA); on testnet the holding is the test token (tNVDA).
+      generalView: p.covered ? (ctx.views[p.asset.assetId] ?? ctx.views[universeAsset(p.asset.assetId)?.assetId ?? ""] ?? null) : null,
       borrowing: p.covered && p.asset.lltv > 0 ? borrowNote(p.asset.assetId, p.asset.name, p.asset.lltv, limitUse ?? DEFAULT_LIMIT_USE) : null,
     };
     if (limitUse !== null) row.limitUse = limitUse;

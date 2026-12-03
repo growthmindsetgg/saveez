@@ -1,16 +1,31 @@
 # SaveEZ mainnet readiness: go / no-go checklist
 
-Status: review of 2 December 2026, commit `58f9b6e` on `main`, **updated 3 December 2026** (keeper throughput and chain-stall guard built, held amounts everywhere, stale docs fixed; see "Update of 3 December 2026" below). Nothing was deployed, no mainnet transaction was sent, no `.env` file was read. The 3 December work is in the working tree, not committed.
+Status: review of 2 December 2026, commit `58f9b6e` on `main`, updated 3 December 2026 (keeper throughput and chain-stall guard built, held amounts everywhere, stale docs fixed), and **updated again on 3 December 2026 after the owner deployed SaveEZ on Robinhood Chain mainnet** (commit `aa695e1`). The assistant that wrote this update sent no transaction and read no `.env` file; the on-chain checks below are read-only calls against the public RPC.
 
-**Who runs the deployment: the owner only.** An assistant must never run the dry run with your keystore, never run `--broadcast`, never fund a wallet and never hold a key. Every transaction on Robinhood Chain mainnet (chain id 4663) is real money, including "test" ones. This file is the checklist; the step-by-step commands are in `docs/MAINNET.md` (contracts) and `docs/LAUNCH.md` (website, database, keeper).
+**Who runs a deployment: the owner only.** An assistant must never run the dry run with your keystore, never run `--broadcast`, never fund a wallet and never hold a key. Every transaction on Robinhood Chain mainnet (chain id 4663) is real money, including "test" ones. This file is the checklist; the step-by-step commands are in `docs/MAINNET.md` (contracts) and `docs/LAUNCH.md` (website, database, keeper).
 
 Legend: **Done** (with evidence), **Not done** (who must do it), **Owner decision** (you decide, then write it down here). **Partly done** means some of the work is in place and the rest is listed as not done.
 
 ---
 
-## Verdict today: NO-GO
+## Verdict: DEPLOYED on 3 December 2026, live, with open items
 
-Top blockers, in order:
+The owner deployed the SaveEZ contracts on Robinhood Chain mainnet on 3 December 2026 and switched https://saveez.app to the mainnet build. The testnet build moved to https://testnet.saveez.app. Addresses: `deployments/robinhood.json` and the box at the top of `docs/MAINNET.md`.
+
+What is still open now that real money can come in (keep amounts small and invite-only until these are done):
+
+1. **No independent audit** (item E). Both audit rounds are internal, AI-assisted reviews. This is the biggest open risk.
+2. **Owner's real-money smoke test** (`docs/LAUNCH.md` section 8): setup checks, then tiny amounts through a one-time buy, a recurring plan and its cancel, a market sell and a limit order, a withdrawal, optionally earn, sign-in and the chat, and the agent smoke script. Not recorded yet.
+3. **Fairblock private payroll** runs on a Fairblock contract owned by a single key (an EOA). Owner question for Fairblock: who holds that key and what it can do; until answered, keep the warning and do not advertise private pay as tested (its own 1 USDG smoke test, `docs/FAIRBLOCK-PRIVATE-PAYROLL.md` section 0b, comes first).
+4. **Monitoring and alerts** (`docs/LAUNCH.md` 9.1; items A, H, L, M): keeper ETH balance, keeper daily cap and skip logs, registry pause and blocklist, USDG freezes, `oraclePaused()`, the fee wallet. Not set up.
+5. **Load test** of the keeper with the expected number of plans (item A) and a choice of `KEEPER_MAX_TX_PER_DAY` (D8). Not done.
+6. **Stop loss decision** (owner): SellRouter only has limit sells that fill at or above a price; there is no stop loss. Building one needs a contract change (a new SellRouter) or a keeper-side trigger.
+7. **No written legal review** of who may use SaveEZ (item F), and written acceptance of Robinhood's and Paxos's admin powers (items L and M) and of D-C-02 and D-C-15. Still open.
+8. **Blockscout source** for 8 of the 15 contracts (section 3.11). Sourcify has all 15.
+
+The list below is the pre-deployment blocker list as it stood on 3 December, kept for the record.
+
+Top blockers before deployment, in order:
 
 1. ~~Fee decision (owner).~~ **Decided 3 December 2026: option A** (D1): 0.15% on recurring buys, private payroll free, no code change. Borrow and earn stay 0.1% a year unless set to 0 in the deploy `.env`.
 2. **No independent audit** (checklist item E). Both audit rounds are internal, AI-assisted reviews.
@@ -46,7 +61,7 @@ Private payroll with Fairblock is **not** a blocker. Update 3 December 2026: Fai
 | **3 December re-run** on the working tree with this update | `forge build` compiles; `forge test` **281 passed, 0 failed, 2 skipped**; `cd web; npx tsc --noEmit` clean; `npx eslint .` **0 errors** (3 old warnings); `npm test` **1,418 passed, 0 failed**; `npm run build` succeeds (testnet build). Fork tests not re-run (no contract logic changed; `src/` edits are comments only) | Run on 2026-12-03 |
 | **3 December keeper route smoke test** (local only: anvil fork of testnet, a throwaway key, no database, `KEEPER_MAX_BLOCK_AGE_SECONDS=60`) | A normal call answered `run: { pages: 1, stopped: "done" }` with the order scan; two calls at once: one ran, the other answered `skippedRun.reason: "another-run-in-progress"`; after the fork sat idle 76 s the call answered `skippedRun.reason: "chain-stalled"` and sent nothing. The Supabase lock row path was not exercised (no database) | Run on 2026-12-03 |
 | Mainnet gas price | 0.02 gwei (`cast gas-price`, 2026-12-02) | Read only |
-| Mainnet deployment record | **Not deployed**: `web/lib/deployments/robinhood.json` has `"payroll": ""`, `"sipRouter": ""`, `"sellRouter": ""`; there is no `deployments/robinhood.json` and no `broadcast/DeployRobinhood.s.sol/4663` folder | Files in the repo |
+| Mainnet deployment record | As found on 2 December: not deployed. **Since 3 December: deployed**, see section 3 | `deployments/robinhood.json`, `broadcast/DeployRobinhood.s.sol/4663/run-latest.json` |
 
 Not run by this review, on purpose: the deploy dry run (`forge script ... --account saveez-robinhood`) uses your keystore and is yours to run (step 3 below).
 
@@ -55,6 +70,8 @@ Working tree note: `git status --short` shows an untracked `broadcast/DeployRobi
 ---
 
 ## 2. Decisions to make before deploying (cannot be changed later)
+
+Update 3 December 2026: D1 to D5 and D7 are now fixed on chain by the deployment: SIP fee 15 bps, borrow and earn fees 10 bps a year, fee recipient `0xAd227730d507dEc3655bc490fc985Ee989d54D5a`, keeper `0x2D9781c85861A43767E3dbAECEDD22138d031bF6`, keeper slippage cap 100 bps, price age 93,600 s (26 hours), 21 assets. D6, D8 and D9 are still open.
 
 | # | Decision | Status | What to decide | Evidence |
 |---|---|---|---|---|
@@ -72,24 +89,26 @@ Working tree note: `git status --short` shows an untracked `broadcast/DeployRobi
 
 ## 3. Deployment steps (owner runs every one)
 
+Run by the owner on 3 December 2026. The evidence column names what is in the repo or on chain; the assistant that wrote this update only read files and made read-only calls.
+
 | Step | What | Status | Evidence or command |
 |---|---|---|---|
-| 3.1 | Final commit, clean tree, all tests pass | **Not done** (owner). Tests pass today, but the tree is not clean and the fee decision may change code | `git status --short` must print nothing; `forge build`; `forge test` |
-| 3.2 | Fresh deployer wallet in an encrypted keystore | **Not done** (owner) | `cast wallet new`, then `cast wallet import saveez-robinhood --interactive` (`docs/MAINNET.md` step 1) |
-| 3.3 | Fund the deployer with ETH on Robinhood Chain (Arbitrum bridge) | **Not done** (owner). Real money | About 0.01 ETH. `cast balance 0xYourDeployer --rpc-url https://rpc.mainnet.chain.robinhood.com --ether` |
-| 3.4 | Fee recipient chosen (D2) | **Not done** (owner) | Address written down, ideally a Safe |
-| 3.5 | Keeper wallet made before deploying (D3), funded with a little ETH | **Not done** (owner) | `cast wallet new`; about 0.003 ETH (`docs/LAUNCH.md` 7.2) |
-| 3.6 | Root `.env` filled: `ROBINHOOD_RPC_URL` (a provider, not the public RPC), `FEE_RECIPIENT`, `KEEPER_ADDRESS`, `SIP_FEE_BPS`, `BORROW_FEE_BPS`, `EARN_FEE_BPS`, optional `MAX_PRICE_AGE`, `KEEPER_MAX_SLIPPAGE_BPS` | **Not done** (owner). Not checked by this review (`.env` is never read) | Template: `.env.example` lines 23 to 45 |
-| 3.7 | Load `.env` and set `CONFIRM_MAINNET` only in the deploying PowerShell window | **Not done** (owner) | `docs/MAINNET.md` step 2. The script refuses without the exact phrase (`script/DeployRobinhood.s.sol:295-298`) |
-| 3.8 | Dry run on a trading day (sends nothing) | **Not done** (owner) | `forge script script/DeployRobinhood.s.sol --rpc-url robinhood --account saveez-robinhood --sender 0xYourDeployer`. Check for `DRY RUN ONLY: nothing was sent.`, `SIMULATION COMPLETE.`, no `Error`, the keeper address and slippage cap. Writes `deployments/robinhood.dryrun.json` |
-| 3.9 | Provenance checks pass in the dry run | **Not done** on the live chain today (owner's dry run). **Done on a fork today** (`RobinhoodProvenanceFork`, `DeployRobinhoodFork`, 21 tests passed) | The script checks: chain 4663; USDG 6 decimals; Morpho IRM enabled; every token is a genuine Robinhood token (proxy code hash, registry in the beacon slot, supply); `oraclePaused()` answers; every feed is a Chainlink-operated proxy with the exact description, updated within 4 days; every pool is the factory pool with at least 10,000 USDG and enough in-range depth; every borrowable market has at least 10,000 USDG and its oracle is within 0.5% of the feed; the Steakhouse vault takes USDG |
-| 3.10 | Real deployment | **Not done** (owner only, never an assistant). Real money | `forge script script/DeployRobinhood.s.sol --rpc-url robinhood --account saveez-robinhood --sender 0xYourDeployer --broadcast --slow`. If it stops halfway, run the same command with `--resume` instead of `--broadcast`. Then `Remove-Item Env:CONFIRM_MAINNET` |
-| 3.11 | Verify source on Blockscout | **Not done** (owner). The Blockscout flags have **never been tried** against this explorer | `docs/MAINNET.md` step 5 (`--verify --verifier blockscout --verifier-url https://robinhoodchain.blockscout.com/api/`); Sourcify or the website as fallback |
-| 3.12 | Check every contract has code and both `keeper()` calls print your keeper | **Not done** (owner) | `cast code` and `cast call ... "keeper()(address)"` lines in `docs/MAINNET.md` step 6 |
-| 3.13 | Copy the record and regenerate ABIs | **Not done** (owner) | `forge build` then `python web/scripts/gen-abis.py`. It copies `deployments/robinhood.json` to `web/lib/deployments/robinhood.json` and refuses a file unless `chainId` is 4663 and every token, feed and pool address is unchanged (`web/scripts/gen-abis.py:43-59`). Then `cd web; npm test` |
-| 3.14 | Production build for mainnet on this PC | **Not done** (owner) | `$env:NEXT_PUBLIC_NETWORK = "robinhood"`, `$env:NEXT_PUBLIC_SITE_URL = "https://saveez.app"`, `npm run build` (`docs/LAUNCH.md` 3.1) |
-| 3.15 | Commit and tag the addresses | **Not done** (owner) | `docs/LAUNCH.md` 3.1 (`mainnet-addresses` branch, tag `mainnet-v1`) |
-| 3.16 | Empty the deployer | **Not done** (owner). Real money, cannot be undone | `docs/LAUNCH.md` 3.2 |
+| 3.1 | Final commit, clean tree, all tests pass | **Partly done.** Tests passed on the 3 December re-run (section 1). The tree was not clean at the broadcast: the deploy-script edit that dropped COIN (`script/DeployRobinhood.s.sol`) and two helper scripts were committed afterwards, in `aa695e1` (13:43 local, after the 13:35 broadcast). What was deployed matches the repo: the creation code of all 14 deploy transactions equals the current `forge build` output byte for byte (checked 3 December) | `git show --stat aa695e1 -- script src`; `broadcast/DeployRobinhood.s.sol/4663/run-latest.json` against `out/` |
+| 3.2 | Fresh deployer wallet in an encrypted keystore | **Done** (owner). Deployer `0x39Ce87Ac4b331c9BB2bD024399052E2DeA73A786` | `"deployer"` in `deployments/robinhood.json` |
+| 3.3 | Fund the deployer with ETH on Robinhood Chain (Arbitrum bridge) | **Done** (owner). It paid the deployment gas | 14 transactions with status 1 in `broadcast/DeployRobinhood.s.sol/4663/run-latest.json` |
+| 3.4 | Fee recipient chosen (D2) | **Done** (owner). `0xAd227730d507dEc3655bc490fc985Ee989d54D5a` | `"feeRecipient"` in the record; constructor argument of SipRouter and Payroll |
+| 3.5 | Keeper wallet made before deploying (D3), funded with a little ETH | **Done** (owner). Keeper `0x2D9781c85861A43767E3dbAECEDD22138d031bF6`, not the deployer or the fee recipient; balance 0.001 ETH and nonce 0 on 3 December (the keeper wallet had sent no transaction yet). Top up towards the suggested 0.003 ETH | `cast balance 0x2D9781c85861A43767E3dbAECEDD22138d031bF6 --rpc-url https://rpc.mainnet.chain.robinhood.com --ether` |
+| 3.6 | Root `.env` filled | **Done** (owner). Not read by any assistant; the resulting settings are visible on chain (3.12) | Template: `.env.example` |
+| 3.7 | Load `.env` and set `CONFIRM_MAINNET` only in the deploying PowerShell window | **Done** (owner). The broadcast would have been refused without it (`script/DeployRobinhood.s.sol`) | The broadcast exists |
+| 3.8 | Dry run on a trading day (sends nothing) | **Done** (owner), 3 December 2026 (a Thursday). Three dry-run files from 13:26 to 13:32 local, about 3 minutes before the broadcast. An earlier dry run stopped on `COIN: pool too thin in range` (D7), which is why COIN was dropped | `broadcast/DeployRobinhood.s.sol/4663/dry-run/`, `deployments/robinhood.dryrun.json`; D7 below |
+| 3.9 | Provenance checks pass in the dry run | **Done** (owner's dry run and the broadcast both run every check before deploying anything) | The script refuses to deploy if any check fails; the broadcast completed |
+| 3.10 | Real deployment | **Done** (owner only). 14 transactions, all status 1, blocks 128,827,482 to 128,827,810 (first block 08:06:39 UTC on 3 December 2026), 29,737,693 gas in total, about 0.0006 ETH | `broadcast/DeployRobinhood.s.sol/4663/run-latest.json`; first transaction `0x79cfd4dcfe18a7cbc1ceca6d194a280ae6c3663ee00a62ce57723477c5748b53` |
+| 3.11 | Verify source | **Done on Sourcify** for all 15 contracts (exact match). **Blockscout: 7 of 15 show verified source** on 3 December: SipRouter, Payroll, VaultFactory, EmployeeVault implementation and ERC4626YieldAdapter (exact match, filled in automatically from the "Blockscout Bytecode Database"), ChainlinkPriceAdapter and UniswapV3SwapAdapter (partial match: flattened source with comments removed, submitted through Blockscout's website; same compiler settings, only the metadata hash differs). **Not yet on Blockscout:** SellRouter, GiftBox, PriceGuard and the five MorphoLendingAdapters. The `forge verify-contract --verifier blockscout` route is blocked by a Cloudflare challenge for scripts, and the website's flattened-source form answered error 504 twice for the NVDA MorphoLendingAdapter (the only one of these tried) | Owner: in a normal browser, use Blockscout's "Verify & publish" with "Solidity (Standard JSON input)", see `docs/MAINNET.md` step 5 |
+| 3.12 | Check every contract has code and both `keeper()` calls print your keeper | **Done.** Re-checked read-only on 3 December: all 15 addresses have code; `keeper()` is `0x2D9781c85861A43767E3dbAECEDD22138d031bF6` in SipRouter and SellRouter; `keeperMaxSlippageBps()` is 100 in both; `sipFeeBps()` is 15 | `cast code` and `cast call ... "keeper()(address)"` (`docs/MAINNET.md` step 6) |
+| 3.13 | Copy the record and regenerate ABIs | **Done.** `web/lib/deployments/robinhood.json` holds the same JSON as `deployments/robinhood.json` (compared key by key on 3 December) | Commit `aa695e1`; `python web/scripts/gen-abis.py` |
+| 3.14 | Production build for mainnet | **Done**: https://saveez.app serves the mainnet build (section 4) | Vercel project `saveez` |
+| 3.15 | Commit and tag the addresses | **Partly done**: committed in `aa695e1` on `main`. No `mainnet-v1` tag exists yet (owner: `git tag mainnet-v1 aa695e1`, then `git push origin mainnet-v1`) | `git tag --list` |
+| 3.16 | Empty the deployer | **Not done** (owner). The deployer still held about 0.00115 ETH on 3 December. Real money, cannot be undone | `docs/LAUNCH.md` 3.2 |
 
 Costs (gas is paid in ETH on Robinhood Chain):
 
@@ -104,20 +123,21 @@ Costs (gas is paid in ETH on Robinhood Chain):
 
 | Item | Status | Evidence |
 |---|---|---|
-| Web build switched to mainnet with `NEXT_PUBLIC_NETWORK=robinhood` (Production only; unset means testnet, any other value stops the build) | **Not done** (owner, in Vercel) | `web/lib/network-config.ts`; `docs/LAUNCH.md` 4.1 and 4.3 |
-| Custom domain `saveez.app` (registered at Namecheap, DNS on Namecheap BasicDNS: A `@` and CNAME `www` to Vercel; `www.saveez.app` redirects 308 to the apex; HTTPS certificate issued) | **Done** (3 December 2026, on the testnet build) | Vercel project `saveez`, Domains; `https://saveez.app` answers 200 |
+| Web build switched to mainnet with `NEXT_PUBLIC_NETWORK=robinhood` (Production only; unset means testnet, any other value stops the build) | **Done** (owner, 3 December 2026). https://saveez.app serves the mainnet build: its Markdown home page says `network: "Robinhood Chain (chain id 4663)"` | Vercel project `saveez`; `web/lib/network-config.ts` |
+| Testnet site moved | **Done** (3 December 2026): the testnet build is at https://testnet.saveez.app (Vercel project `saveez-testnet`) | `npx vercel domains inspect saveez.app` lists `testnet.saveez.app` under `saveez-testnet` |
+| Custom domain `saveez.app` (registered at Namecheap, DNS on Namecheap BasicDNS: A `@` and CNAME `www` to Vercel; `www.saveez.app` redirects 308 to the apex; HTTPS certificate issued) | **Done** (3 December 2026) | Vercel project `saveez`, Domains; `https://saveez.app` answers 200 |
 | `NEXT_PUBLIC_SITE_URL` set (production build refuses without it) | **Done** for Production: `https://saveez.app`, with `SITE_DOMAIN=saveez.app` (3 December 2026). Sign-in messages must now name saveez.app, so sign-in works on saveez.app, not on saveez-sand.vercel.app | `docs/LAUNCH.md` 4.3; audit A-12 |
-| Vercel Production env: `NEXT_PUBLIC_RPC_URL` (browser key), `ROBINHOOD_RPC_URL` and `KEEPER_RPC_URL` (server keys, `eth_simulateV1`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET` (32+ characters), `SITE_DOMAIN`, `CRON_SECRET`, `KEEPER_PRIVATE_KEY`, chat key and `CHAT_*` budgets | **Not done** (owner) | `docs/LAUNCH.md` 4.3; template `web/.env.production.example` |
+| Vercel Production env: `NEXT_PUBLIC_RPC_URL` (browser key), `ROBINHOOD_RPC_URL` and `KEEPER_RPC_URL` (server keys, `eth_simulateV1`), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET` (32+ characters), `SITE_DOMAIN`, `CRON_SECRET`, `KEEPER_PRIVATE_KEY`, chat key and `CHAT_*` budgets | **Not checked by this update** (owner set them for the live site; secrets are never read by an assistant) | `docs/LAUNCH.md` 4.3; template `web/.env.production.example` |
 | Left unset in Production: `NEXT_PUBLIC_MARKETS_BUY`, `GEO_ALLOW_UNKNOWN`, `GEO_TEST_COUNTRY`, `NEXT_PUBLIC_DEV_ACCOUNT`, research flags | **Owner decision** (recommended: unset) | `docs/LAUNCH.md` 4.3 |
-| Previews stay on testnet, no keeper key, no production database, behind Standard Protection | **Not done** (owner) | `docs/LAUNCH.md` 4.3, 4.5 |
+| Previews stay on testnet, no keeper key, no production database, behind Standard Protection | **Not checked by this update** (owner to confirm in Vercel) | `docs/LAUNCH.md` 4.3, 4.5 |
 | Jurisdiction enforced on the mainnet build | **Done in code**: `JURISDICTION_ENFORCED = !IS_TESTNET`, so a `robinhood` build turns on the attestation, the country check and the send-time gate. Exits are never blocked | `web/lib/network.ts:41`; `web/lib/server/geo.ts` |
 | Country check fails closed in production | **Done in code** (D-W-01). On Vercel nothing else is needed. Off Vercel, `GEO_COUNTRY_HEADER` and `TRUSTED_IP_HEADER` are both required or transaction routes answer 503 `geo_not_configured` | `web/lib/server/geo.ts`, `web/lib/server/edge-config.ts` |
 | Live check of `/api/geo` (451 for a blocked country, 503 off Vercel without headers) | **Not done** (team, item J) | `docs/SECURITY-CHECKLIST.md` J |
-| Supabase on mainnet: project created, latest `supabase/schema.sql` applied (incl. `spend_add`, `profiles.session_version`, `keeper_state`), RLS on, no public policies | **Not done** (owner) | `docs/LAUNCH.md` 6.1 to 6.5; checklist "Owner steps before deploying" |
-| Keeper key in Vercel (Production only), cron listed, first run checked | **Not done** (owner) | `docs/LAUNCH.md` 7.2, 7.3. Cron: `/api/keeper` every 15 minutes on weekdays, `*/15 * * * 1-5`, plus `/api/keeper?run=saturday` at `0 0 * * 6` (`web/vercel.json`). Optional: `KEEPER_MAX_BLOCK_AGE_SECONDS`, `KEEPER_MAX_TX_PER_DAY` |
+| Supabase on mainnet: project created, latest `supabase/schema.sql` applied (incl. `spend_add`, `profiles.session_version`, `keeper_state`), RLS on, no public policies | **Done** (owner): mainnet database `saveez-mainnet`. RLS and the absence of public policies were not re-checked by this update | `docs/LAUNCH.md` 6.1 to 6.5 |
+| Keeper key in Vercel (Production only), cron listed, first run checked | **Not checked by this update.** On 3 December the keeper wallet had sent no transaction yet (nonce 0), so no keeper run has been confirmed on chain | `docs/LAUNCH.md` 7.2, 7.3. Cron: `/api/keeper` every 15 minutes on weekdays, `*/15 * * * 1-5`, plus `/api/keeper?run=saturday` at `0 0 * * 6` (`web/vercel.json`). Optional: `KEEPER_MAX_BLOCK_AGE_SECONDS`, `KEEPER_MAX_TX_PER_DAY` |
 | Keeper is the same address in SipRouter and SellRouter | **Done in the script**, check after deploy | `docs/MAINNET.md` step 6 |
-| Chat spend limit in the Claude Console | **Not done** (owner) | Checklist "Owner steps before deploying" |
-| Go-live smoke test with tiny real amounts | **Not done** (owner). Real money | `docs/LAUNCH.md` section 8 |
+| Chat spend limit in the Claude Console | **Not checked by this update** (owner) | Checklist "Owner steps before deploying" |
+| Go-live smoke test with tiny real amounts | **Not done** (owner). Real money. Not recorded on 3 December; the keeper wallet had sent nothing yet (nonce 0) | `docs/LAUNCH.md` section 8 |
 | Monitoring and alerts (keeper caps, keeper ETH, registry pause and blocklist, USDG freezes, `oraclePaused()`, fee wallet) | **Not done** (team and owner) | `docs/LAUNCH.md` 9.1; checklist items H, L, M |
 
 ---
@@ -146,7 +166,7 @@ Costs (gas is paid in ETH on Robinhood Chain):
 
 ## 6. What has only been tested on testnet or on forks
 
-Nothing has run on Robinhood Chain mainnet. The real contracts have never received a real transaction.
+Update 3 December 2026: the contracts are deployed on mainnet, but apart from the deployment itself no use of them on mainnet is recorded here yet. The owner's smoke test (section 4) closes most of the gaps below.
 
 | Area | Tested where | Gap |
 |---|---|---|
@@ -154,7 +174,7 @@ Nothing has run on Robinhood Chain mainnet. The real contracts have never receiv
 | Real Uniswap v3 pools, real Chainlink feeds, real Robinhood tokens, real Morpho markets, Steakhouse vault | Mainnet **fork** (buys of all 21 assets, borrow and repay on the 5 markets, 30-day earn, sells, sandwich matrix) | Fork tests give stale weekend feeds a fresh timestamp; live trading-day behaviour and real keeper timing are untested |
 | Web app against real contracts | **Testnet** 46630 uses SaveEZ's own test tokens, settable test feeds, a test exchange (not Uniswap) and fixture Morpho. The repo also documents click-testing on a local anvil fork of mainnet (`CLAUDE.md`, "Local fork") | No record found in this review of a full app run against a mainnet fork with the current code; never against live mainnet |
 | Keeper bot | Unit tests (`web/lib/server/keeper.test.ts`, `keeper-run.test.ts`, `web/lib/audit/keeper-starvation.test.ts`); fork tests drive keeper-style calls directly | The route itself (paging, lock row in Supabase, stall guard) has not run against a live database or chain; never on mainnet. Run it once on testnet with a staging database (item J) |
-| Blockscout verification flags | Never tried | Fallbacks listed in `docs/MAINNET.md` step 5 |
+| Blockscout verification flags | Tried on 3 December: `forge verify-contract --verifier blockscout` is blocked by a Cloudflare challenge for scripts. Sourcify has all 15; Blockscout shows 7 of 15 (section 3.11) | Owner uploads Standard JSON input in a browser (`docs/MAINNET.md` step 5) |
 | Markets aggregator buy | Fixtures and simulation | Off; needs item I and one small real buy |
 | Private pay (Fairblock) | An earlier test network; unit tests for the payday tracker, chain gating, jurisdiction rule and CSP; a read-only check of Fairblock's mainnet contract (`web/scripts/fairblock-check.mjs`) | On for mainnet builds only (contract `0xe76F...F4E0` on 4663; not on testnet). Never run end to end on Robinhood Chain: the owner's 1 USDG smoke test (`docs/FAIRBLOCK-PRIVATE-PAYROLL.md` section 0b) comes first. Fairblock's owner there is a single key (EOA) |
 
@@ -212,3 +232,5 @@ So the cause is the half-finished edit in `web/lib/sell.ts` and its callers, not
 4. Items G and J done (G is built; decide on the status-page check and the threshold); item A sized for the expected number of plans (built; load test and `KEEPER_MAX_TX_PER_DAY` still to do).
 5. Clean tree on the final commit; your dry run passes on a trading day.
 6. Then, and only then, you run the real deployment yourself (section 3), followed by `docs/LAUNCH.md` sections 3.1 to 8, invite only, small amounts.
+
+Update 3 December 2026: the deployment (point 6) happened before points 2 to 4 were met. These criteria now read as the list to close while the product is live; until they are closed, keep it invite only with small amounts.

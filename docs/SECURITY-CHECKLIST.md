@@ -2,7 +2,7 @@
 
 This file lists the security items that are **still open** before SaveEZ takes real deposits on Robinhood Chain (chain id 4663). Every item has an owner and a test for "done". Closed findings, with their fix status, are in [docs/SECURITY-AUDIT.md](SECURITY-AUDIT.md) (both audit rounds); the plain-language version is [docs/SECURITY-IN-PLAIN-WORDS.md](SECURITY-IN-PLAIN-WORDS.md).
 
-This is a self-assessment by the builders, made by reading the code and running tests, with AI assistance. It is not a penetration test and nobody independent has reviewed it. SaveEZ is not deployed yet.
+This is a self-assessment by the builders, made by reading the code and running tests, with AI assistance. It is not a penetration test and nobody independent has reviewed it. SaveEZ has been deployed on Robinhood Chain mainnet since 3 December 2026 (commit `aa695e1`), so the open items below now apply to a live product.
 
 **Last updated:** 30 November 2026, after the second round (delta) audit and its fixes.
 

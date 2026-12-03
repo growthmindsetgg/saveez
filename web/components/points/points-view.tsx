@@ -273,7 +273,8 @@ export function Rules() {
   return (
     <div>
       <div className="overflow-x-auto">
-        <table className="dtable min-w-[420px]">
+        {/* Three short columns fit a phone; only the descriptions wrap (no sideways scroll at 375 px). */}
+        <table className="dtable min-w-[300px]">
           <caption className="sr-only">What counts and how many points each action is worth</caption>
           <thead>
             <tr>

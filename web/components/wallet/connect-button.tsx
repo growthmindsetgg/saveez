@@ -349,7 +349,9 @@ function WalletPicker({ open, openNonce = 0, onClose, title, options, currentUid
   return (
     <dialog
       ref={ref}
-      className="sheet sheet-center"
+      // text-left: the dialog sits in the DOM under the header's right-aligned button group and would
+      // otherwise inherit its alignment (the "No wallet found" lines showed right-aligned).
+      className="sheet sheet-center text-left"
       aria-labelledby={titleId}
       // One Escape closes only this picker, not the account menu or sheet behind it (R2-A13).
       onKeyDown={(e) => {

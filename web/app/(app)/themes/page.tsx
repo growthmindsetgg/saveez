@@ -52,6 +52,12 @@ function LearnMore() {
 /** Market mood: a hand-built, labelled snapshot (lib/themes/mood-snapshot.json), not a live feed. */
 const SNAPSHOT = validateSnapshot(snapshotJson);
 
+/** "15 Nov 2026" (fixed locale and UTC, so server and browser agree). */
+function snapshotDay(iso: string) {
+  const d = new Date(iso.slice(0, 10) + "T00:00:00Z");
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 function moodWord(m: number) {
   if (m <= -0.35) return "Fearful";
   if (m < -0.1) return "Uneasy";
@@ -69,9 +75,9 @@ function MoodCard({ picked }: { picked: string[] }) {
     .slice(0, 3);
   return (
     <Card
-      title={`Market mood, ${SNAPSHOT.asOf.slice(0, 10)}`}
+      title="Market mood"
       tip={`${SNAPSHOT.label} Mood summarises recent news. It does not predict prices and does not change your split.`}
-      badge={<Badge>Snapshot, not live</Badge>}
+      badge={<Badge>Snapshot of {snapshotDay(SNAPSHOT.asOf)}, not live</Badge>}
     >
       <ul className="divide-y divide-line-soft">
         {picked.map((id) => {

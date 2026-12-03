@@ -30,7 +30,7 @@ You need two things, both free and both worthless:
 
 1. **Test ETH for gas.** Go to <https://faucet.testnet.chain.robinhood.com>, paste your wallet address and ask for
    ETH. (Alchemy also has a Robinhood Chain testnet faucet.)
-2. **Test USDG (tUSDG).** In the SaveEZ app, press **Get test USDG**. It sends 1,000 tUSDG to your wallet, once a
+2. **Test USDG (tUSDG).** In the SaveEZ testnet app (https://testnet.saveez.app, not saveez.app, which is mainnet with real money), press **Get test USDG**. It sends 1,000 tUSDG to your wallet, once a
    day. Without the app you can call `faucet()` on the tUSDG contract (address `faucet` in
    `deployments/robinhood-testnet.json`) from the testnet explorer
    <https://explorer.testnet.chain.robinhood.com>.

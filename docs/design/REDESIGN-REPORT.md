@@ -1,6 +1,6 @@
 # Redesign report (2 December 2026)
 
-Live (testnet): https://saveez-sand.vercel.app
+Live (testnet): https://testnet.saveez.app (was https://saveez-sand.vercel.app). Mainnet: https://saveez.app since 3 December 2026.
 
 ## Update: bug-fix build (red audit rounds 1 and 2), later on 2 December
 

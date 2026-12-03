@@ -112,7 +112,7 @@ File: docs-site/src/pages/15b-notices.html (served under /docs#notices). HTML ta
 > Prices can fall
 > Prices can fall and you can lose money. Loans can be liquidated if the stock behind them falls far enough.
 > Test network
-> A test version of SaveEZ runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices. Nothing there can be swapped for real money or real stock. SaveEZ is not deployed on Robinhood Chain mainnet yet. See Mainnet and networks.
+> A test version of SaveEZ runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices. Nothing there can be swapped for real money or real stock. The real-money version runs on Robinhood Chain mainnet at saveez.app. See Mainnet and networks. (Docs site text updated 3 December 2026, after the mainnet deployment.)
 
 Note: this page says the app dialog "shows the same text", but the two differ: the guide adds the sentence about research, themes and chat, lists the US territories, and adds the "safeguards, not proof" and "never blocked" sentences. The app dialog has neither.
 
@@ -747,7 +747,7 @@ docs-site/src/pages/15-security.html:
 
 > Who controls what, how the contracts and the app protect you, and what can still go wrong on Robinhood Chain. On mainnet nothing in SaveEZ is mocked: every token, feed, pool and market it uses is real. The test network uses SaveEZ's own test tokens, feeds, exchange and earn vault instead, with money that has no value. Read this before you put money in.
 
-> The contracts have not been independently audited, and they are not deployed on mainnet yet (a test version runs on Robinhood Chain testnet with test money). The checks so far are the team's own review and tests. Only put in money you can afford to lose.
+> The contracts are live on Robinhood Chain mainnet (since 3 December 2026) and have not been independently audited. A test version runs on Robinhood Chain testnet with test money. The checks so far are the team's own review and tests. Only put in money you can afford to lose.
 
 > SaveEZ cannot move your money, but the token issuers can act on it. Robinhood and Paxos powers apply to every holder of their tokens, SaveEZ vaults included. SaveEZ can neither see them coming nor stop them.
 

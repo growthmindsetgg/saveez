@@ -41,5 +41,5 @@ What the build does:
 ## Writing rules
 
 - Each feature page starts with an "In plain words" box (`{{PLAIN}}`), then "How it works", a diagram where it helps, then edge cases and limits.
-- Be honest about status. SaveEZ runs on Robinhood Chain (chain id 4663) only; there is no hosted test network and nothing is mocked on chain. Label anything new, switched off or not built, and say plainly that the contracts are not deployed and not independently audited until that changes.
+- Be honest about status. SaveEZ is live on Robinhood Chain mainnet (chain id 4663) since 3 December 2026, and nothing is mocked there; a test version with test money runs on Robinhood Chain testnet (chain id 46630) at testnet.saveez.app. Label anything new, switched off or not built, and say plainly that the contracts are not independently audited until that changes.
 - Friendly, plain, sentence case. No em dashes, no hype words. Say USDG, not another stablecoin. This is not an official Robinhood site; do not use Robinhood's logos.

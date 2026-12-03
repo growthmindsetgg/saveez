@@ -8,6 +8,7 @@ import { useReadContracts } from "wagmi";
 import { LaunchingSoon } from "@/components/app/launching-soon";
 import { AmountInput } from "@/components/app/amount-input";
 import { AssetSelect } from "@/components/asset-select";
+import { PriceChart } from "@/components/price-chart";
 import { ConnectButton } from "@/components/wallet/connect-button";
 import { useViewer } from "@/components/providers";
 import {
@@ -158,6 +159,7 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
   // Start on the asset asked for, else the first one the person holds.
   const firstHeld = p.positions.find((x) => x.idle > 0n || x.wallet > 0n)?.asset.symbol;
   const [picked, setPicked] = useState<string | undefined>(initialSymbol);
+  const [showChart, setShowChart] = useState(false);
   const symbol = picked ?? firstHeld ?? ASSETS[0]?.symbol;
   const [tab, setTab] = useState<Tab>(initialTab);
   const [source, setSource] = useState<SellAccount>("vault");
@@ -316,186 +318,207 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
       {/* Outside the row: the row goes away once switching off succeeds, the result stays. */}
       <TxStatus state={switchTx.state} />
 
-      <Card title="Place your sale">
-        <AssetSelect
-          label="Asset"
-          assets={p.positions.map((x) => x.asset)}
-          value={asset.symbol}
-          onChange={(v) => {
-            setPicked(v);
-            setAmt("");
-            setLimit("");
-            clearSaleStatus();
-          }}
-          detail={(a) => {
-            const x = p.positions.find((y) => y.asset.symbol === a.symbol);
-            return x && x.idle + x.wallet > 0n ? `${fmtAsset(x.idle + x.wallet, a.decimals, 4)} held` : `$${fmtPrice(x?.price)}`;
-          }}
-        />
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-caption tabular-nums text-muted">
-          <span>Price now: ${fmtPrice(pos.price)}</span>
-          {pos.collateral > 0n && (
-            <span className="inline-flex items-center gap-1">
-              Locked for a loan: {fmtAsset(pos.collateral, asset.decimals)} {asset.symbol}
-              <InfoTip label="Locked for a loan">Stock locked as collateral cannot be sold. Repay or unlock it on Borrow first.</InfoTip>
-            </span>
-          )}
-        </div>
-        {me && (
-          <HoldingTable
-            className="mt-3"
-            symbol={asset.symbol}
-            decimals={asset.decimals}
-            rows={[
-              { label: "Vault", h: vaultHolding, active: source === "vault" },
-              { label: "Wallet", h: walletHolding, active: source === "wallet" },
-            ]}
-          />
-        )}
-
-        <div className="mt-6">
-          {/* The main mode switch, in the body (audit SL-3): the "strong" tone (primary fill), DIRECTION-V3 6.3. */}
-          <Segmented<Tab>
-            ariaLabel="How to sell"
-            tone="strong"
-            value={tab}
-            onChange={(t) => {
-              setTab(t);
+      {/* Same layout as Invest: the form, with the price chart beside it on large screens (helps pick a
+          limit price) and behind "Show chart" on phones. The chart frame loads only once it is in view. */}
+      <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-12">
+        <Card title="Place your sale" className="lg:col-span-7">
+          <AssetSelect
+            label="Asset"
+            assets={p.positions.map((x) => x.asset)}
+            value={asset.symbol}
+            onChange={(v) => {
+              setPicked(v);
+              setAmt("");
+              setLimit("");
               clearSaleStatus();
             }}
-            options={[
-              { value: "now", label: "Sell now" },
-              { value: "limit", label: "Limit sell" },
-            ]}
+            detail={(a) => {
+              const x = p.positions.find((y) => y.asset.symbol === a.symbol);
+              return x && x.idle + x.wallet > 0n ? `${fmtAsset(x.idle + x.wallet, a.decimals, 4)} held` : `$${fmtPrice(x?.price)}`;
+            }}
           />
-        </div>
-
-        <div className="mt-6 grid gap-5">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Segmented<SellAccount>
-              label="Sell from"
-              value={source}
-              onChange={(v) => {
-                setSource(v);
-                setAmt("");
-              }}
-              options={ACCOUNTS}
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-caption tabular-nums text-muted">
+            <span>Price now: ${fmtPrice(pos.price)}</span>
+            {pos.collateral > 0n && (
+              <span className="inline-flex items-center gap-1">
+                Locked for a loan: {fmtAsset(pos.collateral, asset.decimals)} {asset.symbol}
+                <InfoTip label="Locked for a loan">Stock locked as collateral cannot be sold. Repay or unlock it on Borrow first.</InfoTip>
+              </span>
+            )}
+          </div>
+          {me && (
+            <HoldingTable
+              className="mt-3"
+              symbol={asset.symbol}
+              decimals={asset.decimals}
+              rows={[
+                { label: "Vault", h: vaultHolding, active: source === "vault" },
+                { label: "Wallet", h: walletHolding, active: source === "wallet" },
+              ]}
             />
-            <Segmented<SellAccount> label="Cash goes to" value={proceedsTo} onChange={setProceedsTo} options={ACCOUNTS} />
+          )}
+
+          <div className="mt-6">
+            {/* The main mode switch, in the body (audit SL-3): the "strong" tone (primary fill), DIRECTION-V3 6.3. */}
+            <Segmented<Tab>
+              ariaLabel="How to sell"
+              tone="strong"
+              value={tab}
+              onChange={(t) => {
+                setTab(t);
+                clearSaleStatus();
+              }}
+              options={[
+                { value: "now", label: "Sell now" },
+                { value: "limit", label: "Limit sell" },
+              ]}
+            />
           </div>
 
-          <div>
-            <AmountInput
-              label="Amount to sell"
-              unit={asset.symbol}
-              quick={[]}
-              value={amt}
-              onChange={setAmt}
-              invalid={over || !!amountIssue}
-              hint={
-                amountIssue ? (
-                  <span className="font-medium text-danger">{amountIssue}</span>
-                ) : over ? (
-                  <span className="font-medium text-danger">
-                    That is more than you have free in your {source}. {source === "vault" && pos.collateral > 0n ? "Stock locked for a loan does not count." : ""}
-                  </span>
-                ) : block ? (
-                  <ReservedHint block={block} onCancel={freeByCancelling} disabled={!viewer.canAct || anyBusy} />
-                ) : holding ? (
-                  <>
-                    Available in your {source}:{" "}
-                    <FillAmount onFill={() => setAmt(tokenInput(available, asset.decimals))} label={`Sell all available ${asset.symbol} in your ${source}`}>
-                      {fmtAsset(available, asset.decimals)} {asset.symbol}
-                    </FillAmount>
-                    {holding.reserved > 0n ? `. ${fmtAsset(holding.reserved, asset.decimals)} is held by your open orders.` : ""}
-                  </>
-                ) : freeKnown && !s.ready ? (
-                  "Checking your open orders…"
-                ) : undefined
-              }
-            />
-            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Share of what is available">
-              {quickAmounts(available).map((q) => (
-                <Chip key={q.pct} disabled={available === 0n} active={amount > 0n && amount === q.amount} onClick={() => setAmt(tokenInput(q.amount, asset.decimals))}>
-                  {q.label}
-                </Chip>
-              ))}
-            </div>
-          </div>
-
-          {source === "vault" && !hasVault && me && <Notice tone="warn">You have no vault yet, so there is nothing in it to sell. Choose Wallet to sell from your wallet.</Notice>}
-
-          {tab === "now" ? (
-            <SellNow
-              asset={asset}
-              amount={blocked ? 0n : amount}
-              source={source}
-              proceedsTo={proceedsTo}
-              needsSwitchOn={needsSwitchOn}
-              slippage={slippage}
-              setSlippage={setSlippage}
-              reason={saleReason}
-              onSell={async (minUsdcOut) => {
-                // A sale may switch selling back on, so an old "switched off" result would contradict the row.
-                switchTx.reset();
-                let calls: Call[];
-                try {
-                  calls = marketSellCalls(
-                    { asset, amount, slippageBps: slippage, minUsdcOut, source, proceedsTo },
-                    { source, vault: p.vault, vaultSellOn: s.vaultSellOn, walletAllowance: walletAllowance ?? 0n, openOrders: s.orders },
-                  );
-                } catch (e) {
-                  setBuildError(e instanceof Error ? e.message : "Could not prepare that sale.");
-                  return;
-                }
-                setBuildError(undefined);
-                if (await saleTx.run(calls, `Sold. The ${CASH.symbol} is in ${placeLabel(proceedsTo).toLowerCase()}.`)) setAmt("");
-              }}
-            />
-          ) : (
-            <LimitSell
-              pos={pos}
-              amount={blocked ? 0n : amount}
-              source={source}
-              proceedsTo={proceedsTo}
-              needsSwitchOn={needsSwitchOn}
-              limit={limit}
-              setLimit={setLimit}
-              expiry={expiry}
-              setExpiry={setExpiry}
-              slippage={slippage}
-              setSlippage={setSlippage}
-              keeperMaxSlippageBps={s.keeperMaxSlippageBps}
-              atMaxOrders={atMaxOrders}
-              reason={saleReason}
-              onPlace={async (limitPrice) => {
-                switchTx.reset();
-                let calls: Call[];
-                try {
-                  calls = limitOrderCalls(
-                    { asset, amount, limitPrice, slippageBps: slippage, expiresAt: expiresAtFor(Number(expiry), clockSeconds()), source, proceedsTo },
-                    { source, vault: p.vault, vaultSellOn: s.vaultSellOn, walletAllowance: walletAllowance ?? 0n, openOrders: s.orders },
-                  );
-                } catch (e) {
-                  setBuildError(e instanceof Error ? e.message : "Could not prepare that order.");
-                  return;
-                }
-                setBuildError(undefined);
-                if (await saleTx.run(calls, "Order placed. The keeper checks it on a schedule, and you can press Fill now once your price is reached.")) {
+          <div className="mt-6 grid gap-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Segmented<SellAccount>
+                label="Sell from"
+                value={source}
+                onChange={(v) => {
+                  setSource(v);
                   setAmt("");
-                  setLimit("");
+                }}
+                options={ACCOUNTS}
+              />
+              <Segmented<SellAccount> label="Cash goes to" value={proceedsTo} onChange={setProceedsTo} options={ACCOUNTS} />
+            </div>
+
+            <div>
+              <AmountInput
+                label="Amount to sell"
+                unit={asset.symbol}
+                quick={[]}
+                value={amt}
+                onChange={setAmt}
+                invalid={over || !!amountIssue}
+                hint={
+                  amountIssue ? (
+                    <span className="font-medium text-danger">{amountIssue}</span>
+                  ) : over ? (
+                    <span className="font-medium text-danger">
+                      That is more than you have free in your {source}. {source === "vault" && pos.collateral > 0n ? "Stock locked for a loan does not count." : ""}
+                    </span>
+                  ) : block ? (
+                    <ReservedHint block={block} onCancel={freeByCancelling} disabled={!viewer.canAct || anyBusy} />
+                  ) : holding ? (
+                    <>
+                      Available in your {source}:{" "}
+                      <FillAmount onFill={() => setAmt(tokenInput(available, asset.decimals))} label={`Sell all available ${asset.symbol} in your ${source}`}>
+                        {fmtAsset(available, asset.decimals)} {asset.symbol}
+                      </FillAmount>
+                      {holding.reserved > 0n ? `. ${fmtAsset(holding.reserved, asset.decimals)} is held by your open orders.` : ""}
+                    </>
+                  ) : freeKnown && !s.ready ? (
+                    "Checking your open orders…"
+                  ) : undefined
                 }
-              }}
-            />
-          )}
-          {buildError && (
-            <Notice tone="danger">
-              <span role="alert">{buildError}</span>
-            </Notice>
-          )}
-          <TxStatus state={saleTx.state} />
+              />
+              <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Share of what is available">
+                {quickAmounts(available).map((q) => (
+                  <Chip key={q.pct} disabled={available === 0n} active={amount > 0n && amount === q.amount} onClick={() => setAmt(tokenInput(q.amount, asset.decimals))}>
+                    {q.label}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            {source === "vault" && !hasVault && me && <Notice tone="warn">You have no vault yet, so there is nothing in it to sell. Choose Wallet to sell from your wallet.</Notice>}
+
+            {tab === "now" ? (
+              <SellNow
+                asset={asset}
+                amount={blocked ? 0n : amount}
+                source={source}
+                proceedsTo={proceedsTo}
+                needsSwitchOn={needsSwitchOn}
+                slippage={slippage}
+                setSlippage={setSlippage}
+                reason={saleReason}
+                onSell={async (minUsdcOut) => {
+                  // A sale may switch selling back on, so an old "switched off" result would contradict the row.
+                  switchTx.reset();
+                  let calls: Call[];
+                  try {
+                    calls = marketSellCalls(
+                      { asset, amount, slippageBps: slippage, minUsdcOut, source, proceedsTo },
+                      { source, vault: p.vault, vaultSellOn: s.vaultSellOn, walletAllowance: walletAllowance ?? 0n, openOrders: s.orders },
+                    );
+                  } catch (e) {
+                    setBuildError(e instanceof Error ? e.message : "Could not prepare that sale.");
+                    return;
+                  }
+                  setBuildError(undefined);
+                  if (await saleTx.run(calls, `Sold. The ${CASH.symbol} is in ${placeLabel(proceedsTo).toLowerCase()}.`)) setAmt("");
+                }}
+              />
+            ) : (
+              <LimitSell
+                pos={pos}
+                amount={blocked ? 0n : amount}
+                source={source}
+                proceedsTo={proceedsTo}
+                needsSwitchOn={needsSwitchOn}
+                limit={limit}
+                setLimit={setLimit}
+                expiry={expiry}
+                setExpiry={setExpiry}
+                slippage={slippage}
+                setSlippage={setSlippage}
+                keeperMaxSlippageBps={s.keeperMaxSlippageBps}
+                atMaxOrders={atMaxOrders}
+                reason={saleReason}
+                onPlace={async (limitPrice) => {
+                  switchTx.reset();
+                  let calls: Call[];
+                  try {
+                    calls = limitOrderCalls(
+                      { asset, amount, limitPrice, slippageBps: slippage, expiresAt: expiresAtFor(Number(expiry), clockSeconds()), source, proceedsTo },
+                      { source, vault: p.vault, vaultSellOn: s.vaultSellOn, walletAllowance: walletAllowance ?? 0n, openOrders: s.orders },
+                    );
+                  } catch (e) {
+                    setBuildError(e instanceof Error ? e.message : "Could not prepare that order.");
+                    return;
+                  }
+                  setBuildError(undefined);
+                  if (await saleTx.run(calls, "Order placed. The keeper checks it on a schedule, and you can press Fill now once your price is reached.")) {
+                    setAmt("");
+                    setLimit("");
+                  }
+                }}
+              />
+            )}
+            {buildError && (
+              <Notice tone="danger">
+                <span role="alert">{buildError}</span>
+              </Notice>
+            )}
+            <TxStatus state={saleTx.state} />
+          </div>
+        </Card>
+
+        <div className="grid gap-4 lg:sticky lg:top-28 lg:col-span-5">
+          <Button
+            variant="secondary"
+            className="w-full lg:hidden"
+            aria-expanded={showChart}
+            aria-controls="sell-chart"
+            onClick={() => setShowChart((v) => !v)}
+          >
+            {showChart ? "Hide chart" : `Show ${asset.symbol} chart`}
+          </Button>
+          <div id="sell-chart" className={cx(showChart ? "block" : "hidden", "lg:block")}>
+            <Card>
+              <PriceChart key={asset.symbol} asset={asset} testnetPrice={pos.price} />
+            </Card>
+          </div>
         </div>
-      </Card>
+      </div>
 
       <OpenOrders
         orders={s.orders}

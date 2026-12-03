@@ -448,7 +448,13 @@ export function WeeklyReportPage() {
         <Report r={r} sample={r.kind === "sample"} />
       ) : null}
 
-      <Disclaimer />
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+        <Disclaimer className="min-w-0 flex-1" />
+        {/* One quiet way in for the people who approve reports. The review page only works for reviewer wallets. */}
+        <Link href="/research/review" className="inline-flex min-h-11 items-center text-caption text-faint underline-offset-2 hover:text-ink hover:underline sm:min-h-0">
+          Reviewers
+        </Link>
+      </div>
     </>
   );
 }

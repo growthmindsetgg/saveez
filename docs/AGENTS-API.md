@@ -8,7 +8,7 @@ People set up their agent from **`/agents`** (`web/app/agents/page.tsx`): copy-p
 
 ## Network
 
-SaveEZ runs on **Robinhood Chain** (chain id 4663, hex `0x1237`), gas in ETH. Every amount is in **USDG** (Global Dollar by Paxos, `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168`, 6 decimals). There is no test network. All values come from `web/lib/network.ts`; nothing in the agent code hard-codes a chain.
+SaveEZ runs on **Robinhood Chain** (chain id 4663, hex `0x1237`), gas in ETH. Every amount is in **USDG** (Global Dollar by Paxos, `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168`, 6 decimals). Live at https://saveez.app since the mainnet deployment of 3 December 2026. A testnet build (Robinhood Chain testnet, chain id 46630, test money with no value) runs at https://testnet.saveez.app with the same agent surface. All values come from `web/lib/network.ts`; nothing in the agent code hard-codes a chain.
 
 Every response names the network: `{"network": {"key": "robinhood", "name": "Robinhood Chain", "chainId": 4663, "mainnet": true, "explorer": "https://robinhoodchain.blockscout.com", "cashToken": "USDG"}}`.
 
@@ -16,9 +16,11 @@ Every response names the network: `{"network": {"key": "robinhood", "name": "Rob
 - Market data (`search_markets`, `get_quote`, `get_stock_aggregate`, `/md/markets`) covers all **205** Robinhood stock and ETF tokens on the chain, priced across venues with Chainlink reference prices (`web/lib/server/aggregator`). Tokens SaveEZ does not buy are compare only.
 - Crypto (BTC, ETH, ...) is not offered and is refused with a fixed explanation.
 
-### Before launch (`IS_DEPLOYED` false)
+### Launch status (`IS_DEPLOYED`)
 
-The SaveEZ contracts are not deployed on Robinhood Chain yet, so `IS_DEPLOYED` in `web/lib/contracts.ts` is false in production (unit tests load `lib/deployments/robinhood.test.json` with placeholder addresses through `lib/test-env.ts`).
+**Live.** The SaveEZ contracts were deployed on Robinhood Chain mainnet on 3 December 2026 (addresses in `deployments/robinhood.json`, copied to `web/lib/deployments/robinhood.json`), so `IS_DEPLOYED` in `web/lib/contracts.ts` is true on https://saveez.app and every tool is open. Unit tests load `lib/deployments/robinhood.test.json` with placeholder addresses through `lib/test-env.ts`.
+
+The behaviour below still applies to any build whose deployment record has no SaveEZ addresses (`IS_DEPLOYED` false), and it is unit tested:
 
 - `prepare_buy`, `prepare_sip_plan`, `prepare_deposit`, `prepare_sell`, `prepare_limit_sell`, `prepare_cancel_order`, `get_portfolio`, `get_progress` and `get_orders` answer HTTP 422, `code: "not_deployed"`, `error: "SaveEZ contracts are not deployed on Robinhood Chain yet; market data tools work. ..."`, with `availableNow` listing the tools that work. No chain read is made.
 - Input errors still come first (HTTP 400 with `issues` and a corrected `example`), with a `hint` that even a corrected call answers `not_deployed` until launch.
@@ -212,7 +214,7 @@ Code: `web/lib/server/agent/sell.ts` (inputs, results, `get_orders`), built on `
 - `prepare_sell` refuses while `PriceGuard.minUsdcOut` reverts (weekend or holiday stale price, oracle paused): "Selling pauses when the market is closed ...". Placing a limit order needs no fresh price.
 - Held amounts (the Sell page's exchange model, `web/lib/sell.ts` `holdingOf`): an open order holds its amount where it sells from, oldest orders first, so per asset and place Total = In open orders + Available. `percent` is a share of what is **available** (free vault stock from `idleOf`, collateral never counts, or the wallet balance, minus what open orders hold). More than held is refused with the balance.
 - Rate limits: the three prepare tools count against the shared prepare_* limit; `get_orders` is a read tool. Selling is an exit: `prepare_sell`, `prepare_limit_sell` and `prepare_cancel_order` are never refused for the country (REST, MCP, A2A) or the attestation, and need no `attested` (the sale tools accept and ignore it; their answer's `jurisdiction` block is `{ exit: true, note }`). Analytics: `prepare_sell` counts as `sell`, `prepare_limit_sell` as `limit_order`.
-- Before launch, and while `sellRouter` is empty in the deployment record, all four answer `not_deployed`.
+- On a build without the contracts, or while `sellRouter` is empty in the deployment record, all four answer `not_deployed`. On mainnet SellRouter is deployed (`0xa85167Cd26A38c8b3F7503D15Ae5Cd0837a1a754`), so they are open.
 - A sale or order above what is available is refused, never built: `error` is the Sell page's own sentence ("Only 0.5 NVDA is available. 1.5 NVDA is held by your open orders."), `available` is `{ total, inOpenOrders, available }` in tokens, `ordersToCancel` lists the fewest open order ids whose cancel frees enough, and `hint` shows the `prepare_cancel_order` call. A sale therefore never leaves another order unable to fill (the earlier `ordersLeftUnableToFill` field is gone). A successful answer carries `available` too, with `afterThis` (what stays available after this sale or order).
 - `get_orders`: each order has `reservedForThisOrder` (true when the free balance covers it under the shared allocation, the Sell page's "Reserved for this order"; null while a balance read failed) and `canFill` (the same verdict). An order that holds nothing is `canFill: false` with "Can't fill" text, even while `SellRouter.canFill` reports the price first, and the keeper skips exactly those orders. Expired orders in `prepare_cancel_order` are closed with `expireOrders`, never put into `cancelOrders`.
 - The same rule holds outside selling: `prepare_lock` and `prepare_borrow` with `lockFreeStock: true` never lock what open orders hold. Above what is available they answer `refused` with the same sentence, `available` as a list of `{ ticker, total, inOpenOrders, available }` and `ordersToCancel`. They read the open orders first and answer `chain_unavailable` if that read fails (an unread order list is never taken as "nothing held"). `get_portfolio` reports per asset `inOpenOrders` and `available`, each `{ vault, wallet }` in tokens (both `null`, with `openOrdersRead: false`, when the orders could not be read).
@@ -226,7 +228,7 @@ A text part is answered with a read tool (`get_quote` when it names an asset, `l
 - Transactions are built by the chat assistant's own builder (`web/lib/chat/buildCalls.ts` `buildPlan`, through `parseAction` in `web/lib/chat/intent.ts`): same caps, same exact-amount approvals, same `checkCalls` allowlist, receiver fixed to the wallet or its own vault.
 - After encoding, every `to` is checked again against a narrow allowlist: the USDG token, SipRouter, VaultFactory, and the wallet's own vault (loans and locking go through it) (as `VaultFactory.vaultOf` / `predictVault` report it); for selling, SellRouter, the wallet's own vault and the stock token being sold (see "Selling"). Callers never supply a contract, a recipient or calldata.
 - Jurisdiction: `prepare_*` from a blocked or unknown country (or from a deployment whose country check is not set up) are refused first (see "Who may buy"); every prepared answer starts its `nextActions` with the attestation rule and says in `jurisdiction.attested` whether the request carried `attested: true`.
-- Before launch, `prepare_*`, `get_portfolio`, `get_progress` and `get_orders` are refused before any chain read (`not_deployed`); the selling tools also while SellRouter is not in the deployment record.
+- On a build without the contracts, `prepare_*`, `get_portfolio`, `get_progress` and `get_orders` are refused before any chain read (`not_deployed`); the selling tools also while SellRouter is not in the deployment record. Neither applies to mainnet since 3 December 2026.
 - Mixed-case wallet addresses must carry a valid EIP-55 checksum.
 - No keys, no signing, no broadcasting anywhere in the agent code.
 - Rate limits (per client address, a minute): prepare_* 20 calls, one count shared by REST, MCP and A2A; read tools 120; `/mcp` and `/a2a` 60 messages. Every message in an MCP JSON-RPC batch counts, and a batch holds at most 5 messages; a message over the limit gets its own JSON-RPC error `-32029` with `retryAfterSeconds` (HTTP 429 when every message in the request was limited). `/mcp`, `/a2a`, `/.well-known/search` and every `prepare_*` call are limited in the handler (shared database counter when configured, otherwise a per-instance memory counter). Read tools under `/api/agent/*` are limited by `web/proxy.ts` when the database is configured, otherwise in the handler. `get_stock_aggregate` sizes are snapped to fixed steps (10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000; at most 4) so callers cannot bypass the market-data cache.
@@ -258,7 +260,7 @@ npm run dev
 curl.exe -s http://localhost:3000/robots.txt
 curl.exe -s -H "Accept: text/markdown" http://localhost:3000/
 curl.exe -s -X POST http://localhost:3000/mcp -H "Content-Type: application/json" -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}'
-# the whole surface, end to end (Git Bash; never signs or broadcasts). Before launch it expects not_deployed:
+# the whole surface, end to end (Git Bash; never signs or broadcasts). It reads contractsDeployed from GET /api/agent and expects not_deployed only when that is false:
 bash scripts/agent-smoke.sh http://localhost:3000
 # try the jurisdiction guard under next dev: set GEO_TEST_COUNTRY=US in web/.env.local, restart, then
 SMOKE_EXPECT_GEO_BLOCK=1 bash scripts/agent-smoke.sh http://localhost:3000

@@ -1,5 +1,7 @@
 # SaveEZ launch post and thread
 
+> **Status, 3 December 2026.** The SaveEZ contracts are live on Robinhood Chain mainnet and https://saveez.app now serves the mainnet build (real money). The testnet build moved to https://testnet.saveez.app. The testnet launch post below now links there, but its thread post 6/6 says "Not on mainnet yet", which is no longer true: do not post that thread as written. The mainnet version at the end still waits for the legal review (docs/LEGAL-REVIEW-PACK.md).
+
 Every post below is under 280 characters (X counts any link as 23). Character counts are in brackets. Post the launch post first, then each thread post as a reply to the one before it.
 
 ## Required notice line
@@ -23,7 +25,7 @@ SaveEZ is live on testnet.
 
 Stock SIPs, made ez: pick a stock token, set a recurring buy, and it lands in your own vault.
 
-Test money only, no real value. Try it: https://saveez.app
+Test money only, no real value. Try it: https://testnet.saveez.app
 
 Not investment advice. Not for US persons or restricted countries.
 ```
@@ -123,12 +125,12 @@ Each claim above matches the corrected wording in docs/LEGAL-REVIEW-PACK.md sect
 - Plans: 1 to 520 buys, end by themselves (SipRouter `buysLeft`).
 - Payroll share: optional, per employee (Payroll SIP plans).
 - Agent API: unsigned transactions only (CLAUDE.md, agent endpoints rule).
-- Testnet: SaveEZ's own test tokens and test USDG with no value; not deployed on mainnet.
+- Testnet: SaveEZ's own test tokens and test USDG with no value, at https://testnet.saveez.app. (Since 3 December 2026 the contracts are also live on mainnet at https://saveez.app.)
 - No return figures, growth rates, price predictions or "guaranteed".
 
 ## Before posting
 
-- If the website changes at mainnet, update the link in the launch post.
+- The testnet post links to https://testnet.saveez.app; the mainnet version links to https://saveez.app.
 - At mainnet, use the "Mainnet version" below instead, and only after the legal review.
 
 ---

@@ -1,8 +1,8 @@
 <article class="page" id="networks" data-title="Mainnet and networks" data-section="Overview" data-keywords="mainnet robinhood chain 4663 arbitrum orbit network usdg eth gas bridge rpc alchemy blockscout explorer local fork anvil NEXT_PUBLIC_NETWORK deploy">
   <p class="crumb">Overview</p>
   <h1>Robinhood Chain</h1>
-  <p class="lead">SaveEZ runs on Robinhood Chain mainnet (chain id 4663), the network where Robinhood's tokenized stocks and ETFs live. SaveEZ is not deployed on mainnet yet. A test version runs on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices, on top of the real SaveEZ contracts. It is for trying the app, never for real money.</p>
-  <div class="status-row"><span class="pill live">Fork-tested</span><span class="pill live">Testnet live (test money)</span><span class="pill plan">Not on mainnet yet</span></div>
+  <p class="lead">SaveEZ runs on Robinhood Chain mainnet (chain id 4663), the network where Robinhood's tokenized stocks and ETFs live. SaveEZ has been live there since 3 December 2026, at <a href="https://saveez.app">saveez.app</a>. A test version runs at <a href="https://testnet.saveez.app">testnet.saveez.app</a> on Robinhood Chain testnet (chain id 46630) with test money that has no value: test USDG from a faucet, 10 test stock tokens and test prices, on top of the real SaveEZ contracts. It is for trying the app, never for real money.</p>
+  <div class="status-row"><span class="pill live">Fork-tested</span><span class="pill live">Testnet live (test money)</span><span class="pill live">Live on mainnet</span></div>
 
   <div class="plain">
     {{PLAIN}}
@@ -40,8 +40,8 @@
 
   <h2>Deployment</h2>
   <ul>
-    <li>SaveEZ is not deployed on mainnet yet. Until it is, a mainnet build shows "Launching soon", and these docs list no SaveEZ mainnet contract addresses. The testnet deployment is in <code>deployments/robinhood-testnet.json</code>. The real token, price feed, pool and Morpho market addresses SaveEZ will use are on <a href="#contracts">Contracts and addresses</a>.</li>
-    <li>The deploy is run by the project owner from their own machine, never by an assistant or a server. The step-by-step guide is <code>docs/MAINNET.md</code> in the repository. Before it sends anything, the deploy script checks every pool, feed and Morpho market on chain and refuses to continue if one does not match.</li>
+    <li>SaveEZ was deployed on Robinhood Chain mainnet on 3 December 2026. The record is <code>deployments/robinhood.json</code>; every SaveEZ contract, token, price feed, pool and Morpho market address is on <a href="#contracts">Contracts and addresses</a>, and every SaveEZ contract's source is verified on Sourcify. The testnet deployment is in <code>deployments/robinhood-testnet.json</code>.</li>
+    <li>The deploy was run by the project owner from their own machine, never by an assistant or a server, and any future redeploy works the same way. The step-by-step guide is <code>docs/MAINNET.md</code> in the repository. Before it sends anything, the deploy script checks every pool, feed and Morpho market on chain and refuses to continue if one does not match.</li>
     <li>Fees are fixed at deployment and capped in code at 20 bps. See <a href="#fees">Fees</a>.</li>
   </ul>
   <div class="note warn">

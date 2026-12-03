@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import deployment from "../deployments/robinhood.json" with { type: "json" };
-import { UNIVERSE, universeAsset, searchUniverse, checkResearchable, researchableUniverse, isBorrowable, deployedLltv } from "./universe.ts";
+import testnetDeployment from "../deployments/robinhood-testnet.json" with { type: "json" };
+import { UNIVERSE, universeAsset, searchUniverse, checkResearchable, researchableUniverse, isBorrowable, deployedLltv, recordKey } from "./universe.ts";
 import { VIEWS, CHART_INTERVALS, RESEARCH_DISCLAIMER, BETA_LABEL, PLANS } from "./types.ts";
 
 const dep = deployment as Record<string, unknown>;
@@ -37,6 +38,18 @@ test("checkResearchable refuses invest-only, excluded and unknown assets", () =>
   assert.equal(isBorrowable("SPCX", dep), true, "SPCX has a market, it is only not researched");
 });
 
+test("the testnet record (test token keys such as tNVDAMarketId) covers the same four assets", () => {
+  const tdep = testnetDeployment as Record<string, unknown>;
+  for (const a of UNIVERSE) {
+    assert.equal(recordKey(a.assetId, tdep), `t${a.assetId}`, a.assetId);
+    assert.equal(checkResearchable(a.assetId, tdep).ok, true, a.assetId);
+    assert.equal(deployedLltv(a.assetId, tdep), a.lltv, `${a.assetId} LLTV on testnet`);
+  }
+  assert.deepEqual(researchableUniverse(tdep).refused, []);
+  assert.equal(recordKey("NVDA", dep), "NVDA", "mainnet keys stay the real ticker");
+  assert.equal(checkResearchable("MSFT", tdep).ok, false, "not in the research universe");
+});
+
 test("stocks have an SEC id", () => {
   assert.equal(new Set(UNIVERSE.map((a) => a.assetId)).size, UNIVERSE.length);
   for (const a of UNIVERSE) if (a.assetClass === "stock") assert.match(a.cik ?? "", /^\d{10}$/, a.assetId);
@@ -45,6 +58,9 @@ test("stocks have an SEC id", () => {
 test("lookup and search", () => {
   assert.equal(universeAsset("AAPL")?.underlying, "AAPL");
   assert.equal(universeAsset("MSFT"), undefined);
+  assert.equal(universeAsset("tNVDA")?.assetId, "NVDA", "a testnet test token maps to its research asset");
+  assert.equal(universeAsset("tMSFT"), undefined);
+  assert.equal(universeAsset("TSLA"), undefined, "an upper-case T ticker is never read as a test token");
   assert.deepEqual(searchUniverse("alphabet").map((a) => a.assetId), ["GOOGL"]);
   assert.deepEqual(searchUniverse("s&p").map((a) => a.assetId), ["SPY"]);
   assert.equal(searchUniverse("").length, UNIVERSE.length);

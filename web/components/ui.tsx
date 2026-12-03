@@ -970,7 +970,7 @@ function markText(key: string, px: number) {
  * Round asset logo. `icon` (or `asset.icon`) is the real Robinhood ticker, so testnet tokens show the
  * real logo. Decorative by default (the name is always next to it); pass `alt` when it stands alone.
  */
-export function AssetIcon({ asset, icon, size = 32, alt }: { asset?: Asset; icon?: string; size?: number; alt?: string }) {
+export function AssetIcon({ asset, icon, size = 32, alt, eager = false }: { asset?: Asset; icon?: string; size?: number; alt?: string; eager?: boolean }) {
   const key = icon ?? asset?.icon ?? "";
   const px = snap(size);
   const src = logoSrc(key);
@@ -983,7 +983,7 @@ export function AssetIcon({ asset, icon, size = 32, alt }: { asset?: Asset; icon
       <span {...label} className="relative inline-block shrink-0 overflow-hidden rounded-full bg-logo-plate" style={{ width: px, height: px }}>
         {/* Tiny static files from public/logos: next/image would add a request per size for no gain. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt="" width={px} height={px} loading="lazy" decoding="async" draggable={false} className="block size-full select-none" />
+        <img src={src} alt="" width={px} height={px} loading={eager ? "eager" : "lazy"} decoding="async" draggable={false} className="block size-full select-none" />
         {ring}
       </span>
     );
@@ -1399,7 +1399,8 @@ export function BeforeAfter({ from, to, tone }: { from: ReactNode; to?: ReactNod
 export function AddressLink({ address, label }: { address: string; label?: string }) {
   return (
     <a
-      className="hit font-mono text-caption text-brand-ink underline decoration-brand-ink/30 underline-offset-2 transition-colors hover:decoration-brand-ink"
+      // Monospace only for a raw address; a sentence label ("Your vault on the explorer") reads as normal text.
+      className={cx("hit text-caption text-brand-ink underline decoration-brand-ink/30 underline-offset-2 transition-colors hover:decoration-brand-ink", !label && "font-mono")}
       href={`${EXPLORER}/address/${address}`}
       target="_blank"
       rel="noreferrer"

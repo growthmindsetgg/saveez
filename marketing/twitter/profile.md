@@ -44,7 +44,7 @@ Change it to `Onchain` when SaveEZ is live on Robinhood Chain mainnet.
 
 `https://saveez.app`
 
-The live site. It runs the testnet build today and switches to mainnet on the same address, so this link does not change at mainnet.
+The live site. Since 3 December 2026 it runs the mainnet build (real money). The testnet build moved to `https://testnet.saveez.app`; link that one in any post that talks about test money.
 
 ## Profile picture and header
 
@@ -67,4 +67,4 @@ Pin the launch post from `launch-post.md` with `promo-card-1200x675.png` (or the
 
 - "Hold it in a vault only you control" is the landing page wording and is on the header image. It is on counsel's review list (docs/LEGAL-REVIEW-PACK.md, question 33), together with the keeper exception (buys and sales you switch on run without a new signature, within your limits). If counsel changes that line, re-render the banner and the promo card from `source/`.
 - Robinhood stock tokens are Reg S securities. Do not run paid ads that target the US, Canada, the UK or Switzerland, or the prohibited countries in web/lib/jurisdiction.ts.
-- A legal review is still needed before launch on mainnet.
+- SaveEZ went live on mainnet on 3 December 2026, but the legal review is still not done. Until it is, keep the bio, location and header on the testnet wording above, or decide with counsel before swapping in the mainnet versions.

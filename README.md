@@ -6,13 +6,15 @@ SaveEZ makes recurring investing (a SIP, or systematic investment plan) easy for
 
 **SaveEZ is an independent project. It is not affiliated with, endorsed by or sponsored by Robinhood or Paxos.** "Robinhood" and the token names belong to their owners and are used only to say which tokens SaveEZ works with.
 
-App: https://saveez.app (live now with the Robinhood Chain testnet build, test money only; it switches to mainnet after the mainnet deployment).
+- App (Robinhood Chain mainnet, real money): https://saveez.app
+- Test version (Robinhood Chain testnet, test money with no value): https://testnet.saveez.app
+- Guide: https://saveez.app/guide/index.html
 
 ## Status, honestly
 
-- **Not deployed yet.** The contracts are written and tested for Robinhood Chain mainnet (chain id 4663). The project owner deploys them with `script/DeployRobinhood.s.sol`, following [docs/MAINNET.md](docs/MAINNET.md), and launches the website following [docs/LAUNCH.md](docs/LAUNCH.md). Until then the app shows "Launching soon" and there are no SaveEZ contract addresses to publish.
-- **No test network.** Robinhood's own testnet has no Chainlink feeds, no Uniswap v3 pools and no official USDG, so SaveEZ is developed and tested on a local copy (fork) of Robinhood Chain mainnet. Nothing in SaveEZ is mocked on mainnet.
-- **Not independently audited.** There are tests on every money path, fork tests against the real Robinhood Chain contracts, an end-to-end run on a local fork, and two rounds of internal review with AI assistance (see [Security](#security)). An independent audit and a bug bounty are recommended before real deposits.
+- **Live on Robinhood Chain mainnet since 3 December 2026.** The project owner deployed the contracts with `script/DeployRobinhood.s.sol` (chain id 4663). The addresses are in [Contracts](#contracts) below and in `deployments/robinhood.json`. Every contract's source is verified on Sourcify (exact match). Nothing in SaveEZ is mocked on mainnet.
+- **A test network too.** https://testnet.saveez.app runs the same SaveEZ contracts on Robinhood Chain testnet (chain id 46630) with SaveEZ's own test USDG (daily faucet), 10 test stock tokens and settable test prices. See [docs/TESTNET.md](docs/TESTNET.md).
+- **Not independently audited.** There are tests on every money path, fork tests against the real Robinhood Chain contracts, an end-to-end run on a local fork, and two rounds of internal review with AI assistance (see [Security](#security)). An independent audit and a bug bounty are still open. Keep amounts small.
 - **Who may use it.** Robinhood stock tokens are Reg S securities. They may not be offered to US persons, are restricted in Canada, the UK and Switzerland, and are prohibited in the countries Robinhood lists. The app asks for a self-attestation and checks the visitor's country by IP address (in production an unknown country is refused); both can be got around, and a legal review is still open.
 - Nothing here is investment advice.
 
@@ -42,7 +44,7 @@ Browser (Next.js app, wagmi, viem)  --asks to sign-->  your wallet  --transactio
 
 - **Contracts** (`src/`, Solidity, OpenZeppelin v5, Foundry). Everything that holds or moves money.
 - **Web app** (`web/`, Next.js 16, TypeScript, wagmi, viem, Tailwind v4). Reads the chain directly and asks your wallet to sign. Read `web/AGENTS.md` before changing Next.js code.
-- **One network.** `web/lib/network.ts` defines Robinhood Chain (chain id 4663, gas in ETH, Blockscout explorer, USDG). `NEXT_PUBLIC_NETWORK` may be `robinhood` or unset; any other value, such as a leftover Base setting, stops the build.
+- **Two builds, one chain family.** `web/lib/network-config.ts` defines Robinhood Chain mainnet (chain id 4663, gas in ETH, Blockscout explorer, USDG) and Robinhood Chain testnet (chain id 46630, test money). `NEXT_PUBLIC_NETWORK=robinhood` builds for mainnet; unset or `robinhood-testnet` builds for testnet; any other value, such as a leftover Base setting, stops the build.
 - **Adapters.** Swaps, lending, prices and interest go through adapters. Every address comes from `docs/robinhood-assets.json`, which was read on chain.
 - **Markets aggregation** (`web/lib/server/aggregator`). The pinned Robinhood token list, Chainlink reference prices, HoodScan market data, router quotes and the checked best-buy builder.
 - **Jurisdiction controls** (`web/lib/jurisdiction.ts`, `web/lib/attestation.ts`, `web/lib/server/geo.ts`). The country lists, the self-attestation on `/start` and the IP country check.
@@ -76,11 +78,34 @@ Code map:
 | VaultFactory | Creates one vault per person; holds the fixed fee settings | None |
 | EmployeeVault | The code every personal vault runs; only its owner can withdraw, borrow, unlock or earn | The person |
 | PriceGuard | Price age limits and on-chain minimums | None |
+| SellRouter | Market sells and limit sell orders of your own holdings, no fee | None |
 | Adapters | Uniswap v3 swaps, Morpho lending, Chainlink prices, interest | None |
+
+Deployed on Robinhood Chain mainnet (chain id 4663) on 3 December 2026. Sources verified on Sourcify (exact match); links go to Blockscout.
+
+| Contract | Address |
+|---|---|
+| SipRouter | [`0x2587d4972e13566bd52046DB9a7A32011fB9b9dC`](https://robinhoodchain.blockscout.com/address/0x2587d4972e13566bd52046DB9a7A32011fB9b9dC) |
+| SellRouter | [`0xa85167Cd26A38c8b3F7503D15Ae5Cd0837a1a754`](https://robinhoodchain.blockscout.com/address/0xa85167Cd26A38c8b3F7503D15Ae5Cd0837a1a754) |
+| Payroll | [`0xdE841fAF83E64Fb1043947FDa75859b44ebC459D`](https://robinhoodchain.blockscout.com/address/0xdE841fAF83E64Fb1043947FDa75859b44ebC459D) |
+| VaultFactory | [`0xF99016f6AC5C1DAFFfAB20BDB1FcE35757C8a276`](https://robinhoodchain.blockscout.com/address/0xF99016f6AC5C1DAFFfAB20BDB1FcE35757C8a276) |
+| EmployeeVault (implementation) | [`0x0DAeb6C4aa9DD2cFd678c2002fF7193Bd6D1A64C`](https://robinhoodchain.blockscout.com/address/0x0DAeb6C4aa9DD2cFd678c2002fF7193Bd6D1A64C) |
+| GiftBox | [`0x639dbC4557BEF3B0526c83284E5082A3f5a0de40`](https://robinhoodchain.blockscout.com/address/0x639dbC4557BEF3B0526c83284E5082A3f5a0de40) |
+| PriceGuard | [`0xA37480b879E9FBc751353A58b1D5f3898c48d888`](https://robinhoodchain.blockscout.com/address/0xA37480b879E9FBc751353A58b1D5f3898c48d888) |
+| ChainlinkPriceAdapter | [`0x0FCd6ee27e6288bafFa6cEA556C9D11a2d49A7C0`](https://robinhoodchain.blockscout.com/address/0x0FCd6ee27e6288bafFa6cEA556C9D11a2d49A7C0) |
+| UniswapV3SwapAdapter | [`0x8a3b412A55fa7562f12B42214dBF150a9e016957`](https://robinhoodchain.blockscout.com/address/0x8a3b412A55fa7562f12B42214dBF150a9e016957) |
+| ERC4626YieldAdapter (Steakhouse USDG vault) | [`0xD6df3fBbd67306DDa6ACd4518062Dd1650C11D3c`](https://robinhoodchain.blockscout.com/address/0xD6df3fBbd67306DDa6ACd4518062Dd1650C11D3c) |
+| MorphoLendingAdapter NVDA | [`0x045395e82f7D6D69319b23F6C1ea690C7725c093`](https://robinhoodchain.blockscout.com/address/0x045395e82f7D6D69319b23F6C1ea690C7725c093) |
+| MorphoLendingAdapter SPY | [`0x4cDA22AeBfC1e7071339084ab65de3Cb59F4f545`](https://robinhoodchain.blockscout.com/address/0x4cDA22AeBfC1e7071339084ab65de3Cb59F4f545) |
+| MorphoLendingAdapter SPCX | [`0x2E602D43520b7c4993428B800AE16e16A8FBe312`](https://robinhoodchain.blockscout.com/address/0x2E602D43520b7c4993428B800AE16e16A8FBe312) |
+| MorphoLendingAdapter GOOGL | [`0x220e43B7630028FAaCB6cdF6B84eA126B563561E`](https://robinhoodchain.blockscout.com/address/0x220e43B7630028FAaCB6cdF6B84eA126B563561E) |
+| MorphoLendingAdapter AAPL | [`0x07142C2eCC8F0e6B5Fb1B7CB53Da53f057E6AAE8`](https://robinhoodchain.blockscout.com/address/0x07142C2eCC8F0e6B5Fb1B7CB53Da53f057E6AAE8) |
+
+Fixed settings: keeper `0x2D9781c85861A43767E3dbAECEDD22138d031bF6` (read on chain, the same in SipRouter and SellRouter), keeper slippage cap 100 bps and SIP fee 15 bps (read on chain), borrow and earn fees 10 bps a year and fee recipient `0xAd227730d507dEc3655bc490fc985Ee989d54D5a` (from the deployment record and the constructor arguments). The testnet addresses are in `deployments/robinhood-testnet.json`.
 
 Fees are fixed at deployment and capped in code at 20 bps: 0.15% on recurring buys (one-time buys are free), 0.1% a year on loans, and 0.1% a year on earning taken only out of interest. No fee is ever taken from salary paid out, from vault money or from collateral, and no function can change a fee. If a fee transfer fails (for example Paxos freezes the fee wallet), the fee is kept aside and the user's action still goes through.
 
-Addresses: `web/lib/deployments/robinhood.json` holds the Robinhood token, feed, pool, Morpho market and protocol addresses today, with empty SaveEZ contract addresses until the deployment. The docs site's "Contracts and addresses" page is generated from it. After deploying, the source is verified on Robinhood Chain's Blockscout explorer (https://robinhoodchain.blockscout.com).
+Addresses: `deployments/robinhood.json` (copied to `web/lib/deployments/robinhood.json` by `gen-abis.py`) holds the SaveEZ contracts plus the Robinhood token, feed, pool, Morpho market and protocol addresses. The docs site's "Contracts and addresses" page is generated from it.
 
 ## Network
 
@@ -111,7 +136,7 @@ Web app:
     npm install
     npm run dev
 
-Then open http://localhost:3000. Until SaveEZ is deployed the app shows "Launching soon" for actions that need its contracts. To look at any address read-only, add `?view=0x...` to an app page.
+Then open http://localhost:3000. With `NEXT_PUBLIC_NETWORK` unset this is the testnet build; set `$env:NEXT_PUBLIC_NETWORK="robinhood"` before `npm run dev` for the mainnet build (real money, so look, do not send). To look at any address read-only, add `?view=0x...` to an app page.
 
 Local fork for click-testing with real Robinhood Chain data and no real money:
 
@@ -156,7 +181,7 @@ Production build check:
 
 ## Deploy
 
-- Contracts: run by the project owner only, from their own machine, following [docs/MAINNET.md](docs/MAINNET.md): a dry run first, then `forge script script/DeployRobinhood.s.sol --rpc-url robinhood --account saveez-robinhood --sender 0xYourDeployer --broadcast --slow`. Settings go in `.env` (copy `.env.example`; never share `.env`), including `KEEPER_MAX_SLIPPAGE_BPS` (default 100). The keeper bot address is fixed at deployment and must be its own wallet (not the deployer or the fee recipient), so make that wallet first. The script checks every token, pool, feed and market on chain before it deploys anything.
+- Contracts: deployed on mainnet on 3 December 2026 (see [Contracts](#contracts)). A future redeploy is run by the project owner only, from their own machine, following [docs/MAINNET.md](docs/MAINNET.md): a dry run first, then `forge script script/DeployRobinhood.s.sol --rpc-url robinhood --account saveez-robinhood --sender 0xYourDeployer --broadcast --slow`. Settings go in `.env` (copy `.env.example`; never share `.env`), including `KEEPER_MAX_SLIPPAGE_BPS` (default 100). The keeper bot address is fixed at deployment and must be its own wallet (not the deployer or the fee recipient), so make that wallet first. The script checks every token, pool, feed and market on chain before it deploys anything.
 - Web app: [docs/LAUNCH.md](docs/LAUNCH.md) is the full runbook (Vercel, domain, Supabase, keeper, go-live checks) with every environment variable. The country check reads Vercel's own country header and, in production, refuses visitors whose country is unknown unless `GEO_ALLOW_UNKNOWN=1` (only on legal advice). Off Vercel, production needs both `GEO_COUNTRY_HEADER` and `TRUSTED_IP_HEADER`, set to headers your proxy overwrites, or every transaction route refuses.
 
 ## Agent API
@@ -172,7 +197,7 @@ Two rounds of internal review by the builders with AI assistance, **not an indep
 - Open items, each with an owner: [docs/SECURITY-CHECKLIST.md](docs/SECURITY-CHECKLIST.md)
 - Area reports: [docs/audit/](docs/audit/)
 
-An independent audit and a public bug bounty are recommended before real deposits.
+An independent audit and a public bug bounty are still open now that SaveEZ is live. Keep amounts small until they are done.
 
 What the contracts guarantee (each has a test): only the vault owner can move value out; a vault cannot be re-initialised or hijacked, and creating someone else's vault first is harmless; the lending and interest adapters only act on the caller's own position and hold nothing between calls; employer treasuries are separate; over-repaying only takes the debt; a failed purchase never blocks a salary (only the failed part is paid in cash); fees are fixed and capped and the fee wallet has no powers; a recurring plan stops after its last buy and only its owner, the keeper or an approved executor can run it.
 
@@ -186,7 +211,7 @@ Known limits:
 - **Thin lending markets.** The five Morpho markets are about 88 to 90% borrowed, so large loans can fail. Three of them (SPCX, GOOGL, AAPL) use a custom oracle that stops pricing when the feed is very old and counts the dividend multiplier twice (it values collateral about 0.02% to 0.11% above SaveEZ's price, growing slowly).
 - **"Buy at best price" stays off** until the KyberSwap router's source on Robinhood Chain has been verified (it could not be read) and a small real buy has been tested.
 - Each asset is bought from one Uniswap v3 pool; a 10,000 USDG buy costs 0.2% to about 5% in price impact depending on the asset.
-- There is no sell route yet. People withdraw tokens to their own wallet and sell elsewhere.
+- Selling goes through SellRouter (market sells and limit orders) on the same single pool per asset, so the same price impact applies. Stock locked as collateral is never sold.
 - The keeper address is fixed at deployment. If its key is lost, people can still run their own buys or approve another executor. If it leaks, the thief can make keeper-run buys worse by at most the keeper slippage cap (plus the pool fee and any oracle-to-pool gap) per due buy until people switch the keeper off; the default bot cannot be replaced without a new deployment.
 - A vault has one owner key and no recovery.
 - The account database is a normal web service: names, team lists (including typed salaries), attendance and gift messages are only as private as it and its keys.

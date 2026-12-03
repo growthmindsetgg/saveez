@@ -6,8 +6,8 @@ Rendered file: `promo-video-1280x720.mp4` (H.264, 1280x720, 30 fps, 20 seconds, 
 
 | File | End card says | When to use it |
 |---|---|---|
-| `promo-video-1280x720.mp4` | "Live on testnet · test money, no real value" (amber dot) | Now, while SaveEZ runs on testnet. |
-| `promo-video-mainnet-1280x720.mp4` | "Now live on mainnet" (cobalt dot, the app's mainnet colour) | **Only on launch day or later**, once the SaveEZ contracts are deployed on Robinhood Chain mainnet and the legal review is done. Posting it earlier would be a false claim: today SaveEZ is not deployed on mainnet (docs/MAINNET-READINESS.md). |
+| `promo-video-1280x720.mp4` | "Live on testnet · test money, no real value" (amber dot) | With posts about the testnet (https://testnet.saveez.app). |
+| `promo-video-mainnet-1280x720.mp4` | "Now live on mainnet" (cobalt dot, the app's mainnet colour) | **Only on launch day or later**, once the SaveEZ contracts are deployed on Robinhood Chain mainnet and the legal review is done. The contracts went live on mainnet on 3 December 2026; the legal review is still open (docs/MAINNET-READINESS.md). |
 
 Everything else (scenes, music, timing) is the same in both. The mainnet post must still carry the notice line and, if it names Robinhood, the not-affiliated line.
 
@@ -50,7 +50,7 @@ Use the launch post from `launch-post.md` and the video alt text there. If you p
 ```
 Stock SIPs, made ez. Pick a stock token, set a recurring buy, and watch each buy land in your own vault.
 
-Live on testnet with test money: https://saveez.app
+Live on testnet with test money: https://testnet.saveez.app
 
 Not investment advice. Not for US persons or restricted countries.
 ```

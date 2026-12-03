@@ -28,7 +28,7 @@ Status values used in this report:
 
 | Status | Meaning |
 |---|---|
-| Fixed | The fix is in the source code and the matching proof-of-concept test now asserts the safe behaviour (a regression test). It is **not deployed**: SaveEZ is not on mainnet yet, and the web fixes have not been rebuilt or run against a live database. |
+| Fixed | The fix is in the source code and the matching proof-of-concept test now asserts the safe behaviour (a regression test). Update 3 December 2026: the contracts with these fixes are deployed on Robinhood Chain mainnet (commit `aa695e1`) and the website runs the mainnet build; a live run of each fix on mainnet is not recorded yet. |
 | Partly fixed | Part of the problem is fixed in code; the rest is still open, as the one-line note says. |
 | Accepted | The team decided not to change the code, and wrote down why. |
 | Open | Not fixed and not accepted. |

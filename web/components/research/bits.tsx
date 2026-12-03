@@ -101,11 +101,9 @@ export function ResearchTabs() {
         !path.startsWith("/research/review")
       : path.startsWith(href);
   return (
-    <nav
-      aria-label="Research sections"
-      className="-mx-1 overflow-x-auto px-1 print:hidden"
-    >
-      <ul className="inline-flex gap-1">
+    <nav aria-label="Research sections" className="print:hidden">
+      {/* Two by two on phones (no sideways scroll bar cutting off "Plans"), one row from sm up. */}
+      <ul className="grid grid-cols-2 gap-1 sm:inline-flex">
         {TABS.map((t) => (
           <li key={t.href}>
             <Link
@@ -113,7 +111,7 @@ export function ResearchTabs() {
               aria-current={active(t.href) ? "page" : undefined}
               className={cx(
                 // Flat nav: the current section is ink on sunken, never chartreuse (docs/DESIGN.md section 2).
-                "inline-flex min-h-11 items-center whitespace-nowrap rounded-md border px-3.5 text-small font-semibold transition-colors duration-150 sm:min-h-9",
+                "flex min-h-11 w-full items-center justify-center whitespace-nowrap rounded-md border px-3.5 text-small font-semibold transition-colors duration-150 sm:inline-flex sm:min-h-9 sm:w-auto",
                 active(t.href)
                   ? "border-line bg-sunken text-ink"
                   : "border-transparent text-muted hover:bg-hover hover:text-ink",
@@ -150,7 +148,8 @@ export function SampleBanner({
       role="status"
       className="flex flex-col items-start gap-1.5 sm:flex-row sm:gap-2.5 rounded-lg border border-current/20 bg-warn-soft px-3.5 py-3 text-small text-warn"
     >
-      <Badge tone="warn">Sample data</Badge>
+      {/* A plain bold label: a warn badge on the warn ground was invisible and only indented the words. */}
+      <span className="shrink-0 font-semibold">Sample data</span>
       {children ? (
         <span>{children}</span>
       ) : (

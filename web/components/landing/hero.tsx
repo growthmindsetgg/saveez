@@ -41,16 +41,18 @@ function StageDots() {
 export function Hero() {
   return (
     <section aria-labelledby="hero-title" className="px-4 pb-14 pt-10 sm:px-6 sm:pb-20 lg:px-8 lg:pt-20">
-      <div className="mx-auto grid max-w-[1200px] items-center gap-10 xl:grid-cols-[minmax(0,9fr)_minmax(0,15fr)] xl:gap-12">
+      <div className="mx-auto grid max-w-[1200px] items-center gap-10 xl:grid-cols-[minmax(0,10fr)_minmax(0,14fr)] xl:gap-12">
         <div className="min-w-0 max-w-[640px]">
           <Badge>Robinhood stock tokens on Robinhood Chain</Badge>
           <h1 id="hero-title" className="mt-6 text-hero font-semibold text-ink">
             Stock SIPs, made ez.{" "}
-            <span className="mt-4 block max-w-[24ch] text-[clamp(21px,2vw,26px)] leading-[1.28] tracking-[-0.02em] text-muted">
-              Invest a fixed amount on a schedule. Hold it in a vault only you control.
+            {/* One sentence per line where it fits (owner: no early, awkward breaks); balanced when it must wrap. */}
+            <span className="mt-4 block text-[clamp(21px,2vw,26px)] leading-[1.28] tracking-[-0.02em] text-muted [text-wrap:balance]">
+              <span className="sm:block">Invest a fixed amount on a schedule.</span>{" "}
+              <span className="sm:block">Hold it in a vault only you control.</span>
             </span>
           </h1>
-          <p className="mt-6 max-w-[48ch] text-subhead font-normal text-muted">
+          <p className="mt-6 text-subhead font-normal text-muted">
             Pick NVDA, SPY or AAPL tokens, choose an amount and how often. Recurring buys are checked against the Chainlink price.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
@@ -61,7 +63,7 @@ export function Hero() {
               See how it works
             </a>
           </div>
-          <p className="mt-6 max-w-[56ch] text-small text-muted">
+          <p className="mt-6 text-small text-muted">
             One-time buys are free. Your wallet is your login. Not available to US persons or in restricted countries.
             {IS_TESTNET && ` Right now this runs on ${NETWORK_NAME} with ${MONEY_WORDS}.`}
           </p>

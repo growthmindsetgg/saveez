@@ -1,5 +1,25 @@
 # SaveEZ on Robinhood Chain
 
+> **Deployed.** The owner deployed SaveEZ on Robinhood Chain mainnet (chain id 4663) on 3 December 2026 with `script/DeployRobinhood.s.sol` (about 29.7 million gas, about 0.0006 ETH). Live at https://saveez.app; the testnet build is at https://testnet.saveez.app. Record: `deployments/robinhood.json` (copied to `web/lib/deployments/robinhood.json`). Every source is verified on Sourcify (exact match).
+>
+> | Contract | Address |
+> |---|---|
+> | SipRouter | `0x2587d4972e13566bd52046DB9a7A32011fB9b9dC` |
+> | SellRouter | `0xa85167Cd26A38c8b3F7503D15Ae5Cd0837a1a754` |
+> | Payroll | `0xdE841fAF83E64Fb1043947FDa75859b44ebC459D` |
+> | VaultFactory | `0xF99016f6AC5C1DAFFfAB20BDB1FcE35757C8a276` |
+> | EmployeeVault (implementation) | `0x0DAeb6C4aa9DD2cFd678c2002fF7193Bd6D1A64C` |
+> | GiftBox | `0x639dbC4557BEF3B0526c83284E5082A3f5a0de40` |
+> | PriceGuard | `0xA37480b879E9FBc751353A58b1D5f3898c48d888` |
+> | ChainlinkPriceAdapter | `0x0FCd6ee27e6288bafFa6cEA556C9D11a2d49A7C0` |
+> | UniswapV3SwapAdapter | `0x8a3b412A55fa7562f12B42214dBF150a9e016957` |
+> | ERC4626YieldAdapter | `0xD6df3fBbd67306DDa6ACd4518062Dd1650C11D3c` |
+> | MorphoLendingAdapter NVDA, SPY, SPCX, GOOGL, AAPL | `0x045395e82f7D6D69319b23F6C1ea690C7725c093`, `0x4cDA22AeBfC1e7071339084ab65de3Cb59F4f545`, `0x2E602D43520b7c4993428B800AE16e16A8FBe312`, `0x220e43B7630028FAaCB6cdF6B84eA126B563561E`, `0x07142C2eCC8F0e6B5Fb1B7CB53Da53f057E6AAE8` |
+>
+> Fixed settings: keeper `0x2D9781c85861A43767E3dbAECEDD22138d031bF6` in SipRouter and SellRouter, keeper slippage cap 100 bps and SIP fee 15 bps (all read on chain); borrow and earn fees 10 bps a year, fee recipient `0xAd227730d507dEc3655bc490fc985Ee989d54D5a` and oldest price 26 hours (from `deployments/robinhood.json` and the constructor arguments). Status of the rest of the launch: `docs/MAINNET-READINESS.md`.
+>
+> The steps below stay as the how-to for a future redeploy (for example after an audit fix). A redeploy makes new addresses; people would move by hand.
+
 How the team deploys SaveEZ to Robinhood Chain mainnet (chain id 4663) and puts the addresses in the website. Everything here costs real money. Only you run it, never an assistant.
 
 SaveEZ also runs on Robinhood Chain testnet (chain id 46630) with test money: Robinhood's testnet has no Chainlink feeds, no Uniswap v3 pools and no official USDG, so `script/DeployRobinhoodTestnet.s.sol` deploys test USDG with a faucet, test stock tokens, settable feeds and a test exchange next to the real SaveEZ contracts (see `docs/TESTNET.md`, addresses in `deployments/robinhood-testnet.json`). The testnet proves the app and the contracts work together, but not the real Uniswap pools, Chainlink feeds or Morpho markets: those are tested on a local copy (fork) of Robinhood Chain mainnet (see "Proof" below).
@@ -155,7 +175,28 @@ Or one contract at a time, for example:
 forge verify-contract 0xPayrollAddress src/Payroll.sol:Payroll --rpc-url robinhood --verifier blockscout --verifier-url https://robinhoodchain.blockscout.com/api/ --guess-constructor-args --watch
 ```
 
-These flags come from `forge verify-contract --help` (Blockscout is a built-in verifier). They have not been tried against this explorer yet: its website is behind Cloudflare and could not be reached by script. If verification fails, try Sourcify (`--verifier sourcify`) or verify through the Blockscout website. Then open the Payroll, SipRouter and VaultFactory addresses on the explorer and check the "Contract" tab shows the source.
+These flags come from `forge verify-contract --help` (Blockscout is a built-in verifier). **Tried on 3 December 2026: they fail**, because Blockscout's API answers scripts with a Cloudflare "Just a moment..." challenge. What worked instead:
+
+- **Sourcify** (`--verifier sourcify`): all 15 contracts of the 3 December deployment are verified there (exact match).
+- **Blockscout filled some in by itself**: SipRouter, Payroll, VaultFactory, the EmployeeVault implementation and ERC4626YieldAdapter showed verified source (exact match, "verified using Blockscout Bytecode Database"). ChainlinkPriceAdapter and UniswapV3SwapAdapter were verified through Blockscout's website with flattened source, comments removed (partial match: same compiler settings, only the metadata hash differs).
+- **Still missing on Blockscout** (3 December): SellRouter, GiftBox, PriceGuard and the five MorphoLendingAdapters. The website's flattened-source form answered error 504 twice for the NVDA MorphoLendingAdapter, the only one of these tried.
+
+To add the missing ones by hand, in your own browser (no sign-in is needed; a human passes the Cloudflare check):
+
+1. In PowerShell, make one Standard JSON input file per contract (this sends nothing). `cmd /c` keeps the file byte-exact:
+
+```powershell
+cd C:\SaveEz
+cmd /c "forge verify-contract 0xa85167Cd26A38c8b3F7503D15Ae5Cd0837a1a754 src/SellRouter.sol:SellRouter --show-standard-json-input > SellRouter.json"
+cmd /c "forge verify-contract 0x639dbC4557BEF3B0526c83284E5082A3f5a0de40 src/GiftBox.sol:GiftBox --show-standard-json-input > GiftBox.json"
+cmd /c "forge verify-contract 0xA37480b879E9FBc751353A58b1D5f3898c48d888 src/PriceGuard.sol:PriceGuard --show-standard-json-input > PriceGuard.json"
+cmd /c "forge verify-contract 0x045395e82f7D6D69319b23F6C1ea690C7725c093 src/adapters/MorphoLendingAdapter.sol:MorphoLendingAdapter --show-standard-json-input > MorphoLendingAdapter.json"
+```
+
+2. Open `https://robinhoodchain.blockscout.com/address/<address>/contract-verification`. Optionally pick the licence (**MIT License**). Under **Verification method** choose **Solidity (Standard JSON input)**, under **Compiler** choose **v0.8.28+commit.7893614a**, drop the matching `.json` file on **Standard Input JSON**, and press **Verify & publish**. The form has no contract name or constructor field; Blockscout works those out itself. The same `MorphoLendingAdapter.json` is meant for all five lending adapters (NVDA, SPY, SPCX, GOOGL, AAPL addresses at the top of this file). Not tried yet as of 3 December: the form fields above were read, nothing was submitted this way, and it may also answer error 504 on a busy server; if so, try again later.
+3. Delete the `.json` files afterwards (`Remove-Item SellRouter.json, GiftBox.json, PriceGuard.json, MorphoLendingAdapter.json`); they are build output, not part of the repo.
+
+Then open each address on the explorer and check the "Contract" tab shows the source.
 
 ## Step 6. Put the addresses in the website
 

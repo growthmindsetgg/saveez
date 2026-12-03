@@ -1,5 +1,18 @@
 # SaveEZ launch runbook: Robinhood Chain and Vercel
 
+> **Deployed and live.** The SaveEZ contracts went live on Robinhood Chain mainnet (chain id 4663) on 3 December 2026, and https://saveez.app serves the mainnet build (Vercel project `saveez`, Supabase database `saveez-mainnet`). The testnet build moved to https://testnet.saveez.app (Vercel project `saveez-testnet`).
+>
+> | Contract | Address |
+> |---|---|
+> | SipRouter | `0x2587d4972e13566bd52046DB9a7A32011fB9b9dC` |
+> | SellRouter | `0xa85167Cd26A38c8b3F7503D15Ae5Cd0837a1a754` |
+> | Payroll | `0xdE841fAF83E64Fb1043947FDa75859b44ebC459D` |
+> | VaultFactory | `0xF99016f6AC5C1DAFFfAB20BDB1FcE35757C8a276` |
+> | GiftBox | `0x639dbC4557BEF3B0526c83284E5082A3f5a0de40` |
+> | Everything else (vault implementation, PriceGuard, adapters, the five lending adapters) | `deployments/robinhood.json`, and the table at the top of `docs/MAINNET.md` |
+>
+> Still open after launch: the owner's real-money smoke test (section 8), monitoring and alerts (9.1), and the items in `docs/MAINNET-READINESS.md`. This runbook stays as the how-to for checks, a future redeploy or a move to a new host.
+
 This runbook takes SaveEZ from this Windows PC to a live site on your own domain, with the contracts on Robinhood Chain mainnet (chain id 4663, an Arbitrum Orbit L2). Follow it in order. It is written for PowerShell on Windows. Copy each command exactly, one block at a time.
 
 Ground rules:

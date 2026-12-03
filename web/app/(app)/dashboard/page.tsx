@@ -787,7 +787,7 @@ export default function DashboardPage() {
         </Card>
       )}
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
       {/* Holdings (DB-5) */}
       <Card flush>
         <div className="flex min-h-14 flex-wrap items-center gap-x-6 gap-y-2 border-b border-line px-4 py-3 sm:px-6">
@@ -982,7 +982,7 @@ export default function DashboardPage() {
       <AllocationCard p={p} held={held} loading={loading} />
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         {businessMode ? <PaydayPlanCard p={p} now={now} /> : <RecurringCard p={p} now={now} />}
         <LoanCard p={p} health={health} available={basket.available} rate={rate} rateText={rateText} />
       </div>

@@ -83,7 +83,7 @@ export function privateBlockedReason(status: PrivateStatus | undefined, lastStep
  */
 export function PrivatePaySoon({ what }: { what?: string } = {}) {
   void what;
-  return <Notice>Private payroll comes with the mainnet launch. On this test network everyone is paid the normal way.</Notice>;
+  return <Notice>Private payroll runs on Robinhood Chain mainnet only, where Fairblock is live. On this network everyone is paid the normal way.</Notice>;
 }
 
 /**

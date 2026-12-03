@@ -44,8 +44,13 @@ export const UNIVERSE: UniverseAsset[] = [
 
 const BY_ID = new Map(UNIVERSE.map((a) => [a.assetId, a]));
 
+/**
+ * The research asset for a SaveEZ symbol. Also accepts a testnet test-token symbol ("tNVDA" is the test
+ * stand-in for NVDA), so the Portfolio check labels testnet holdings correctly. Real tickers are upper
+ * case, so a leading lower-case "t" never collides with one.
+ */
 export function universeAsset(assetId: string): UniverseAsset | undefined {
-  return BY_ID.get(assetId);
+  return BY_ID.get(assetId) ?? (/^t[A-Z]/.test(assetId) ? BY_ID.get(assetId.slice(1)) : undefined);
 }
 
 /** Case-insensitive search by symbol, name or underlying ticker, for the asset list. */
@@ -63,20 +68,34 @@ export type DeploymentLike = Record<string, unknown>;
 const ZERO_ID = /^0x0{64}$/i;
 
 /**
+ * The deployment record's own key for an asset. Mainnet stores per-asset entries under the real
+ * ticker (`NVDAMarketId`); the testnet record stores them under its test token symbol (`tNVDAMarketId`)
+ * with `tNVDARealTicker: "NVDA"`. Falls back to the asset id when nothing matches.
+ */
+export function recordKey(assetId: string, deployment: DeploymentLike): string {
+  if (deployment[`${assetId}MarketId`] !== undefined || deployment[`${assetId}Lltv`] !== undefined) return assetId;
+  const symbols = Array.isArray(deployment.assetSymbols) ? (deployment.assetSymbols as unknown[]) : [];
+  for (const s of symbols) {
+    if (typeof s === "string" && deployment[`${s}RealTicker`] === assetId) return s;
+  }
+  return assetId;
+}
+
+/**
  * True when the asset has a usable lending market in this deployment: a non-zero Morpho market id and
  * a liquidation limit (web/lib/deployments/robinhood.json lists one only for markets with at least
  * 10k USDG supplied). Not the same as "a lending adapter is deployed" (lib/contracts.ts `borrowable`):
  * research describes the market before SaveEZ's own adapter exists.
  */
 export function isBorrowable(assetId: string, deployment: DeploymentLike): boolean {
-  const id = deployment[`${assetId}MarketId`];
+  const id = deployment[`${recordKey(assetId, deployment)}MarketId`];
   const hasMarket = typeof id === "string" && /^0x[0-9a-f]{64}$/i.test(id) && !ZERO_ID.test(id);
   return hasMarket && deployedLltv(assetId, deployment) > 0;
 }
 
 /** Liquidation limit from the deployment, 0.625 = 62.5%, or 0 when there is none. */
 export function deployedLltv(assetId: string, deployment: DeploymentLike): number {
-  const raw = deployment[`${assetId}Lltv`];
+  const raw = deployment[`${recordKey(assetId, deployment)}Lltv`];
   if (raw === undefined || raw === null) return 0;
   return Number(BigInt(String(raw))) / 1e18;
 }

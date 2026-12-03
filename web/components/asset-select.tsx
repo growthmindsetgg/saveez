@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AssetIcon, INPUT_TEXT, cx } from "@/components/ui";
+import { logoSrc } from "@/lib/asset-logos";
 import type { Asset } from "@/lib/contracts";
 
 /** Second line under the name: the Robinhood ticker, and whether it can back a loan. */
@@ -58,6 +59,15 @@ export function AssetSelect({
   const ordered = shown.flatMap((g) => g.items);
   const selected = assets.find((a) => a.symbol === value) ?? assets[0];
   const activeAsset = ordered[active];
+
+  // Warm the logo cache once, so opening the menu never shows empty discs while logos load (they are ~1 KB each).
+  const logoKey = assets.map((a) => a.icon).join(",");
+  useEffect(() => {
+    for (const icon of logoKey.split(",")) {
+      const src = logoSrc(icon);
+      if (src) new Image().src = src;
+    }
+  }, [logoKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -141,7 +151,7 @@ export function AssetSelect({
   if (!selected) return null;
 
   return (
-    <div ref={root} className={cx("relative w-full max-w-sm", open && "z-40")}>
+    <div ref={root} className={cx("relative w-full", open && "z-40")}>
       <span className="text-small font-medium text-ink-soft">{label}</span>
       <button
         ref={trigger}
@@ -233,7 +243,7 @@ export function AssetSelect({
                           i === active ? "bg-sunken" : "hover:bg-hover",
                         )}
                       >
-                        <AssetIcon asset={a} size={24} />
+                        <AssetIcon asset={a} size={24} eager />
                         <span className="min-w-0 flex-1">
                           <span className={cx("block truncate text-small text-ink", isSelected ? "font-semibold" : "font-medium")}>{a.name}</span>
                           <span className="block text-caption text-muted">{subtitle(a)}</span>

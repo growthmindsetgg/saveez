@@ -1,6 +1,6 @@
 # SaveEZ X (Twitter) brand kit
 
-Everything for the SaveEZ X account: profile picture, header, bio, launch post and thread, and a short promo. SaveEZ is on Robinhood Chain **testnet** today (test money, no real value). The header, card and video say so. Replace them at mainnet.
+Everything for the SaveEZ X account: profile picture, header, bio, launch post and thread, and a short promo. Status, 3 December 2026: the SaveEZ contracts are **live on Robinhood Chain mainnet** at https://saveez.app (real money), and the testnet build (test money, no real value) moved to https://testnet.saveez.app. The default header, card and video still say "testnet"; the mainnet versions are ready, and the remaining gate for swapping them in is the legal review (see "At mainnet" below).
 
 ## Files
 
@@ -13,7 +13,7 @@ Everything for the SaveEZ X account: profile picture, header, bio, launch post a
 | `banner-mainnet-1500x500.png` | 1500 x 500 px, 121 KB | Same header with "Now live on mainnet" (cobalt dot). **Use only once SaveEZ is live on mainnet.** |
 | `promo-card-mainnet-1200x675.png` | 1200 x 675 px, 169 KB | Same card with "Now live on mainnet". **Use only once SaveEZ is live on mainnet.** |
 | `promo-video-1280x720.mp4` | 1280 x 720 px, 20 s, 30 fps, H.264 with AAC stereo music, 9.6 MB | The promo video with its music. Plays in Chrome with sound; not yet test-uploaded to X. |
-| `promo-video-mainnet-1280x720.mp4` | 1280 x 720 px, 20 s, 30 fps, H.264 with AAC stereo music, 9.6 MB | Same video, end card "Now live on mainnet". **Post only once SaveEZ is actually live on mainnet** (it is not deployed there yet). |
+| `promo-video-mainnet-1280x720.mp4` | 1280 x 720 px, 20 s, 30 fps, H.264 with AAC stereo music, 9.6 MB | Same video, end card "Now live on mainnet". **Post only once SaveEZ is actually live on mainnet** (it is, since 3 December 2026; the legal review is still open). |
 | `promo-music.wav` | 20 s, 48 kHz stereo, 3.8 MB | The music on its own (original, composed in code, nothing to license). |
 | `promo-720x405.gif` | 720 x 405 px, 20 s, 10 fps, 3.8 MB | GIF copy of the promo (no sound: GIFs cannot carry it), for places that do not take video. Under 5 MB, so it also uploads from the phone app. |
 | `README.md` | 5 KB | This file. |
