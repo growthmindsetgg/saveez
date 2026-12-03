@@ -5,9 +5,11 @@ import { FINALITY_SECONDS, LOOKBACK_SECONDS, POINTS_GENESIS, WEEK_SECONDS } from
 
 const utc = (iso: string) => Date.parse(iso) / 1000;
 
-test("the genesis Monday of the testnet is a Monday 00:00 UTC; mainnet has none yet", () => {
-  assert.equal(POINTS_GENESIS.robinhood, null);
-  assert.equal(epochZero("robinhood"), null);
+test("both genesis Mondays are Monday 00:00 UTC; mainnet starts 7 Dec 2026 (owner decision)", () => {
+  assert.equal(POINTS_GENESIS.robinhood, "2026-12-07T00:00:00Z");
+  const main = epochZero("robinhood");
+  assert.ok(main !== null && isMondayStart(main));
+  assert.equal(main, utc("2026-12-07T00:00:00Z"));
   const zero = epochZero("robinhood-testnet");
   assert.ok(zero !== null && isMondayStart(zero));
   assert.equal(new Date((zero as number) * 1000).getUTCDay(), 1);
@@ -15,8 +17,9 @@ test("the genesis Monday of the testnet is a Monday 00:00 UTC; mainnet has none 
 
 test("POINTS_EPOCH0 overrides the constant only when it is a Monday 00:00 UTC", () => {
   assert.equal(epochZero("robinhood", { POINTS_EPOCH0: "2027-01-04T00:00:00Z" }), utc("2027-01-04T00:00:00Z"));
-  assert.equal(epochZero("robinhood", { POINTS_EPOCH0: "2027-01-05T00:00:00Z" }), null); // a Tuesday: ignored
-  assert.equal(epochZero("robinhood", { POINTS_EPOCH0: "2027-01-04T00:00:01Z" }), null);
+  // A bad value is ignored and the constant stays.
+  assert.equal(epochZero("robinhood", { POINTS_EPOCH0: "2027-01-05T00:00:00Z" }), utc("2026-12-07T00:00:00Z")); // a Tuesday: ignored
+  assert.equal(epochZero("robinhood", { POINTS_EPOCH0: "2027-01-04T00:00:01Z" }), utc("2026-12-07T00:00:00Z"));
   assert.equal(epochZero("robinhood-testnet", { POINTS_EPOCH0: "nonsense" }), utc(POINTS_GENESIS["robinhood-testnet"] as string));
 });
 

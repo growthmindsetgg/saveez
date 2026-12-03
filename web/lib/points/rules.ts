@@ -29,7 +29,8 @@ export const DAY_SECONDS = 86_400;
  */
 export const POINTS_GENESIS: Readonly<Record<NetworkKey, string | null>> = {
   "robinhood-testnet": "2026-11-30T00:00:00Z",
-  robinhood: null,
+  // Owner decision, 3 Dec 2026: mainnet week 0 starts Monday 7 December 2026.
+  robinhood: "2026-12-07T00:00:00Z",
 };
 
 /** Smallest cash amount (USDG, 6 decimals) an action may move to count at all. */

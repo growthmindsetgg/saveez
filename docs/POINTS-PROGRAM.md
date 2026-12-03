@@ -43,7 +43,7 @@ Principles, taken from CLAUDE.md:
 - Points are an activity record. No cash value, not a token, not a promise of one, cannot be bought, sold or transferred. No fee changes, no custody, nothing touches the contracts.
 - Reward steady use, not size. Diminishing returns on dollars, caps per week.
 - Do not push people to trade. Copy says "a record of what you did", never "earn more by trading more". Exits (sell, repay, withdraw) are never penalised.
-- Testnet now, mainnet later, both labelled.
+- Testnet week 0 started Monday 30 November 2026; mainnet week 0 starts Monday 7 December 2026, 00:00 UTC (owner decision, 3 Dec 2026; `POINTS_GENESIS` in web/lib/points/rules.ts). Both labelled.
 
 ### 2.1 What counts
 
