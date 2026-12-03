@@ -222,7 +222,7 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
             className="mt-4"
             items={[
               { label: "You pay", value: `$50.00 ${CASH.symbol}`, emphasis: true },
-              { label: "Chainlink price", value: "$512.40 per SPY", hint: "Updated 4 minutes ago" },
+              { label: "Chainlink price", value: "$512.40 per SPY", hint: "Live price" },
               { label: "You get at least", value: "0.0966 SPY", hint: "Refused if the price is worse" },
               { label: "Max price drop", value: "1.00%" },
               { label: "Fee", value: "$0.08", hint: `${recurringFee} of each recurring buy` },

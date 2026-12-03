@@ -79,15 +79,12 @@ export function freshness(updatedAt: Date, now: Date, continuous = false): Fresh
   const marketOpen = isMarketOpen(now);
   const stale = (!marketOpen && !continuous) || ageHours > STALE_HOURS;
   const fresh = !stale && ageHours <= LIVE_MAX_AGE_HOURS;
-  const from = nyParts(updatedAt);
-  const sameDay = from.date === nyParts(now).date;
-  const day = sameDay ? "today" : from.weekday;
+  // Owner decision (3 Dec 2026): never show how old a price is. The label says only whether the price is
+  // live, delayed or frozen because the market is closed; `stale`/`fresh` still gate every action.
   let label: string;
-  if (!marketOpen && !continuous) label = `Market closed, price from ${day}`;
-  else if (ageHours > STALE_HOURS) label = `Old price, from ${day}`;
-  else if (ageHours < 1) label = `Updated ${Math.max(1, Math.round(ageHours * 60))} min ago`;
-  else if (!fresh) label = `Not updated for ${Math.round(ageHours)} h`;
-  else label = `Updated ${Math.round(ageHours)} h ago`;
+  if (!marketOpen && !continuous) label = "Market closed";
+  else if (stale || !fresh) label = "Price delayed";
+  else label = "Live price";
   return { marketOpen, stale, fresh, ageHours: Math.round(ageHours * 100) / 100, label };
 }
 

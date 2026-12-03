@@ -222,7 +222,7 @@ test("D-W-07 a 25 h old reference during market hours uses the closed-market rul
   const old = ref(25);
   assert.equal(old.freshness.marketOpen, true);
   assert.equal(old.freshness.fresh, false);
-  assert.match(old.freshness.label, /Not updated for 25 h/);
+  assert.equal(old.freshness.label, "Price delayed");
   const quoteOut = 1995n * 10n ** 17n; // ~100.25 per token for 20,000 USDG
   // Above the 5,000 USDG cap: refused, as when the market is closed.
   assert.throws(

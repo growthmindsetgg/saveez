@@ -97,16 +97,16 @@ test("market hours: weekends, Thanksgiving and the early close", () => {
   assert.equal(isMarketOpen(new Date("2026-11-27T18:30:00Z")), false, "13:30 on the early-close day");
 });
 
-test("freshness: a frozen weekend feed reads 'Market closed, price from Fri'; a 24/7 feed is judged on age", () => {
+test("freshness: a frozen weekend feed reads 'Market closed'; a 24/7 feed is judged on age", () => {
   const f = freshness(new Date(feed(AAPL_FEED).updatedAt * 1000), SUNDAY);
-  assert.equal(f.label, "Market closed, price from Fri");
+  assert.equal(f.label, "Market closed");
   assert.equal(f.fresh, false);
   const live = freshness(new Date("2026-12-01T15:50:00Z"), TUESDAY_OPEN);
   assert.equal(live.fresh, true);
-  assert.equal(live.label, "Updated 10 min ago");
+  assert.equal(live.label, "Live price");
   const c = freshness(new Date(SUNDAY.getTime() - 20 * 60_000), SUNDAY, true);
   assert.equal(c.fresh, true);
-  assert.equal(c.label, "Updated 20 min ago");
+  assert.equal(c.label, "Live price");
 });
 
 test("reference: the verified Chainlink feed (recorded round), nothing for an unverified feed, 24/7 feed display only", () => {
@@ -349,7 +349,7 @@ test("getStockAggregate: every venue side by side for AAPL at 1,000 USDG, with r
   assert.equal(m.bestAny?.buildable, false);
   assert.equal(m.best?.router, "kyberswap", "the best route SaveEZ can build");
   assert.equal(m.reference?.price, 358.38526022);
-  assert.equal(m.reference?.freshness.label, "Market closed, price from Fri");
+  assert.equal(m.reference?.freshness.label, "Market closed");
   assert.equal(m.dex?.source, "hoodscan");
   assert.equal(m.dex?.priceUsd, 360.019);
   assert.equal(m.impact.at1k?.source, "live");

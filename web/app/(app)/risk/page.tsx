@@ -4,7 +4,7 @@ import { LaunchingSoon } from "@/components/app/launching-soon";
 import { AssetSelect } from "@/components/asset-select";
 import { LearnMore } from "@/components/learn-more";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useViewer } from "@/components/providers";
 import { useAccountState } from "@/lib/useAccount";
 import {
@@ -25,7 +25,7 @@ import {
 } from "@/components/ui";
 import { apyPpm } from "@/lib/basket";
 import { ADDR, BORROWABLE, BORROW_FEE_BPS, EXPLORER, SIP_FEE_BPS, feeLabel } from "@/lib/contracts";
-import { WAD, ago, assetValue, fmtAsset, fmtPct, fmtPrice, fmtUsdc, parseUsdc } from "@/lib/format";
+import { WAD, assetValue, fmtAsset, fmtPct, fmtPrice, fmtUsdc, parseUsdc } from "@/lib/format";
 import { usePortfolio } from "@/lib/usePortfolio";
 import { BRAND } from "@/lib/brand";
 import { CASH, IS_TESTNET, NETWORK_NAME } from "@/lib/network";
@@ -71,14 +71,6 @@ function RiskPageInner() {
   const [simCollateral, setSimCollateral] = useState("1000");
   const [simLoan, setSimLoan] = useState("300");
   const [customGap, setCustomGap] = useState(40);
-  const [now, setNow] = useState(0);
-
-  useEffect(() => {
-    const tick = () => setNow(Math.floor(Date.now() / 1000));
-    tick();
-    const id = setInterval(tick, 10_000);
-    return () => clearInterval(id);
-  }, []);
 
   const pos = p.positions.find((x) => x.asset.symbol === symbol) ?? p.positions[0];
   const asset = pos.asset;
@@ -322,7 +314,6 @@ function RiskPageInner() {
               : "Robinhood stock prices freeze while markets are closed (nights, weekends, holidays). Treat health as stale then."}
           </p>
           <Row label={`${asset.name} reference price`}>${fmtPrice(pos.price)}</Row>
-          <Row label="Last updated">{pos.priceUpdatedAt !== undefined && now ? ago(pos.priceUpdatedAt, now) : "…"}</Row>
           <Row label="Market status">
             {pos.feedFrozen === undefined ? "…" : pos.feedFrozen ? <span className="text-warn">Closed, price is frozen</span> : <span className="text-grow">Open</span>}
           </Row>

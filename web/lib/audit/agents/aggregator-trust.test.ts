@@ -129,7 +129,7 @@ test("sanity: the fake market builds a real buy for the pinned AAPL token, check
   assert.equal(tx.simulation.ok, true);
   assert.equal(tx.chainId, ROBINHOOD.chainId);
   assert.equal(tx.quote.reference?.sourceId, "chainlink");
-  assert.equal(tx.quote.reference?.freshness.label, "Market closed, price from Fri");
+  assert.equal(tx.quote.reference?.freshness.label, "Market closed");
 });
 
 test("A-01 fixed: tokens without a verified Chainlink feed are compare only; SaveEZ builds no buy at any price", async () => {
