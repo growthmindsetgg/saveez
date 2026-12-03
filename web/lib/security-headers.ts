@@ -16,6 +16,7 @@
  */
 
 import { NETWORKS, resolveNetworkKey } from "./network-config.ts";
+import { FAIRBLOCK_CONNECT, fairblockFor } from "./fairblock.ts";
 
 export type Header = { key: string; value: string };
 
@@ -48,6 +49,8 @@ export const defaultRpcUrl = (network?: string) => selected(network).rpcUrl;
 export const DEFAULT_RPC_URL = defaultRpcUrl();
 /** Block explorer (Blockscout) of the selected network, read only: the site may look up a transaction or address there. */
 export const explorerApi = (network?: string) => selected(network).explorer;
+/** Does private payroll (Fairblock) run on the selected network? Only Robinhood Chain mainnet today (lib/fairblock.ts). */
+export const privatePayOn = (network?: string) => !!fairblockFor(selected(network).chainId);
 
 /**
  * TradingView price charts load ONLY as a sandboxed iframe of TradingView's hosted chart page
@@ -96,8 +99,10 @@ export function contentSecurityPolicy({ isDev, rpcUrl, network, walletConnect = 
   // The selected network's public RPC and its Blockscout explorer (read only): mainnet's on a mainnet
   // build, the testnet's on a testnet build. Plus NEXT_PUBLIC_RPC_URL below (a paid RPC, or
   // http://127.0.0.1:8545 for a local fork in development).
-  // Fairblock (private pay) is not on Robinhood Chain, so its service is no longer allowed.
+  // Fairblock (private payroll) only where it has a contract: its request log and FairyRing's public key.
+  const fairblock = privatePayOn(network);
   const connect = new Set(["'self'", defaultRpcUrl(network), explorerApi(network)]);
+  if (fairblock) for (const h of FAIRBLOCK_CONNECT) connect.add(h);
   const rpc = originOf(rpcUrl);
   if (rpc) connect.add(rpc);
   if (isDev) connect.add("ws://localhost:*").add("ws://127.0.0.1:*");
@@ -109,8 +114,9 @@ export function contentSecurityPolicy({ isDev, rpcUrl, network, walletConnect = 
   const directives = [
     "default-src 'self'",
     // No third-party script origin at all. 'unsafe-inline' remains for Next's inline bootstrap (see the top of this file).
-    // No 'wasm-unsafe-eval': it was only for the Fairblock proof engine, and private pay is off on Robinhood Chain.
-    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+    // 'wasm-unsafe-eval' only where private payroll runs: it lets Fairblock's proof engine (WebAssembly,
+    // bundled from the pinned SDK, never loaded from another site) run. It does not allow eval of text.
+    `script-src 'self' 'unsafe-inline'${fairblock ? " 'wasm-unsafe-eval'" : ""}${isDev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'unsafe-inline'${wcStyles}`,
     "img-src 'self' blob: data:",
     `font-src 'self'${wcFonts}`,

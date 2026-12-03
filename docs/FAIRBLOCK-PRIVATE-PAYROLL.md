@@ -1,8 +1,39 @@
 # Private payroll with Fairblock: research, design and decision
 
-Status: research done on 2026-12-01, **re-checked on 2026-12-02** (section 0). **Decision: no build on Robinhood Chain yet.** Fairblock has no contract on Robinhood Chain (mainnet 4663 or testnet 46630). The service cannot be self-deployed, because every step is completed by Fairblock's own relayer and network. SaveEZ already has a working client-side integration, switched off in code (`web/lib/confidential.ts`). The way forward is to ask Fairblock to deploy on testnet 46630 first, then mainnet 4663, with USDG enabled. The asks are listed in section 9.
+Status: **updated 2026-12-03. Fairblock is live on Robinhood Chain mainnet (4663) with USDG, and private payroll is now on for mainnet builds** (section 0a). Testnet (46630) still has no Fairblock contract, so testnet builds keep private pay off. Sections 0 to 10 below are the earlier research (1 and 2 December), kept for the design, threat model and conflicts, which still apply.
 
 No contracts were added. Nothing was deployed and no transaction was sent. The 2 December re-check only made read-only calls (`cast code`, `cast call`) and web reads.
+
+---
+
+## 0a. Update of 3 December 2026: Fairblock on Robinhood Chain mainnet
+
+**Answer: Fairblock StableTrust runs on Robinhood Chain mainnet, and SaveEZ mainnet builds now use it for private payroll.** Nothing on Robinhood Chain testnet.
+
+### Evidence (read only, no transaction sent)
+
+| Check | Result (2026-12-03) |
+|---|---|
+| Fairblock's live app, https://app.stabletrust.io (linked from https://docs.fairblock.network/ct/guides/apps/stabletrust-app), chain config `robinhood_mainnet` | Chain id 4663, RPC `rpc.mainnet.chain.robinhood.com`, explorer `robinhoodchain.blockscout.com`, contract **`0xe76F1D7501ee4617fa2Cdf166680810EDC7bF4E0`**, tokens USDG `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` (6 decimals) and USDe `0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34`. Listed as an active mainnet chain. No Robinhood testnet entry. |
+| Docs pages (Stabletrust app, supported networks) | Still do not list Robinhood Chain. The SDK table page is out of date. |
+| SDK `@fairblock/stabletrust` | Still 2.0.17. No 4663 entry, so SaveEZ passes the address explicitly (`new ConfidentialTransferClient(rpc, contract, 4663)`, the documented custom-deployment form). The SDK's backend chain key falls back to `"4663"`. |
+| On chain (4663) | Code at the address. `facetAddresses()` returns 18 facets, the same diamond layout as Arbitrum One. `paused()` false, `predicateEnabled()` false. It holds 0.02 USDG (someone has used it). |
+| Owner | `owner()` is `0x57Fd5E57B360476Be9b6C3f0cC0B6bA2ef2dEB92`, which **has no code: a single wallet, not a multisig.** On Arbitrum One the owner is a 3 of 5 Safe. With no timelock seen, one key can upgrade the contract (`diamondCut`), change fees, pause, or change the operator. |
+| Source verification | Not confirmed (the Blockscout API did not answer). |
+
+### What changed in SaveEZ
+
+- `web/lib/fairblock.ts`: Fairblock's contract per chain as a code constant (4663 only). Private pay is on only when the build's chain has an entry and its cash token is the one Fairblock accepts there (USDG).
+- `web/lib/confidential.ts`: uses that contract explicitly. `readyToReceive` now answers true, false or unknown; unknown (read failed, or setup still confirming) never counts as "pay normally".
+- `web/components/private-payday.tsx`: Pay all waits, with a Check again button, while anyone's private pay status is unknown, so nobody who chose privacy is paid in public by mistake. The private balance and payday show that money is held by Fairblock's contract, not the SaveEZ vault, and that Fairblock can pause it.
+- `web/lib/security-headers.ts`: Fairblock's two hosts (`stabletrust-backend-api.fairblock.network`, `api-mainnet.fairblock.network`) and `'wasm-unsafe-eval'` are allowed on mainnet builds only. Testnet builds are unchanged.
+- No new contract, no fee (private payroll is free, option A in `docs/REVENUE-MODEL.md`), no keeper path (private pay is "once, now").
+
+### Still to do before telling users
+
+1. **Owner:** make one small real private payday and collect on mainnet (two own wallets), and check on the explorer that only deposit and withdrawal amounts show. Real money: the owner does this, never an assistant.
+2. **Ask Fairblock** (section 9 still applies): why the 4663 owner is a single wallet, whether a multisig and timelock are planned, who runs the operator, the fee config, and source verification on Blockscout.
+3. Legal review of private salaries (section 8).
 
 ---
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_RPC_URL, contentSecurityPolicy, defaultRpcUrl, explorerApi, originOf, securityHeaders } from "./security-headers.ts";
+import { DEFAULT_RPC_URL, contentSecurityPolicy, defaultRpcUrl, explorerApi, originOf, privatePayOn, securityHeaders } from "./security-headers.ts";
 import { DEFAULT_RPC_URL as NETWORK_DEFAULT_RPC_URL, EXPLORER } from "./network.ts";
 import { TV_EMBED_ORIGIN } from "./charts.ts";
 import nextConfigFor from "../next.config.ts";
@@ -16,10 +16,10 @@ test("production headers block framing, sniffing and outside scripts", () => {
   assert.match(csp, /frame-ancestors 'none'/);
   assert.match(csp, /object-src 'none'/);
   assert.match(csp, /base-uri 'self'/);
-  // Only our own scripts: no third-party script origin (audit W-06), and no WebAssembly now that
-  // Fairblock private pay is off. TradingView charts are a sandboxed frame of its own chart page only.
-  assert.match(csp, /script-src 'self' 'unsafe-inline'(;|$)/);
-  assert.doesNotMatch(csp, /wasm-unsafe-eval|fairblock/);
+  // Only our own scripts: no third-party script origin (audit W-06). Mainnet runs private payroll
+  // (Fairblock), so WebAssembly may run, from our own bundle only. TradingView charts are a sandboxed
+  // frame of its own chart page only.
+  assert.match(csp, /script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'(;|$)/);
   assert.doesNotMatch(csp, /tradingview-widget/);
   assert.match(csp, /frame-src https:\/\/s\.tradingview\.com(;|$)/);
   assert.doesNotMatch(csp, /(script|connect|img)-src[^;]*tradingview/);
@@ -34,10 +34,10 @@ test("production headers block framing, sniffing and outside scripts", () => {
 test("the browser may reach the Robinhood Chain RPC and Blockscout, including a custom RPC", () => {
   assert.match(
     contentSecurityPolicy(prod),
-    /connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/robinhoodchain\.blockscout\.com(;|$)/,
+    /connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/robinhoodchain\.blockscout\.com https:\/\/stabletrust-backend-api\.fairblock\.network https:\/\/api-mainnet\.fairblock\.network(;|$)/,
   );
   const custom = contentSecurityPolicy({ isDev: false, rpcUrl: "https://robinhood-mainnet.g.alchemy.com/v2/secret?key=1" });
-  assert.match(custom, /connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/robinhoodchain\.blockscout\.com https:\/\/robinhood-mainnet\.g\.alchemy\.com;/);
+  assert.match(custom, /connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/robinhoodchain\.blockscout\.com [^;]*https:\/\/robinhood-mainnet\.g\.alchemy\.com;/);
   // A key in the RPC path or query never ends up in the header.
   assert.doesNotMatch(custom, /secret|key=1/);
   for (const old of [/base\.org/, /sepolia/, /basescan/, /base\.blockscout/]) assert.doesNotMatch(custom, old);
@@ -77,4 +77,17 @@ test("next.config.ts sends the headers on every route", async () => {
   for (const k of ["Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy"]) {
     assert.ok(keys.includes(k), `${k} is set`);
   }
+});
+
+test("Fairblock (private payroll) is allowed on mainnet builds only", () => {
+  const main = contentSecurityPolicy({ ...prod, network: "robinhood" });
+  assert.match(main, /'wasm-unsafe-eval'/);
+  assert.match(main, /connect-src [^;]*https:\/\/stabletrust-backend-api\.fairblock\.network/);
+  assert.ok(privatePayOn("robinhood"));
+  // Fairblock has no contract on Robinhood Chain testnet: no WebAssembly and no Fairblock hosts there.
+  const testnet = contentSecurityPolicy({ isDev: false, rpcUrl: "https://rpc.testnet.chain.robinhood.com", network: "robinhood-testnet" });
+  assert.doesNotMatch(testnet, /wasm-unsafe-eval|fairblock/);
+  assert.equal(privatePayOn("robinhood-testnet"), false);
+  // Never a wildcard for Fairblock.
+  assert.doesNotMatch(main, /fairblock[^ ;]*\*/);
 });

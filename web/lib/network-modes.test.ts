@@ -108,7 +108,11 @@ test("security headers: the CSP allows the selected network's RPC and explorer o
   assert.match(testnet, /connect-src 'self' https:\/\/rpc\.testnet\.chain\.robinhood\.com https:\/\/explorer\.testnet\.chain\.robinhood\.com(;|$)/);
   assert.doesNotMatch(testnet, /rpc\.mainnet|robinhoodchain\.blockscout/);
   const mainnet = contentSecurityPolicy({ isDev: false, rpcUrl: NETWORKS.robinhood.rpcUrl, network: "robinhood" });
-  assert.match(mainnet, /connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/robinhoodchain\.blockscout\.com(;|$)/);
+  // Plus Fairblock's two services: private payroll runs on mainnet only (lib/fairblock.ts).
+  assert.match(
+    mainnet,
+    /connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/robinhoodchain\.blockscout\.com https:\/\/stabletrust-backend-api\.fairblock\.network https:\/\/api-mainnet\.fairblock\.network(;|$)/,
+  );
   assert.doesNotMatch(mainnet, /testnet/);
 });
 

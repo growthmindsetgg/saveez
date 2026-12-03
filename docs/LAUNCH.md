@@ -350,7 +350,7 @@ On Vercel the visitor's country comes from Vercel's own `x-vercel-ip-country` he
 | `GEO_ALLOW_UNKNOWN` | Leave unset: an unknown country is then refused for buys, plans, borrowing, earning and gifts. Set `1` only on legal advice. |
 | `SUPABASE_JWT_SECRET` | Ignored in production. |
 
-Private pay has no switch: it is off in code on Robinhood Chain (Fairblock has no contract there).
+Private pay has no switch: it is on in code for Robinhood Chain mainnet (Fairblock's contract `0xe76F1D7501ee4617fa2Cdf166680810EDC7bF4E0`, in `web/lib/fairblock.ts`) and off on the testnet, where Fairblock has no contract. Before advertising it, the owner makes one small real private payment and collect (see docs/FAIRBLOCK-PRIVATE-PAYROLL.md, section 0a).
 
 **Preview (every non-`main` branch).** With `NEXT_PUBLIC_NETWORK` unset a preview builds for Robinhood Chain testnet (test money, see "Testnet mode"). If you ever set `NEXT_PUBLIC_NETWORK=robinhood` on Preview, it reads mainnet like production and anyone who signs a transaction there spends real money. Keep previews behind Vercel's Standard Protection (4.5) and give them no keeper and no production database:
 

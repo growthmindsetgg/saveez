@@ -6,6 +6,7 @@ import { Badge, Button, Card, Field, FillAmount, InfoTip, LabelTip, Notice, Row,
 import { PRIVATE_PAY_AVAILABLE, isCents, readyToReceive, recordsCsv, toCents, useLastPrivateStepAt, usePrivatePay, usePrivateRecords, type PrivateRecord, type PrivateStatus } from "@/lib/confidential";
 import { fmtUsdc, parseUsdc, shortAddr } from "@/lib/format";
 import { CASH, explorerTx } from "@/lib/network";
+import { BRAND } from "@/lib/brand";
 
 type Member = { wallet: string; name: string; salary: string };
 
@@ -41,7 +42,11 @@ export function privateBlockedReason(status: PrivateStatus | undefined, lastStep
  */
 export function PrivatePaySoon({ what }: { what?: string } = {}) {
   void what;
-  return <Notice>Private payroll is coming to mainnet with Fairblock. Until then, everyone is paid the normal way.</Notice>;
+  return (
+    <Notice>
+      Private payroll runs on Robinhood Chain mainnet with Fairblock. Fairblock has no contract on this test network, so here everyone is paid the normal way.
+    </Notice>
+  );
 }
 
 /**
@@ -129,7 +134,10 @@ function PrivateBalanceInner({ address, canAct, walletUsdc }: { address: string 
               Withdraw
             </Button>
           </div>
-          <p className="mt-2 text-caption text-muted">Whole cents only. Each step waits for Fairblock, usually about a minute.</p>
+          <p className="mt-2 text-caption text-muted">
+            Whole cents only. Each step waits for Fairblock, usually about a minute. This balance is held by Fairblock&apos;s contract, not your {BRAND.name} vault, and
+            Fairblock can pause it.
+          </p>
         </div>
       )}
       {pp.busy && (
@@ -170,8 +178,8 @@ export function PayNow({
   /** Pay all is the page's one primary button (default). False draws it as a secondary. */
   primary?: boolean;
 }) {
-  // Private pay is off on Robinhood Chain (lib/confidential.ts): no Fairblock reads run and everyone is
-  // paid the normal way from the treasury.
+  // Private pay runs only where Fairblock has a contract (lib/fairblock.ts: Robinhood Chain mainnet). Where
+  // it is off, no Fairblock reads run and everyone is paid the normal way from the treasury.
   const pp = usePrivatePay(PRIVATE_PAY_AVAILABLE ? address : undefined);
   const [progress, setProgress] = useState<{ done: number; note: string }>();
   // People the employer switched to normal pay although they could receive privately.
@@ -187,7 +195,9 @@ export function PayNow({
   const employerOn = status === "on";
   const lastStep = useLastPrivateStepAt(address, status === "processing");
   const blocked = privateBlockedReason(status, lastStep.data);
-  const isReady = (m: Member) => !!ready.data?.[m.wallet.toLowerCase()];
+  /** true: can receive privately; false: never turned on private pay; undefined: not known yet. */
+  const readiness = (m: Member): boolean | undefined => (ready.data ? ready.data[m.wallet.toLowerCase()] : undefined);
+  const isReady = (m: Member) => readiness(m) === true;
   const isPrivate = (m: Member) => employerOn && isReady(m) && !publicOverride[m.wallet.toLowerCase()];
   const amountOf = (m: Member) => parseUsdc(m.salary);
   const privateList = payable.filter(isPrivate);
@@ -203,13 +213,17 @@ export function PayNow({
   const privateSpendable = pp.balance?.spendable;
   const privateShort =
     privateList.length === 0 ? 0n : privateSpendable === undefined ? undefined : privateTotal > privateSpendable ? toCents(privateTotal - privateSpendable + 9_999n) : 0n;
-  const covered = treasuryShort === 0n && privateShort === 0n;
+  // Someone whose private pay could not be checked is never paid in public by default: Pay all waits
+  // until the check answers (or the employer switches private pay off for everyone).
+  const unknownList = PRIVATE_PAY_AVAILABLE && employerOn ? payable.filter((m) => readiness(m) === undefined) : [];
+  const covered = treasuryShort === 0n && privateShort === 0n && unknownList.length === 0;
   // Normal pay is one transaction. Fairblock takes one private payment at a time, each signed.
   const signatures = (normalList.length > 0 ? 1 : 0) + privateList.length;
 
   function reasonFor(m: Member, ok: boolean): string {
     if (!PRIVATE_PAY_AVAILABLE) return "Paid from your treasury";
     if (ready.isLoading) return "Checking private pay…";
+    if (readiness(m) === undefined) return "Could not check their private pay yet. Pay all waits so they are not paid in public";
     if (!ok) return "Paid the normal way: they have not turned on private pay in My pay yet";
     if (status === "off") return "Private pay ready: turn on yours to pay them privately";
     if (status === "confirming" || status === "processing") return "Private pay ready: waiting for your last private step to confirm";
@@ -297,6 +311,18 @@ export function PayNow({
         )}
       </div>
 
+      {unknownList.length > 0 && !ready.isLoading && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-sunken px-4 py-3">
+          <p className="max-w-md text-caption text-muted">
+            Could not check private pay for {unknownList.length} {unknownList.length === 1 ? "person" : "people"} (Fairblock did not answer, or their setup is still
+            confirming). Pay all waits, so nobody who chose privacy is paid in public.
+          </p>
+          <Button size="sm" variant="secondary" disabled={busy || ready.isFetching} onClick={() => ready.refetch()}>
+            Check again
+          </Button>
+        </div>
+      )}
+
       {(treasuryShort > 0n || privateShort !== 0n) && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-sunken px-4 py-3">
           <div className="max-w-md space-y-1 text-caption text-muted">
@@ -323,7 +349,12 @@ export function PayNow({
           </div>
         </div>
       )}
-      {privateList.length > 0 && <p className="mt-2 px-1 text-caption text-muted">Private pay hides amounts only. Wallet addresses still show.</p>}
+      {privateList.length > 0 && (
+        <p className="mt-2 px-1 text-caption text-muted">
+          Private pay hides amounts only. Wallet addresses still show. Private balances are held by Fairblock&apos;s contract, not your {BRAND.name} vault, and Fairblock
+          can pause it.
+        </p>
+      )}
       {unevenCents && <p className="mt-2 px-1 text-caption text-muted">Private amounts are rounded down to whole cents.</p>}
 
       <div className="mt-4 flex flex-wrap items-center gap-3">

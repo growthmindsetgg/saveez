@@ -29,7 +29,7 @@ App: https://saveez.app (placeholder domain: change it in `docs-site/build.mjs` 
 - **Themes and weekly research.** Themes suggest a split from fixed, published rules. A weekly AI research report on NVDA, AAPL, GOOGL and SPY, with every number sourced and a scorecard that is published once a reviewer has graded it.
 - **Chat assistant.** Ask in plain words; it prepares action cards that are simulated first and signed in your own wallet.
 - **Agent API and MCP.** `/agents`, `/mcp`, `/api/agent/<tool>`, `/openapi.json` and `/llms.txt` let AI agents read markets and portfolios and prepare unsigned transactions. They never hold keys, never sign and never broadcast. See [docs/AGENTS-API.md](docs/AGENTS-API.md).
-- **Private pay: switched off.** Fairblock's confidential transfers have no contract on Robinhood Chain, so private pay is off. The code is kept in case that changes.
+- **Private pay: Robinhood Chain mainnet only.** Fairblock runs its StableTrust confidential transfer contract on Robinhood Chain mainnet with USDG (`0xe76F1D7501ee4617fa2Cdf166680810EDC7bF4E0`), so mainnet builds can pay salaries privately. Fairblock has no contract on the testnet, so testnet builds pay everyone the normal way. Not tried with real money yet.
 
 ## Architecture
 
@@ -94,7 +94,7 @@ Addresses: `web/lib/deployments/robinhood.json` holds the Robinhood token, feed,
 | Buying | One fixed Uniswap v3 TOKEN/USDG pool per asset; one-time buys can also use the best checked route on Markets |
 | Prices | Chainlink feeds per token, frozen on weekends and holidays; prices older than 26 hours, or flagged by the token's `oraclePaused()`, are refused for recurring buys, the emergency rule and gift boxes |
 | Shortest payroll rhythm | 1 day |
-| Private pay | Off |
+| Private pay | Mainnet builds only (Fairblock); off on testnet |
 
 ## Quick start (PowerShell)
 

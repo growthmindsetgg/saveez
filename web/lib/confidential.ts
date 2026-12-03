@@ -4,12 +4,11 @@
  * Private pay through Fairblock StableTrust confidential transfers.
  * https://docs.fairblock.network/ct/get-started/architecture
  *
- * SWITCHED OFF ON ROBINHOOD CHAIN. Fairblock has no StableTrust contract on Robinhood Chain (4663), so
- * `PRIVATE_PAY_AVAILABLE` is false and no environment variable can turn it on. The code is kept, not
- * deleted, so the feature can come back if Fairblock deploys here: set FAIRBLOCK_ON_THIS_CHAIN to true
- * only after Fairblock publishes a contract for chain 4663 and a small real payment was tested.
+ * ON for Robinhood Chain mainnet (4663), where Fairblock runs a StableTrust contract with USDG enabled.
+ * OFF on the testnet (46630): Fairblock has no contract there. lib/fairblock.ts holds the addresses
+ * as code constants, so no environment variable can switch this on or point it elsewhere.
  *
- * How it worked: cash goes into Fairblock's contract; balances and amounts are then encrypted, and only the
+ * How it works: cash goes into Fairblock's contract; balances and amounts are then encrypted, and only the
  * owner can decrypt them in their own browser with keys made from one wallet signature. Addresses
  * stay visible. Fairblock's network (FairyRing) processes each step, which can take a few minutes.
  *
@@ -22,6 +21,7 @@ import { useWalletClient } from "wagmi";
 import type { ConfidentialTransferClient as Client } from "@fairblock/stabletrust";
 import type { Eip1193Provider } from "ethers";
 import { ADDR } from "./contracts";
+import { fairblockFor } from "./fairblock";
 import { CASH, CHAIN_ID, DEFAULT_RPC_URL, EXPLORER } from "./network";
 import { assertWalletChain, chainCheckedSigner } from "./walletChain";
 
@@ -31,15 +31,11 @@ import { assertWalletChain, chainCheckedSigner } from "./walletChain";
  */
 const RPC = DEFAULT_RPC_URL;
 
-/**
- * Does Fairblock run a StableTrust contract on this chain? No for Robinhood Chain (checked 2026-11-29).
- * A code constant on purpose: an environment variable must never be able to switch on a payment path
- * that has no contract behind it.
- */
-const FAIRBLOCK_ON_THIS_CHAIN = false as boolean;
+/** Fairblock's contract on this chain for this app's cash token, or undefined (lib/fairblock.ts). */
+const FAIRBLOCK = fairblockFor(CHAIN_ID, ADDR.usdc);
 
-/** Private pay is off on Robinhood Chain (see the top of this file). Pages hide it when false. */
-export const PRIVATE_PAY_AVAILABLE = FAIRBLOCK_ON_THIS_CHAIN;
+/** Private pay is on only where Fairblock runs (Robinhood Chain mainnet). Pages hide it when false. */
+export const PRIVATE_PAY_AVAILABLE = !!FAIRBLOCK;
 /** Public block explorer API (read only), used to tell when a private step was sent. */
 const EXPLORER_API = EXPLORER;
 
@@ -47,7 +43,9 @@ let clientPromise: Promise<Client> | undefined;
 /** One shared client: it caches each wallet's keys, so people sign once per visit. */
 function getClient(): Promise<Client> {
   if (!PRIVATE_PAY_AVAILABLE) return Promise.reject(new Error("Private pay is not available on this network yet."));
-  clientPromise ??= import("@fairblock/stabletrust").then((m) => new m.ConfidentialTransferClient(RPC, CHAIN_ID));
+  // The SDK's own chain table has no Robinhood Chain entry yet, so the contract is passed explicitly.
+  const contract = FAIRBLOCK!.contract;
+  clientPromise ??= import("@fairblock/stabletrust").then((m) => new m.ConfidentialTransferClient(RPC, contract, CHAIN_ID));
   return clientPromise;
 }
 
@@ -196,17 +194,21 @@ export async function withdrawQuote(amount: bigint) {
   return c.getWithdrawalFeeQuote(ADDR.usdc, amount);
 }
 
-/** Can each of these addresses receive private pay right now? */
-export async function readyToReceive(addresses: string[]): Promise<Record<string, boolean>> {
+/**
+ * Can each of these addresses receive private pay right now? true: ready; false: never turned on;
+ * undefined: unknown (the read failed) or still being confirmed. Undefined must never be treated as
+ * "pay them normally": the payday blocks instead, so nobody who chose privacy is paid in public.
+ */
+export async function readyToReceive(addresses: string[]): Promise<Record<string, boolean | undefined>> {
   const c = await getClient();
-  const out: Record<string, boolean> = {};
+  const out: Record<string, boolean | undefined> = {};
   await Promise.all(
     addresses.map(async (a) => {
       try {
         const info = await c.getAccountInfo(a);
-        out[a.toLowerCase()] = !!info.exists && !!info.finalized;
+        out[a.toLowerCase()] = !info.exists ? false : info.finalized ? true : undefined;
       } catch {
-        out[a.toLowerCase()] = false;
+        out[a.toLowerCase()] = undefined;
       }
     }),
   );
