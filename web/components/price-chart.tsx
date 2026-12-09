@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { TvFrame, type WidgetState } from "@/components/tradingview";
-import { Badge, Button, RealBadge, Segmented, Skeleton, TestDataBadge, cx } from "@/components/ui";
+import { Badge, Button, Segmented, Skeleton, TestDataBadge, cx } from "@/components/ui";
 import { DEFAULT_TIMEFRAME, NO_PUBLIC_CHART, TIMEFRAMES, tvEmbedUrl, tvSymbol, type ChartStyle } from "@/lib/charts";
 import type { Asset } from "@/lib/contracts";
 import { fmtPrice } from "@/lib/format";
@@ -45,7 +45,7 @@ function subscribeDark(onChange: () => void) {
 function marketWords(asset: Asset, symbol: string) {
   if (IS_TESTNET)
     return `Market price of ${symbol}, the listed share ${asset.realTicker}. On this test network, buys use a test price feed that can differ from this chart.`;
-  return `Live market price of ${symbol}, the listed share ${asset.name} tracks. The Robinhood token is priced on chain by its own Chainlink feed, which pauses when the stock market is closed.`;
+  return `Market price of the listed ${asset.name} share. Buys use the token's own Chainlink price, which pauses while the market is closed.`;
 }
 
 /** How the token itself is priced on chain, for the no-chart message. */
@@ -117,13 +117,12 @@ export function PriceChart({ asset, testnetPrice }: { asset: Asset; testnetPrice
           <h3 id="price-chart-title" className="text-subhead font-semibold text-ink">
             {asset.name} price
           </h3>
-          {IS_TESTNET ? (
+          {/* Mainnet needs no badge here: the caption under the chart says what it shows. */}
+          {IS_TESTNET && (
             <>
               <TestDataBadge />
               <Badge>Listed share price, not the test feed</Badge>
             </>
-          ) : (
-            <RealBadge>Real market price</RealBadge>
           )}
         </div>
         {IS_TESTNET && testnetPrice !== undefined && (
