@@ -19,7 +19,8 @@ import { LiveRefresh } from "./live-refresh";
 
 type Refresh = { intervalMs: number; updatedAt: number; fetching: boolean; onRefresh: () => void };
 
-const VALUE_TIP = "Estimated for your amount from live quotes, at the Chainlink price. Not guaranteed: the minimum you get is shown before you confirm.";
+const VALUE_TIP =
+  "Estimated for your amount from live quotes, valued at the Chainlink price. Not guaranteed: the minimum you get is shown before you confirm. The SaveEZ pool route buys straight into your vault.";
 
 function Monogram({ name, quiet }: { name: string; quiet?: boolean }) {
   return (
@@ -158,7 +159,10 @@ export function RoutePicker({
                     on ? "border-ink bg-surface ring-1 ring-ink" : "border-line bg-surface hover:border-line-strong",
                   )}
                 >
-                  <input type="radio" name={name} value={o.id} checked={on} onChange={() => onSelect(o.id)} className="sr-only" />
+                  <input type="radio" name={name} value={o.id} checked={on} onChange={() => onSelect(o.id)}
+                    aria-label={`${o.name}: estimated ${o.amountOut > 0n ? fmtTokens(o.amountOut, decimals, 6) : "unknown"} ${ticker}${o.best ? ", best return" : ""}`}
+                    className="sr-only"
+                  />
                   <CardBody
                     o={o}
                     ticker={ticker}
