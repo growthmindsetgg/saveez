@@ -11,7 +11,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useId, useState, type ReactNode } from "react";
 import { useViewer } from "@/components/providers";
 import { useAccountState } from "@/lib/useAccount";
-import { Badge, Button, Card, Field, FillAmount, Notice, PageHeader, ReviewPanel, Select, TxStatus, type ReviewItem } from "@/components/ui";
+import { Badge, Button, Card, Field, FillAmount, LabelTip, Notice, PageHeader, ReviewPanel, Select, TxStatus, type ReviewItem } from "@/components/ui";
 import { cardActionClass } from "@/components/styles";
 import { EMERGENCY_SLIPPAGE_BPS, MIN_EMERGENCY_SLIPPAGE_BPS, emergencyRuleCall, emergencySlippageError, withdrawCall } from "@/lib/actions";
 import { ADDR, ASSETS, BORROWABLE, CASH, SIP_FEE_BPS, assetByToken, feeLabel } from "@/lib/contracts";
@@ -378,8 +378,10 @@ function BorrowPageInner() {
             >
               {/* Two plain sentences visible, the details in the tips (audit BR-8). */}
               <p className="max-w-prose text-small text-ink-soft">
-                If one loan&apos;s health drops to your threshold, this share of your next salary buys more of that stock as collateral. If the price is old or too
-                far off, you get the cash instead.
+                <LabelTip
+                  label="If one loan's health drops to your threshold, this share of your next salary buys more of that stock as collateral."
+                  tip="If the price is old or too far off, you get the cash instead."
+                />
               </p>
               {rule && ruleAsset && (
                 <p className="mt-3 rounded-md bg-sunken px-3 py-2 text-caption text-ink-soft">
