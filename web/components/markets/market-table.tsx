@@ -336,11 +336,6 @@ export function MarketTable() {
           {data && <span className="tabular-nums text-muted">{counts.sip}</span>}
         </Chip>
         {data && (
-          <p className="text-small text-muted">
-            <span className="tabular-nums">{counts.all}</span> Robinhood tokens on {CHAIN_LABEL}, <span className="tabular-nums">{counts.etf}</span> of them ETFs.
-          </p>
-        )}
-        {data && (
           <div className="ml-auto">
             <LiveRefresh intervalMs={LIST_REFRESH_MS} updatedAt={dataUpdatedAt} fetching={isFetching} onRefresh={() => void refetch()} />
           </div>

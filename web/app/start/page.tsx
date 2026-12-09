@@ -528,7 +528,7 @@ export default function StartPage() {
             {!database ? (
               <div className="mt-4">
                 <Notice>
-                  The {BRAND.name} account database is not connected on this site yet, so your business details are saved on this device only. Payroll itself runs on chain and works the same.
+                  Your business details are saved on this device only. Payroll itself runs on chain and works the same.
                 </Notice>
               </div>
             ) : !session.signedIn ? (

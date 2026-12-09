@@ -12,7 +12,7 @@ import { Badge, Button, Card, Empty, KpiTile, Notice, PageHeader, Skeleton, Test
 import { ConnectButton } from "@/components/wallet/connect-button";
 import type { GameInput } from "@/lib/game";
 import type { PointsMeta, WalletPoints } from "@/lib/points/api-types";
-import { NEEDS_DATABASE, NOT_STARTED, POINTS_DISCLAIMER, TESTNET_POINTS_NOTE } from "@/lib/points/copy";
+import { NOT_STARTED, POINTS_OFF, POINTS_DISCLAIMER, TESTNET_POINTS_NOTE } from "@/lib/points/copy";
 import { MAX_ACTIONS_PER_CATEGORY } from "@/lib/points/rules";
 import { badgeBoard, progressText, type BoardBadge } from "@/lib/rewards/badges";
 import { weekCountdown, weeklyQuests, type Quest } from "@/lib/rewards/quests";
@@ -144,7 +144,7 @@ function WeekTile({ state, w, meta, now }: { state: WeekState; w: WalletPoints |
             {left ? `${left}.` : "Updated daily."}
           </span>
         ) : state === "off" ? (
-          <span className="block">Points need the account database.</span>
+          <span className="block">Not switched on yet.</span>
         ) : state === "error" ? (
           <span className="block">We could not read your points. This is not a zero.</span>
         ) : state === "none" ? (
@@ -409,7 +409,7 @@ function QuestRow({ q }: { q: Quest }) {
 function questNote(state: WeekState) {
   if (state === "ready") return `Updated daily, so a new action can take up to a day to show. Each kind of action counts up to ${MAX_ACTIONS_PER_CATEGORY} times a week.`;
   if (state === "none") return "Connect your wallet to see your progress.";
-  if (state === "off") return NEEDS_DATABASE;
+  if (state === "off") return "Your progress shows here once points are switched on.";
   if (state === "not-started") return "Progress shows once points start counting.";
   if (state === "error") return "Your progress is not available right now. Try again in a moment.";
   return "Loading your progress.";
@@ -596,9 +596,9 @@ export function RewardsHub() {
         <Leaderboards meta={meta} address={address} />
       ) : weekState !== "loading" ? (
         <Card title="Leaderboard">
-          <Empty title={weekState === "off" ? "Leaderboards need the account database" : weekState === "not-started" ? "Points have not started yet" : "The leaderboard is not available right now"}>
+          <Empty title={weekState === "off" ? "No leaderboard yet" : weekState === "not-started" ? "Points have not started yet" : "The leaderboard is not available right now"}>
             {weekState === "off"
-              ? NEEDS_DATABASE
+              ? POINTS_OFF
               : weekState === "not-started"
                 ? NOT_STARTED(meta?.firstEpochStartsAt ? `${LONG_FMT.format(new Date(meta.firstEpochStartsAt))} at 00:00 UTC` : null)
                 : "Try again in a moment."}

@@ -91,9 +91,7 @@ function MoodCard({ picked }: { picked: string[] }) {
               <div className="flex items-baseline justify-between gap-2 text-small">
                 <span className="font-medium">{t.name}</span>
                 {covered ? (
-                  <span>
-                    {moodWord(m)} <span className="tabular-nums text-muted">{m.toFixed(2)}</span>
-                  </span>
+                  <span>{moodWord(m)}</span>
                 ) : (
                   <span className="text-caption text-muted">Not in this snapshot</span>
                 )}
@@ -394,7 +392,6 @@ function ThemePicker({ picked, toggle }: { picked: string[]; toggle: (id: string
     <div className="grid gap-3 sm:grid-cols-2">
       {THEMES.map((t) => {
         const on = picked.includes(t.id);
-        const preview = t.tickers.filter((x) => !AVAILABLE.includes(x));
         return (
           <button
             key={t.id}
@@ -441,20 +438,16 @@ function ThemePicker({ picked, toggle }: { picked: string[]; toggle: (id: string
                 );
               })}
             </ul>
-            {preview.length > 0 && (
-              <p className="mt-2 text-caption text-muted">
-                Preview only, cannot be added to a plan: {preview.map((x) => `${assetOf(x)?.name ?? x} (${x})`).join(", ")}.
-              </p>
-            )}
           </button>
         );
       })}
-      {COMING_SOON.map((name) => (
-        <div key={name} className="rounded-lg border border-dashed border-line-strong p-4 text-left" aria-disabled>
-          <div className="text-subhead font-medium text-muted">{name}</div>
-          <p className="mt-1 text-small text-muted">Coming when these tokens can be added to a vault.</p>
+      {/* One card for every theme still to come, instead of one empty card each. */}
+      {COMING_SOON.length > 0 && (
+        <div className="rounded-lg border border-dashed border-line-strong p-4 text-left" aria-disabled>
+          <div className="text-subhead font-medium text-muted">More themes coming</div>
+          <p className="mt-1 text-small text-muted">{COMING_SOON.join(", ")}. They open once these tokens can go in a vault.</p>
         </div>
-      ))}
+      )}
     </div>
   );
 }
@@ -771,14 +764,17 @@ export default function ThemesPage() {
                     <span className="shrink-0 tabular-nums">{fmtPct(legs.bps[i])} of each salary</span>
                   </li>
                 ))}
-                <li className="flex min-h-11 items-center justify-between gap-3 py-1.5">
+              </ul>
+              {/* With no assets in the split the review below is hidden, so say where the salary goes here. */}
+              {legAssets.length === 0 && (
+                <p className="mt-4 flex min-h-11 items-center justify-between gap-3 text-small">
                   <span className="flex items-center gap-2.5">
                     <AssetIcon icon={CASH.symbol} size={20} />
                     Paid to you as {CASH.symbol}
                   </span>
                   <span className="tabular-nums">{fmtPct(legs.cashBps)}</span>
-                </li>
-              </ul>
+                </p>
+              )}
               {legs.dropped.length > 0 && <p className="mt-2 text-caption text-muted">Left out (max 6 assets): {legs.dropped.join(", ")}</p>}
               {legAssets.length > 0 && <ReviewPanel className="mt-4" items={salaryItems} note="Replaces your current payday plan. Each payday buy passes an on-chain price check." />}
               <Button className="mt-4" disabled={!viewer.canAct || geoBlocked || legAssets.length === 0 || samePlan || anyBusy} onClick={savePaydayPlan}>

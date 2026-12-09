@@ -164,12 +164,8 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
   const checkedToday = attendance.data?.mine.includes(attendance.data.today) ?? false;
   const uid = account.me?.profile.uid ?? names.idOf(wallet);
 
-  if (!session.configured)
-    return (
-      <Card title="Your account">
-        <p className="text-small text-muted">Sign-in is not available right now. Your money does not depend on it.</p>
-      </Card>
-    );
+  // Without sign-in on this site the card has nothing to offer, so it is left out (declutter).
+  if (!session.configured) return null;
 
   async function save() {
     setSaving(true);
@@ -809,14 +805,20 @@ export default function DashboardPage() {
                 {p.reservedFees > 0n && ` Not counted: $${fmtUsdc(p.reservedFees)} the vault holds for SaveEZ fees that could not be sent. Only the fee address can collect it, and only for itself.`}
               </InfoTip>
             </span>
-            <span className="hidden h-4 w-px bg-line sm:block" aria-hidden />
-            <span className="hidden sm:inline">
-              Earning on idle {CASH.symbol}: {p.earning > 0n ? <span className="text-grow">On</span> : "Off"}
-            </span>
-            {p.earning === 0n && viewer.canAct && (
-              <Link href="/invest" className="hidden font-medium text-brand-ink hover:underline sm:inline">
-                Turn on
-              </Link>
+            {/* Without a loan the "Cash in your vault" tile above already says whether idle cash earns; with a
+                loan that tile shows the loan instead, so the line comes back here. */}
+            {hasLoan && (
+              <>
+                <span className="hidden h-4 w-px bg-line sm:block" aria-hidden />
+                <span className="hidden sm:inline">
+                  Earning on idle {CASH.symbol}: {p.earning > 0n ? <span className="text-grow">On</span> : "Off"}
+                </span>
+                {p.earning === 0n && viewer.canAct && (
+                  <Link href="/invest" className="hidden font-medium text-brand-ink hover:underline sm:inline">
+                    Turn on
+                  </Link>
+                )}
+              </>
             )}
           </div>
         </div>

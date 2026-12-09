@@ -59,7 +59,8 @@ function FullNotices() {
 /**
  * The one footer line on every page (red audit N-01): a short jurisdiction phrase, a "Full notices"
  * button that opens the full text in a native modal dialog (focus stays inside, Escape closes, focus
- * returns to the button), the build id (so a screenshot can be matched to a deployment) and the admin dot.
+ * returns to the button), the admin dot. The build id (so a screenshot can be matched to a deployment) sits at the foot of the
+ * notices dialog, off the main surface.
  * Left aligned from sm up, so the floating Ask button never sits on top of it.
  */
 export function SiteNotices({ className = "" }: { className?: string }) {
@@ -79,9 +80,6 @@ export function SiteNotices({ className = "" }: { className?: string }) {
         </button>
       </p>
       <span className="flex shrink-0 items-center gap-2">
-        <span className="font-mono text-[11px] text-muted" translate="no" title="Build of this site">
-          Build {BUILD_ID}
-        </span>
         <AdminDot />
       </span>
 
@@ -113,10 +111,13 @@ export function SiteNotices({ className = "" }: { className?: string }) {
           <div className="mt-3">
             <FullNotices />
           </div>
-          <form method="dialog" className="mt-5">
+          <form method="dialog" className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <button type="submit" className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
               Close
             </button>
+            <span className="font-mono text-[11px] text-muted" translate="no" title="Build of this site">
+              Build {BUILD_ID}
+            </span>
           </form>
         </div>
       </dialog>

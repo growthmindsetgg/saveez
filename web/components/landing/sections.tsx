@@ -176,14 +176,12 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
   const items = [
     {
       term: "Recurring buys",
-      text: "Go through one deep Uniswap pool for each asset, chosen when SaveEZ was deployed. A buy is refused if its price is off from the Chainlink price, or if that price is stale or paused.",
+      text: "Go through one deep Uniswap pool per asset. A buy is refused if its price is off from the Chainlink price, or that price is stale or paused.",
     },
-    {
-      term: "One-time buys on Markets",
-      text: MARKETS_BUY_ENABLED
-        ? "Compare venues on Robinhood Chain and take the best checked route. You see the quote before you confirm."
-        : "Will compare venues on Robinhood Chain for the best checked route. Buying on Markets is not switched on yet; for now Markets shows prices only.",
-    },
+    // Shown only once Markets buying is switched on: a feature that is not live yet is not worth a paragraph.
+    ...(MARKETS_BUY_ENABLED
+      ? [{ term: "One-time buys on Markets", text: "Compare venues on Robinhood Chain and take the best checked route. You see the quote before you confirm." }]
+      : []),
     {
       term: "Your limit",
       text: "Every plan has a max price drop. If the price you would get is worse than that, the buy does not happen and your money stays put.",
@@ -197,7 +195,7 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
             id="price-title"
             eyebrow="Prices"
             title="Fair prices, checked on recurring buys"
-            lead="Recurring buys, sales and gift openings are checked against the Chainlink price before they go through. A bad fill is refused, not filled. A one-time buy uses the minimum price shown in the app, set from the quote."
+            lead="Recurring buys, sales and gift openings are checked against the Chainlink price first. A bad fill is refused."
           />
           {IS_TESTNET && (
             <p className="mt-5 text-small text-muted">
@@ -275,7 +273,7 @@ function VaultDiagram() {
 export function VaultSection({ recurringFee }: { recurringFee: string }) {
   const items = [
     { term: "One vault per person", text: "Your stock and cash in your vault are never mixed with anyone else's. Each person gets their own vault." },
-    { term: "No admin can take your money", text: "No admin or owner function can take money out of your vault. Not even ours. Buys and sales you switch on can run on schedule without a new signature, and only within the limits you set." },
+    { term: "No admin can take your money", text: "Not even ours. Buys and sales you switch on run on schedule without a new signature, only within the limits you set." },
     {
       term: "Small fees, fixed for good",
       text: `Recurring buys cost ${recurringFee}. One-time buys are free. Fees are set when the contracts are deployed, capped at 0.2% in the code and can never be raised. The fee on a payday plan comes out of the share you choose to invest, never from the rest of your pay.`,
@@ -303,7 +301,7 @@ export function VaultSection({ recurringFee }: { recurringFee: string }) {
     <Wrap id="trust-title" anchor="safety" className="band-surface">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
         <div>
-          <SectionHead id="trust-title" eyebrow="Safety" title="No admin function can move your money" lead="Your vault, only you control. Built so that SaveEZ can't move your money. Here is how." />
+          <SectionHead id="trust-title" eyebrow="Safety" title="No admin function can move your money" lead="Only your wallet controls your vault." />
           <VaultDiagram />
           <div className="mt-6 space-y-2 text-small text-muted">
             <p>Not investment advice. Prices can fall and you can lose money.</p>

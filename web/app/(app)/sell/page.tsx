@@ -566,7 +566,8 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
       </details>
 
       <p className="text-caption text-muted">
-        Selling is free: {BRAND.name} takes no fee. The exchange keeps its own pool fee, which the minimum already counts. Want your tokens instead?{" "}
+        {/* "No fee" is already in the Fee row of the review; this keeps only the pool fee note and the exit. */}
+        The exchange keeps its own pool fee, which the minimum already counts. Want your tokens instead?{" "}
         <Link href="/borrow" className="hit font-medium text-brand-ink underline-offset-4 hover:underline">
           Withdraw on Borrow
         </Link>

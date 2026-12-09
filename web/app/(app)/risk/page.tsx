@@ -17,7 +17,6 @@ import {
   LabelTip,
   Notice,
   PageHeader,
-  RealBadge,
   TestDataBadge,
   Row,
   Stat,
@@ -320,7 +319,7 @@ function RiskPageInner() {
         </Folded>
 
         {/* Testnet honesty (audit BR-1): the markets there are test markets, so never "Real". */}
-        <Folded title="Market" badge={IS_TESTNET ? <TestDataBadge /> : <RealBadge>Real Morpho contracts</RealBadge>}>
+        <Folded title="Market" badge={IS_TESTNET ? <TestDataBadge /> : undefined}>
           <p className="pb-2 text-caption text-muted">
             Your vault borrows directly from this Morpho market. Its oracle reads the token&apos;s {PRICE_SOURCE}.
             {IS_TESTNET ? " On the test network this is a test market with test money." : ""}

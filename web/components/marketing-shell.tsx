@@ -35,7 +35,6 @@ const FOOTER_LINKS: { href: string; label: string; plain?: boolean }[] = [
   { href: "/#faq", label: "Questions" },
   { href: "/agents", label: "For AI agents" },
   { href: "/xp", label: "How XP works" },
-  { href: "/llms.txt", label: "llms.txt", plain: true },
 ];
 
 /** The SaveEZ wordmark: the mark (ink tile in light, chartreuse tile in dark) and the name in Hanken Grotesk 700. */

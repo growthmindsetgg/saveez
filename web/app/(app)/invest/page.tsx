@@ -660,7 +660,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
               />
               <Segmented label="How often" value={interval} onChange={setIntervalDays} options={intervalOptions} />
               <Segmented
-                label="Day (around 11:00 am New York)"
+                label="Day"
                 compact
                 value={slotDay}
                 onChange={setSlotPicked}
@@ -946,15 +946,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
         </div>
       </details>
 
-      {/* Markets is for comparing prices, so it sits at the end, out of the buy flow (audit IN-3). */}
-      <p className="text-small text-muted">
-        {IS_TESTNET
-          ? `Want to compare? See live mainnet prices for ${asset.realTicker} on Markets (for comparison only).`
-          : `Compare prices for ${asset.symbol} across ${NETWORK_NAME} venues on Markets.`}{" "}
-        <Link href="/markets" className="hit font-semibold text-brand-ink underline underline-offset-4">
-          Open Markets
-        </Link>
-      </p>
+      {/* The old "Compare prices on Markets" line is gone (declutter): Markets is one click away in the sidebar. */}
     </>
   );
 }
