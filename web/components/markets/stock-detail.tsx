@@ -7,7 +7,7 @@ import { Badge, Button, Card, LabelTip, Notice, Stat, buttonClass, cx } from "@/
 import { cardActionClass } from "@/components/styles";
 import { fetchMarket } from "./api";
 import { BuyPanel } from "./buy-panel";
-import { BuyOffNotice, Change, ImpactValue, LiquidityMeter, Premium, Sources, TierBadge } from "./bits";
+import { BuyOffNotice, Change, ImpactValue, LiquidityMeter, Premium, SourcesTip, TierBadge } from "./bits";
 import { DETAIL_GRID, DetailBodySkeleton, DetailHeader, HERO_CARD, HERO_STATS, LeadSkeleton, SUMMARY_ROW, VENUE_ROW } from "./detail-skeleton";
 import { CHAIN_LABEL, MARKET_CLOSED_NOTE, NONE, fmtCount, fmtGasUsd, fmtSignedPct, fmtTokens, fmtUsd, fmtUsdShort, isSipTier, marketToken, rankRouters, rateLabel, tierTip } from "./format";
 import { LiveRefresh } from "./live-refresh";
@@ -109,8 +109,7 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
       {sip && asset ? (
         <div className="space-y-4">
           <p className="text-small text-ink-soft">
-            Buy a fixed amount on a schedule. Each buy goes into your own vault, which only you control.
-            {t.borrowUsable && " You can also borrow against it later instead of selling."}
+            Buy a fixed amount on a schedule, into a vault only you control.
           </p>
           {IS_TESTNET && (
             <p className="text-small text-muted">
@@ -121,7 +120,7 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
             Start a SIP
           </Link>
           <p className="text-caption text-muted">
-            {SIP_FEE_BPS > 0n ? `SIP fee ${feeLabel(SIP_FEE_BPS)} of each recurring buy. ` : ""}You choose {asset.symbol} on the Invest page. Not investment advice.
+            {SIP_FEE_BPS > 0n ? `SIP fee ${feeLabel(SIP_FEE_BPS)} of each recurring buy. ` : ""}Not investment advice.
           </p>
         </div>
       ) : sip ? (
@@ -137,11 +136,13 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
         </p>
       ) : (
         <div className="space-y-2 text-small text-ink-soft">
-          <p className="font-medium text-ink">Not available for SIPs.</p>
-          <p>{tierTip(t.tier, t.borrowUsable)}</p>
-          <p className="text-muted">
-            SaveEZ only runs recurring buys where it can check every buy against a Chainlink price and a deep pool, so a buy never fills at a bad price while you are away.
+          <p className="font-medium text-ink">
+            <LabelTip
+              label="Not available for SIPs."
+              tip="SaveEZ only runs recurring buys where it can check every buy against a Chainlink price and a deep pool, so a buy never fills at a bad price while you are away."
+            />
           </p>
+          <p>{tierTip(t.tier, t.borrowUsable)}</p>
         </div>
       )}
     </Card>
@@ -274,8 +275,7 @@ function TokenFacts({ m }: { m: StockAggregate }) {
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-3 text-small">
         <dt className="text-muted">Tier</dt>
         <dd>
-          <TierBadge tier={t.tier} borrowUsable={t.borrowUsable} />
-          <span className="mt-1 block text-caption text-muted">{tierTip(t.tier, t.borrowUsable)}</span>
+          <TierBadge tier={t.tier} borrowUsable={t.borrowUsable} withTip />
         </dd>
         <dt className="text-muted">Contract</dt>
         <dd>
@@ -344,20 +344,20 @@ function Detail({ m, buyEnabled, refresh }: { m: StockAggregate; buyEnabled: boo
         </div>
       </div>
 
-      <div className="space-y-2">
-        <Sources lines={m.sources} />
-        <p className="text-caption text-muted">
-          Data sources:{" "}
-          {m.providers.map((p, i) => (
-            <span key={p.id}>
-              {i > 0 && ", "}
-              {p.name} ({p.state === "live" ? "on" : p.state === "needs-key" ? "needs key" : p.state === "error" ? "unavailable" : "off"})
-            </span>
-          ))}
-          . Updated <span className="tabular-nums">{new Date(m.updatedAt).toLocaleTimeString()}</span>. Slippage from {m.sizesUsd[0]?.toLocaleString("en-US")} to{" "}
-          {m.sizesUsd[m.sizesUsd.length - 1]?.toLocaleString("en-US")} USDG: <span className="tabular-nums">{fmtSignedPct(m.slippagePct)}</span>. Not investment advice.
-        </p>
-      </div>
+      {/* One line: the disclaimer stays visible; sources, providers and the size slippage wait behind the (i). */}
+      <p className="text-caption text-muted">
+        Market data, not investment advice.{" "}
+        <SourcesTip
+          lines={[
+            ...m.sources,
+            `Data sources: ${m.providers
+              .map((p) => `${p.name} (${p.state === "live" ? "on" : p.state === "needs-key" ? "needs key" : p.state === "error" ? "unavailable" : "off"})`)
+              .join(", ")}`,
+            `Updated ${new Date(m.updatedAt).toLocaleTimeString()}`,
+            `Slippage from ${m.sizesUsd[0]?.toLocaleString("en-US")} to ${m.sizesUsd[m.sizesUsd.length - 1]?.toLocaleString("en-US")} USDG: ${fmtSignedPct(m.slippagePct)}`,
+          ]}
+        />
+      </p>
     </div>
   );
 }
