@@ -250,7 +250,7 @@ function BusinessHeader({ canAct, editing, setEditing, primary }: { canAct: bool
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 max-w-[60ch]">
             <h2 className="text-subhead font-semibold text-ink">Register your business</h2>
-            <p className="mt-1 text-small text-muted">A name, country and short description. Your team sees the name instead of a wallet address. No documents needed.</p>
+            <p className="mt-1 text-small text-muted">Your team sees your business name instead of a wallet address. No documents needed.</p>
           </div>
           <Button variant={primary ? "primary" : "secondary"} disabled={!canAct} onClick={() => setEditing(true)}>
             Register business
@@ -693,9 +693,7 @@ export default function EmployerPage() {
       {/* Treasury */}
       <div id="treasury" className="scroll-mt-28">
         <Card title="Fund the treasury" tip="Pay, once or on a schedule, is paid only from here. Only this wallet can withdraw unused money, any time.">
-          <p className="-mt-2 text-caption text-muted">
-            The treasury holds <span className="figure text-ink">{fmtUsdc(me ? p.employerBalance : 0n)} {CASH.symbol}</span>. {coverText}
-          </p>
+          {/* The balance and what it covers live in the Treasury tile above, so they are not repeated here. */}
 
           {treasuryShortfall > 0n && (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-warn-soft px-3.5 py-3">
