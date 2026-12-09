@@ -326,11 +326,6 @@ export function MarketTable() {
           Ready for a SIP
           {data && <span className="tabular-nums text-muted">{counts.sip}</span>}
         </Chip>
-        {data && (
-          <p className="text-small text-muted">
-            <span className="tabular-nums">{counts.all}</span> Robinhood tokens on {CHAIN_LABEL}, <span className="tabular-nums">{counts.etf}</span> of them ETFs.
-          </p>
-        )}
       </div>
       {closed && (
         <p className="flex items-start gap-2 text-small text-muted">
