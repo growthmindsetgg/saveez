@@ -33,13 +33,13 @@ export function Change({ pct, className = "" }: { pct: number | null | undefined
 }
 
 /** Price impact of a buy against the DEX price. "Snapshot" marks the recorded value from the asset list. */
-export function ImpactValue({ impact, className = "" }: { impact: Impact | undefined; className?: string }) {
+export function ImpactValue({ impact, className = "", quiet = false }: { impact: Impact | undefined; className?: string; /** Hide the visible "snapshot" word (the column's (i) says it once). */ quiet?: boolean }) {
   if (!impact) return <span className={cx("text-muted", className)}>{NONE}</span>;
   return (
     <span className={cx("tabular-nums font-medium", TONE_TEXT[impactTone(impact)], className)}>
       {fmtSignedPct(impact.pct)}
       {impact.source === "snapshot" && (
-        <span className="ml-1 text-caption font-medium text-muted">
+        <span className={quiet ? "sr-only" : "ml-1 text-caption font-medium text-muted"}>
           snapshot<span className="sr-only">: a recorded on-chain quote from the SaveEZ asset list, not live</span>
         </span>
       )}
@@ -107,6 +107,12 @@ export function BuyOffNotice() {
 }
 
 /** Attribution lines, required wherever a price or route is shown. */
+/** The same source lines, behind an (i) after a short label. */
+export function SourcesTip({ lines, label = "Sources" }: { lines: string[]; label?: string }) {
+  if (!lines.length) return null;
+  return <InfoTip label={label}>{lines.join(" · ")}</InfoTip>;
+}
+
 export function Sources({ lines }: { lines: string[] }) {
   if (!lines.length) return null;
   return (
