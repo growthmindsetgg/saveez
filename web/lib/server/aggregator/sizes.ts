@@ -1,7 +1,7 @@
 /**
  * Trade sizes (USD of USDG) for venue quotes. Caller-chosen sizes are snapped to this ladder before they
  * reach a cache key or a router (security audit A-04), so callers cannot invent new cache keys: at
- * most 13 sizes per token exist, each cached 30 seconds. No imports, so the agent tools can use it
+ * most 13 sizes per token exist, each cached briefly (ttl.ts). No imports, so the agent tools can use it
  * to tell callers about the rounding.
  */
 

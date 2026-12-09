@@ -162,7 +162,8 @@ function QuoteCell({ q, decimals, ticker, best }: { q: RouterQuote | undefined; 
       <span className="text-caption tabular-nums text-muted">
         {fmtTokens(q.amountOut ?? "0", decimals, 4)} {ticker}
       </span>
-      {rate && <span className="whitespace-nowrap text-caption tabular-nums text-muted">{rate}</span>}
+      {/* From sm up (on phones the price and amount above say the same). Never no-wrap: that made the whole page scroll sideways at 375px. */}
+      {rate && <span className="hidden text-right text-caption tabular-nums text-muted sm:inline">{rate}</span>}
     </span>
   );
 }

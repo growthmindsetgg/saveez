@@ -1,5 +1,5 @@
 /**
- * Small TTL cache for public market data (30 to 60 seconds). Lives in memory per server instance,
+ * Small TTL cache for public market data (10 seconds to 5 minutes, see ttl.ts). Lives in memory per server instance,
  * and also in Upstash Redis when UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are set
  * (talked to over its REST API with fetch, so no extra package). Values must be JSON safe.
  *

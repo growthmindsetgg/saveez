@@ -37,24 +37,28 @@ export const LIST_CDN = { sMaxAge: 15, swr: 10 } as const;
  * A compare-only quote older than this is not shown as a price (it reads "Rate limited" until the
  * venue is asked again), so a quote kept for minutes to respect a free rate limit never sits next to
  * live ones or ranks as the best. Measured 2026-12-09 at the US open: a 5-minute-old keyless LI.FI
- * quote for NVDA was 1.2% away from live and would have shown as the best price.
+ * quote for NVDA was 1.2% away from live and would have shown as the best price. Equal to the fast
+ * TTL, so every price shown side by side was asked within the same few seconds (NVDA moved 0.25% in
+ * 9 seconds that morning, more than the spread between venues).
  */
-export const COMPARE_SHOWN_MAX_AGE_MS = 30_000;
+export const COMPARE_SHOWN_MAX_AGE_MS = FAST_QUOTE_TTL_MS;
 
-type KeyEnv ={ LIFI_API_KEY?: string; RELAY_API_KEY?: string };
+type KeyEnv = { LIFI_API_KEY?: string; RELAY_API_KEY?: string };
 
-/** Server cache lifetime of one compare-only venue's quote for one token and size. */
+/**
+ * Server cache lifetime of one compare-only venue's quote for one token and size. Venues that allow it
+ * refresh with the fast group; keyless LI.FI and Relay are asked less often and read "Rate limited"
+ * in between (COMPARE_SHOWN_MAX_AGE_MS).
+ */
 export function compareVenueTtlMs(id: RouterId, env: KeyEnv): number {
   switch (id) {
     case "lifi":
-      return env.LIFI_API_KEY ? 15_000 : 5 * 60_000;
+      return env.LIFI_API_KEY ? FAST_QUOTE_TTL_MS : 5 * 60_000;
     case "relay":
-      return env.RELAY_API_KEY ? 15_000 : 60_000;
-    case "openocean":
-      return 20_000;
+      return env.RELAY_API_KEY ? FAST_QUOTE_TTL_MS : 60_000;
     default:
-      // 0x and 1inch are only asked with a key; anything new starts conservative.
-      return 30_000;
+      // OpenOcean (no key), 0x and 1inch (asked only with a key).
+      return FAST_QUOTE_TTL_MS;
   }
 }
 

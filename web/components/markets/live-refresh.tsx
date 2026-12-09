@@ -28,7 +28,7 @@ export function LiveRefresh({ intervalMs, updatedAt, fetching, onRefresh, what =
       <svg aria-hidden viewBox="0 0 20 20" width="16" height="16" className={cx("shrink-0", fetching && "motion-safe:animate-spin-slow")}>
         <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="2" className="text-line-strong" />
         {fetching ? (
-          <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" pathLength={100} strokeDasharray="28 100" className="text-brand" />
+          <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" pathLength={100} strokeDasharray="28 100" className="text-brand-ink" />
         ) : (
           <circle
             key={updatedAt}
@@ -41,7 +41,7 @@ export function LiveRefresh({ intervalMs, updatedAt, fetching, onRefresh, what =
             strokeLinecap="round"
             pathLength={100}
             transform="rotate(-90 10 10)"
-            className="refresh-ring text-brand"
+            className="refresh-ring text-brand-ink"
             style={{ "--refresh-ms": `${intervalMs}ms` } as CSSProperties}
           />
         )}

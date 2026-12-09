@@ -220,8 +220,11 @@ test("refresh timing: the browser never refreshes faster than the server and CDN
   assert.ok(DETAIL_REFRESH_MS >= 15_000 && DETAIL_REFRESH_MS <= 30_000, "re-quote every 15 to 30 seconds");
   // LI.FI without a key: 75 quotes per two hours. One token and size asks at most 2 h / TTL times.
   assert.ok((2 * 3600_000) / compareVenueTtlMs("lifi", {}) <= 75 / 2, "keyless LI.FI: at most half its budget for one token and size");
-  assert.equal(compareVenueTtlMs("lifi", { LIFI_API_KEY: "k" }), 15_000);
+  assert.equal(compareVenueTtlMs("lifi", { LIFI_API_KEY: "k" }), FAST_QUOTE_TTL_MS);
   assert.ok(compareVenueTtlMs("relay", {}) > compareVenueTtlMs("relay", { RELAY_API_KEY: "k" }));
+  // Prices shown side by side were all asked within the same window.
+  assert.ok(COMPARE_SHOWN_MAX_AGE_MS <= FAST_QUOTE_TTL_MS);
+  for (const id of ["openocean", "0x", "1inch"] as const) assert.equal(compareVenueTtlMs(id, {}), FAST_QUOTE_TTL_MS, id);
   assert.equal(cacheControl(DETAIL_CDN)["Cache-Control"], "public, s-maxage=5, stale-while-revalidate=5");
 });
 
@@ -252,6 +255,18 @@ test("a compare-only quote kept for its rate limit is shown only while fresh, ne
   assert.equal(old.amountOut, undefined);
   assert.equal(bestQuote([old]), null);
   assert.equal(shownCompareQuote({ ...li, quotedAt: undefined }, t).ok, false, "no time, no price");
+  // A fresh KyberSwap quote against an older compare quote that is nominally better: the old one cannot win.
+  const kyber = publicQuoteOf(parseKyberQuote(kyberRoute, q1000));
+  const better = { ...li, amountOut: (BigInt(kyber.amountOut!) * 2n).toString(), quotedAt: new Date(t - 25_000).toISOString() };
+  assert.equal(bestQuote([kyber, shownCompareQuote(better, t)])?.router, "kyberswap");
+});
+
+test("quotedAt never reaches a reply", async () => {
+  _setDeps({ fetch: recordedFetch, readFeeds, quotePools: recordedPools, simulate: okSimulate, now: () => SUNDAY, allowBuild: true, useCache: true });
+  relayAnswers = true;
+  const m = await getStockAggregate("AAPL", [1000]);
+  assert.ok(!JSON.stringify(m).includes("quotedAt"));
+  assert.ok(m.sizes[0].quotes.some((q) => q.router === "lifi" && q.ok), "a just-asked compare quote is shown");
 });
 
 test("quote caching: the venues SaveEZ builds through and each compare-only venue are cached separately and shared", async () => {
