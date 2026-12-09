@@ -12,7 +12,7 @@ import { Badge, Button, Card, Empty, KpiTile, Notice, PageHeader, Skeleton, Test
 import { ConnectButton } from "@/components/wallet/connect-button";
 import type { GameInput } from "@/lib/game";
 import type { PointsMeta, WalletPoints } from "@/lib/points/api-types";
-import { NEEDS_DATABASE, NOT_STARTED, POINTS_DISCLAIMER, TESTNET_POINTS_NOTE } from "@/lib/points/copy";
+import { NOT_STARTED, POINTS_OFF, POINTS_DISCLAIMER, TESTNET_POINTS_NOTE } from "@/lib/points/copy";
 import { MAX_ACTIONS_PER_CATEGORY } from "@/lib/points/rules";
 import { badgeBoard, progressText, type BoardBadge } from "@/lib/rewards/badges";
 import { weekCountdown, weeklyQuests, type Quest } from "@/lib/rewards/quests";
@@ -598,7 +598,7 @@ export function RewardsHub() {
         <Card title="Leaderboard">
           <Empty title={weekState === "off" ? "No leaderboard yet" : weekState === "not-started" ? "Points have not started yet" : "The leaderboard is not available right now"}>
             {weekState === "off"
-              ? NEEDS_DATABASE
+              ? POINTS_OFF
               : weekState === "not-started"
                 ? NOT_STARTED(meta?.firstEpochStartsAt ? `${LONG_FMT.format(new Date(meta.firstEpochStartsAt))} at 00:00 UTC` : null)
                 : "Try again in a moment."}
