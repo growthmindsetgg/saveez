@@ -1039,31 +1039,20 @@ function DotCluster() {
 }
 
 /**
- * The one place for colour on the rail (full rail only): test funds on testnet, a pointer to Gifts on mainnet.
+ * The one place for colour on the rail (full rail only): test funds on testnet. On mainnet there is no
+ * promo card: it only repeated the Gifts link above it (declutter, December 2026).
  * Hidden on short screens (under 820px tall), so every page in the rail stays in view; on phones and
  * short screens the dashboard faucet card still holds the test funds.
  */
 function RailPromo() {
+  if (!IS_TESTNET) return null;
   return (
     <div
       className="finish-catch focus-on-ink relative mt-3 hidden overflow-hidden rounded-lg bg-rail-card p-3.5 xl:block [@media(max-height:820px)]:xl:hidden"
       style={{ backgroundImage: "radial-gradient(120% 80% at 100% 0%, var(--rail-glow), transparent 60%), var(--grain)", backgroundSize: "auto, 160px 160px" }}
     >
       <DotCluster />
-      {IS_TESTNET ? (
-        <RailTestFunds />
-      ) : (
-        <>
-          <p className="text-small font-medium text-rail-ink">Gift a stock</p>
-          <p className="mt-1 pr-10 text-caption text-rail-muted">Send a box of stock tokens to a friend. They open it in their own vault.</p>
-          <Link
-            href="/gifts"
-            className="press-flat mt-3 inline-flex h-8 items-center rounded-md border border-rail-line px-3 text-small font-medium text-rail-ink transition-colors hover:bg-rail-hover"
-          >
-            Open Gifts
-          </Link>
-        </>
-      )}
+      <RailTestFunds />
     </div>
   );
 }
