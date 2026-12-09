@@ -45,7 +45,7 @@ function subscribeDark(onChange: () => void) {
 function marketWords(asset: Asset, symbol: string) {
   if (IS_TESTNET)
     return `Market price of ${symbol}, the listed share ${asset.realTicker}. On this test network, buys use a test price feed that can differ from this chart.`;
-  return `Market price of the listed ${asset.name} share. Buys use the token's own Chainlink price, which pauses while the market is closed.`;
+  return `Market price of the listed ${asset.name} share. The token is priced by its own Chainlink feed, which pauses while the market is closed.`;
 }
 
 /** How the token itself is priced on chain, for the no-chart message. */

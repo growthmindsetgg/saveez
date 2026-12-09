@@ -120,6 +120,31 @@ const STEPS = [
   { title: "It runs on its own", text: "Each buy lands in your vault. Change or stop the plan whenever you like.", art: <PlanSnippet /> },
 ];
 
+/** Four plain facts under the hero. */
+const PROOF: { text: string; d: string }[] = [
+  { text: "Recurring buys checked against Chainlink", d: "M12 3.5 19.5 6.5v5.5c0 4.5-3.5 7.5-7.5 8.5-4-1-7.5-4-7.5-8.5V6.5zM9 12l2 2 4-4" },
+  { text: "One deep Uniswap pool per asset", d: "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" },
+  { text: "Your own vault contract", d: "M5 10.5h14V20H5zM8 10.5V7a4 4 0 0 1 8 0v3.5M12 14v2.5" },
+  { text: "Borrow on Morpho, no repayment date", d: "M3 9.5 12 4.5l9 5M5.5 11v6M10 11v6M14 11v6M18.5 11v6M3.5 20h17" },
+];
+
+export function ProofStrip() {
+  return (
+    <section aria-label="How SaveEZ keeps buys safe" className="px-4 sm:px-6 lg:px-8">
+      <ul className="mx-auto grid max-w-[1200px] grid-cols-1 gap-x-6 gap-y-3 border-y border-line py-6 sm:grid-cols-2 lg:grid-cols-4">
+        {PROOF.map((f) => (
+          <li key={f.text} className="flex items-center gap-2.5 text-small text-muted">
+            <svg aria-hidden viewBox="0 0 24 24" width="16" height="16" className="shrink-0 text-icon-quiet" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <path d={f.d} />
+            </svg>
+            {f.text}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function HowItWorks() {
   return (
     <Wrap id="how-title" anchor="how">

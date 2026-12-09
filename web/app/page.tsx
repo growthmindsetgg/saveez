@@ -1,6 +1,6 @@
 import { FaqJsonLd } from "@/components/agent/json-ld";
 import { Hero } from "@/components/landing/hero";
-import { BusinessSection, ClosingCta, FairPrices, Faq, HowItWorks, SectionHead, VaultSection } from "@/components/landing/sections";
+import { BusinessSection, ClosingCta, FairPrices, Faq, HowItWorks, ProofStrip, SectionHead, VaultSection } from "@/components/landing/sections";
 import { SipPlayground, type PlaygroundAsset } from "@/components/landing/sip-playground";
 import { MarketingShell } from "@/components/marketing-shell";
 import { ASSETS, SIP_FEE_BPS, feeLabel } from "@/lib/contracts";
@@ -14,14 +14,16 @@ const PLAYGROUND_ASSETS: PlaygroundAsset[] = PLAYGROUND_PICKS.map((icon) => ASSE
 const RECURRING_FEE = feeLabel(SIP_FEE_BPS);
 
 /**
- * The landing page, one short story (DIRECTION-V3 7.2): the hero ("the plan, running"), how it
- * works, the calculator, fair prices, the vault only you control, payday for teams,
+ * The landing page, one short story (DIRECTION-V3 7.2): the hero ("the plan, running"), four plain
+ * facts, how it works, the calculator, fair prices, the vault only you control, payday for teams,
  * questions and a closing call to action. Metadata and structured data come from the root layout.
  */
 export default function Home() {
   return (
     <MarketingShell>
       <Hero />
+
+      <ProofStrip />
 
       <HowItWorks />
 

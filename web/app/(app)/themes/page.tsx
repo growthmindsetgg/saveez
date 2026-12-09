@@ -765,6 +765,16 @@ export default function ThemesPage() {
                   </li>
                 ))}
               </ul>
+              {/* With no assets in the split the review below is hidden, so say where the salary goes here. */}
+              {legAssets.length === 0 && (
+                <p className="mt-4 flex min-h-11 items-center justify-between gap-3 text-small">
+                  <span className="flex items-center gap-2.5">
+                    <AssetIcon icon={CASH.symbol} size={20} />
+                    Paid to you as {CASH.symbol}
+                  </span>
+                  <span className="tabular-nums">{fmtPct(legs.cashBps)}</span>
+                </p>
+              )}
               {legs.dropped.length > 0 && <p className="mt-2 text-caption text-muted">Left out (max 6 assets): {legs.dropped.join(", ")}</p>}
               {legAssets.length > 0 && <ReviewPanel className="mt-4" items={salaryItems} note="Replaces your current payday plan. Each payday buy passes an on-chain price check." />}
               <Button className="mt-4" disabled={!viewer.canAct || geoBlocked || legAssets.length === 0 || samePlan || anyBusy} onClick={savePaydayPlan}>
