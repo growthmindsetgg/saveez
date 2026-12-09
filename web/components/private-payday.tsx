@@ -159,7 +159,7 @@ function PrivateBalanceInner({ address, canAct, walletUsdc }: { address: string 
       </div>
       <div className="mt-2 figure text-display-2">
         {!address ? (
-          <span className="text-muted">No wallet</span>
+          <span className="text-muted">-</span>
         ) : pp.status === "off" ? (
           <span className="text-muted">Off</span>
         ) : bal ? (
@@ -177,7 +177,7 @@ function PrivateBalanceInner({ address, canAct, walletUsdc }: { address: string 
       )}
 
       {!address || pp.status === undefined ? (
-        <p className="mt-3 text-caption text-muted">{address ? "Checking with Fairblock…" : "Connect a wallet to see it."}</p>
+        address && <p className="mt-3 text-caption text-muted">Checking with Fairblock…</p>
       ) : pp.status === "off" ? (
         <div className="mt-3">
           <Button variant="secondary" disabled={busy || pp.statusLoading} onClick={pp.turnOn}>

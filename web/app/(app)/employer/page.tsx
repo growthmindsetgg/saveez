@@ -250,7 +250,7 @@ function BusinessHeader({ canAct, editing, setEditing, primary }: { canAct: bool
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 max-w-[60ch]">
             <h2 className="text-subhead font-semibold text-ink">Register your business</h2>
-            <p className="mt-1 text-small text-muted">Your team sees your business name instead of a wallet address. No documents needed.</p>
+            <p className="mt-1 text-small text-muted">Your team sees your business name instead of a wallet address.</p>
           </div>
           <Button variant={primary ? "primary" : "secondary"} disabled={!canAct} onClick={() => setEditing(true)}>
             Register business
@@ -625,7 +625,7 @@ export default function EmployerPage() {
 
   return (
     <>
-      <PageHeader title="Payroll" lead="Fund your payroll treasury, add your team, and pay them in one step or on a schedule. Only you can take back money not yet paid out." />
+      <PageHeader title="Payroll" lead="Fund a treasury, add your team and pay them, once or on a schedule." />
 
       <SignedOutNotice>Connect a wallet to run payroll.</SignedOutNotice>
       <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
@@ -831,7 +831,10 @@ export default function EmployerPage() {
           ) : team.length === 0 ? (
             <div className="p-4 sm:p-6">
               <Empty title="No one on your team yet">
-                Ask each person to open {BRAND.name}, choose Business, then &quot;I get paid by a business&quot;, and send you their {BRAND.name} ID. Then add them below.
+                <LabelTip
+                  label="Add people below."
+                  tip={`Ask each person to open ${BRAND.name}, choose Business, then "I get paid by a business", and send you their ${BRAND.name} ID.`}
+                />
               </Empty>
             </div>
           ) : (
@@ -995,8 +998,10 @@ export default function EmployerPage() {
                 {adding ? "Adding…" : "Add to team"}
               </Button>
               <p className="max-w-[60ch] text-caption text-muted">
-                {useDatabase ? "They get an invitation to accept. " : ""}Adding someone sends no money. A running schedule keeps the team it started with: after
-                changing the list, start a new schedule (and pause the old one).
+                <LabelTip
+                  label="Adding someone sends no money."
+                  tip={`${useDatabase ? "They get an invitation to accept. " : ""}A running schedule keeps the team it started with: after changing the list, start a new schedule (and pause the old one).`}
+                />
               </p>
             </div>
             {/* DA-6: errors are announced. */}
@@ -1035,7 +1040,7 @@ export default function EmployerPage() {
                     value: total > 0n ? `${coverForTeam} ${paydayWord(coverForTeam)}` : "Add your team first",
                     tone: total > 0n && coverForTeam === 0n ? "warn" : undefined,
                   },
-                  { label: "Fee", value: "None", hint: "Paying salaries is free" },
+                  { label: "Fee", value: "None" },
                 ]}
               />
               {total > 0n && total < 1_000_000n && (
