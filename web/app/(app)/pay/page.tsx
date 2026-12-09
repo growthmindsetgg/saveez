@@ -458,7 +458,7 @@ function PayInner() {
             ) : (
               <div className="space-y-4">
                 <Empty title="No pay to claim yet">
-                  When a business pays you, your pay shows up here. You choose then whether to invest part of it.
+                  When a business pays you, it shows up here.
                 </Empty>
                 {showId && <SaveEzIdCard uid={account.me?.profile.uid} wallet={me} database={account.session.configured} />}
               </div>
