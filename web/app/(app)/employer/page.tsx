@@ -280,7 +280,7 @@ function BusinessHeader({ canAct, editing, setEditing, primary }: { canAct: bool
             Your {BRAND.name} ID <span className="ml-1 font-mono text-ink">{account.me.profile.uid}</span>
           </span>
         )}
-        {account.businessSource === "device" && !session.configured && <span>Saved on this device (the {BRAND.name} database is not connected on this site yet).</span>}
+        {account.businessSource === "device" && !session.configured && <span>Saved on this device.</span>}
         {saved && <span className="font-medium text-grow">{saved === "device" ? "Saved on this device." : "Saved."}</span>}
       </div>
       {account.businessSource === "device" && signInLine}
@@ -816,7 +816,7 @@ export default function EmployerPage() {
             {pending > 0 && saved === "database" && <span className="text-caption text-muted">{pending} invited, not accepted yet</span>}
             <div className="ml-auto flex flex-wrap items-center gap-3 text-caption text-muted">
               {saved !== "database" && (
-                <span>{session.configured ? "Saved on this device until you sign in." : `Saved on this device (the ${BRAND.name} database is not connected).`}</span>
+                <span>{session.configured ? "Saved on this device until you sign in." : "Saved on this device."}</span>
               )}
               {session.configured && !session.signedIn && viewer.canAct && (
                 <Button size="sm" variant="secondary" disabled={session.busy} onClick={session.signIn}>
