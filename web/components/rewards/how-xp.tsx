@@ -1,8 +1,5 @@
-import Link from "next/link";
 import { BadgeIcon } from "@/components/fx/game-ui";
 import { XP, xpGuide } from "@/lib/game";
-
-const INLINE_LINK = "font-medium text-brand-ink underline decoration-brand-ink/30 underline-offset-2 hover:decoration-brand-ink";
 
 /**
  * "How XP works", the rules the old /xp page showed (it now redirects here). Every number and title comes
@@ -80,20 +77,6 @@ export function HowXp() {
         </div>
       </div>
 
-      <p className="text-caption text-muted">
-        For AI agents: <code className="font-mono">explain</code> with topic <code className="font-mono">xp</code> and{" "}
-        <code className="font-mono">get_progress</code> read the same rules. As markdown:{" "}
-        {/* A route handler that answers text/markdown, not a page: a plain link. */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a className={INLINE_LINK} href="/md/xp">
-          /md/xp
-        </a>
-        . Setup:{" "}
-        <Link className={INLINE_LINK} href="/agents">
-          connect your agent
-        </Link>
-        .
-      </p>
     </div>
   );
 }

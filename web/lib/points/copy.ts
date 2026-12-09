@@ -13,6 +13,7 @@ export const POINTS_DISCLAIMER =
 
 export const TESTNET_POINTS_NOTE = "This network uses test money, so these are test points. They do not carry over to mainnet.";
 
-export const NEEDS_DATABASE = "Points are worked out from the chain and kept in the SaveEZ account database, which is not connected here, so there is nothing to show yet.";
+// Plain words for people: the cause (the account database is not connected) is a site setup detail.
+export const NEEDS_DATABASE = "Points are not switched on for this site yet, so there is nothing to show.";
 
 export const NOT_STARTED = (when: string | null) => (when ? `Points start counting on ${when}.` : "Points do not run on this network yet.");

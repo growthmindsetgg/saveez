@@ -144,7 +144,7 @@ function WeekTile({ state, w, meta, now }: { state: WeekState; w: WalletPoints |
             {left ? `${left}.` : "Updated daily."}
           </span>
         ) : state === "off" ? (
-          <span className="block">Points need the account database.</span>
+          <span className="block">Not switched on yet.</span>
         ) : state === "error" ? (
           <span className="block">We could not read your points. This is not a zero.</span>
         ) : state === "none" ? (
@@ -409,7 +409,7 @@ function QuestRow({ q }: { q: Quest }) {
 function questNote(state: WeekState) {
   if (state === "ready") return `Updated daily, so a new action can take up to a day to show. Each kind of action counts up to ${MAX_ACTIONS_PER_CATEGORY} times a week.`;
   if (state === "none") return "Connect your wallet to see your progress.";
-  if (state === "off") return NEEDS_DATABASE;
+  if (state === "off") return "Your progress shows here once points are switched on.";
   if (state === "not-started") return "Progress shows once points start counting.";
   if (state === "error") return "Your progress is not available right now. Try again in a moment.";
   return "Loading your progress.";
@@ -596,7 +596,7 @@ export function RewardsHub() {
         <Leaderboards meta={meta} address={address} />
       ) : weekState !== "loading" ? (
         <Card title="Leaderboard">
-          <Empty title={weekState === "off" ? "Leaderboards need the account database" : weekState === "not-started" ? "Points have not started yet" : "The leaderboard is not available right now"}>
+          <Empty title={weekState === "off" ? "No leaderboard yet" : weekState === "not-started" ? "Points have not started yet" : "The leaderboard is not available right now"}>
             {weekState === "off"
               ? NEEDS_DATABASE
               : weekState === "not-started"
