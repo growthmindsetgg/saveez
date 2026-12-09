@@ -31,14 +31,15 @@ export function useRouteQuotes(ticker: string | null, typedUnits: bigint) {
     refetchIntervalInBackground: false,
     retry: 1,
   });
-  const market = q.data?.market ?? null;
+  // Previous quotes are kept only for the same stock: after a switch, another token's quotes are never shown.
+  const market = q.data && ticker && q.data.market.ticker.toUpperCase() === ticker.toUpperCase() ? q.data.market : null;
   return {
     market,
     quotes: market?.sizes[0]?.quotes ?? null,
-    buyEnabled: q.data?.buyEnabled === true,
+    buyEnabled: !!market && q.data?.buyEnabled === true,
     /** USD per whole token for value lines: the Chainlink reference, else the DEX price. */
     tokenPriceUsd: market?.reference?.price ?? market?.dex?.priceUsd ?? null,
-    loading: q.isLoading && !!ticker && size !== null,
+    loading: !market && q.isFetching && !!ticker && size !== null,
     error: q.error instanceof Error ? q.error.message : null,
     refresh: { intervalMs: DETAIL_REFRESH_MS, updatedAt: q.dataUpdatedAt, fetching: q.isFetching, onRefresh: () => void q.refetch() },
   };

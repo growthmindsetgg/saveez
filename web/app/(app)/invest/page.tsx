@@ -258,6 +258,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
     tokenBuyable: live.market?.token.buyable ?? false,
     aggregatorBlocked: ready && !p.vault ? "Needs your vault first. Your first buy through the SaveEZ pool opens it." : undefined,
     saveez: { available: true, priceOut: estOut },
+    cash: CASH.symbol,
   });
   const [pickedRoute, setPickedRoute] = useState<RouteId | null>(null);
   const route = resolveRoute(routes, pickedRoute);
@@ -282,6 +283,8 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
     if (viaRouter) {
       // The checked Markets buy for exactly this router, into this wallet's own vault (the server reads
       // VaultFactory.vaultOf; the browser checks the swap pays that same vault before the wallet opens).
+      // The route is latched, so a re-quote cannot swap it under the review.
+      setPickedRoute(viaRouter);
       await routeBuy.prepare({ ticker: asset.realTicker, usdgIn: amount, usdgAmount: usdcInput(amount), to: "vault", router: viaRouter, expectRecipient: p.vault });
       return;
     }
@@ -645,7 +648,7 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
             />
           </div>
 
-          {mode === "once" && viaRouter && routeBuy.tx && !routeBuy.stale ? (
+          {mode === "once" && routeBuy.tx && !routeBuy.stale ? (
             // The checked aggregator buy, prepared for this wallet: every number from the server, then one button.
             <div className="mt-6">
               <PreparedBuyReview
@@ -698,6 +701,11 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
                 ticker={asset.symbol}
                 decimals={asset.decimals}
                 refresh={IS_TESTNET ? null : live.refresh}
+                tip={
+                  IS_TESTNET
+                    ? `Estimated from the ${PRICE_SOURCE} price, after the pool's fee. Not guaranteed: the minimum you get is shown below. Bought straight into your vault.`
+                    : undefined
+                }
                 loading={live.loading}
                 error={live.error}
                 empty={amount > 0n && !amountIn.error ? undefined : "Enter an amount to see your estimate."}

@@ -95,6 +95,7 @@ test("route list: testnet (no venue quotes) is the one SaveEZ route, no badge, n
   assert.deepEqual(list.unquoted, []);
   assert.equal(list.defaultId, "saveez");
   assert.match(list.options[0].rate!, /^1 USDG ≈ 0\.00662 NVDA$/);
+  assert.match(buildRouteList(base({ quotes: null, cash: "tUSDG" })).options[0].rate!, /^1 tUSDG ≈ /);
 });
 
 test("route list: a token that is not a SaveEZ asset keeps the v3 pool as compare only", () => {

@@ -17,7 +17,6 @@ import { PreparedBuyReview, usePreparedBuy } from "./prepared-buy";
 import { RoutePicker } from "./route-picker";
 import { useRouteQuotes } from "./use-route-quotes";
 
-type Phase = "edit" | "review";
 /** The smallest and largest buy, in 6-decimal USDG units (1 to 50,000). */
 const MIN_UNITS = 1_000_000n;
 const MAX_UNITS = 50_000n * 1_000_000n;
@@ -43,7 +42,8 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
   const [amount, setAmount] = useState("100");
   const [to, setTo] = useState<"vault" | "wallet">("vault");
   const [slip, setSlip] = useState<string>("50");
-  const [phase, setPhase] = useState<Phase>("edit");
+  /** The route whose review is open (latched when the review starts), or null while editing. */
+  const [reviewing, setReviewing] = useState<RouteId | null>(null);
   const [picked, setPicked] = useState<RouteId | null>(null);
 
   // The SaveEZ pool route: only for SaveEZ vault assets on this deployment.
@@ -96,23 +96,25 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
   async function review() {
     if (reviewWhy || !route) return;
     buyTx.reset();
+    // Latch the route: a re-quote while the review is open never swaps it for another one.
+    setPicked(route.id);
     if (viaSaveez) {
-      setPhase("review");
+      setReviewing("saveez");
       return;
     }
     if (route.id !== "kyberswap" && route.id !== "paraswap") return;
     const ok = await prepared.prepare({ ticker, usdgIn: amountIn.value, usdgAmount: typedAmount, to, router: route.id, slippageBps: Number(slip), expectRecipient: to === "vault" ? p.vault : undefined });
-    if (ok) setPhase("review");
+    if (ok) setReviewing(route.id);
   }
 
   const back = () => {
-    setPhase("edit");
+    setReviewing(null);
     prepared.reset();
     buyTx.reset();
   };
 
   // ---- review: the SaveEZ pool route (numbers worked out here, the same ones that are sent)
-  if (phase === "review" && viaSaveez && asset && once) {
+  if (reviewing === "saveez" && viaSaveez && asset && once) {
     const min = once.min;
     const send = () =>
       buyTx.run(
@@ -156,7 +158,7 @@ export function BuyPanel({ ticker, buyEnabled, buyable }: { ticker: string; buyE
   }
 
   // ---- review: KyberSwap or Velora (numbers from the server)
-  if (phase === "review" && !viaSaveez && prepared.tx && !prepared.stale) {
+  if (reviewing && reviewing !== "saveez" && prepared.tx && !prepared.stale) {
     return (
       <Card className={BUY_PANEL_MIN} title="Review your buy">
         <PreparedBuyReview p={prepared} onBack={back} />

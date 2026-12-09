@@ -73,6 +73,8 @@ export type RouteInput = {
   /** Set when KyberSwap and Velora cannot be picked here for another reason. */
   aggregatorBlocked?: string;
   saveez: SaveezRoute | null;
+  /** The cash token's symbol for the rate line (test USDG on testnet). Default "USDG". */
+  cash?: string;
 };
 
 export const SAVEEZ_ROUTE_NAME = "SaveEZ pool";
@@ -164,6 +166,7 @@ export function buildRouteList(inp: RouteInput): RouteList {
 
   const pickable = options.filter((o) => o.selectable);
   const defaultId = (pickable.find(live) ?? pickable[0])?.id ?? null;
+  if (inp.cash && inp.cash !== "USDG") for (const o of options) if (o.rate) o.rate = o.rate.replace(/^1 USDG /, `1 ${inp.cash} `);
   return { options, unquoted, defaultId };
 }
 

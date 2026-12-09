@@ -80,6 +80,7 @@ export function RoutePicker({
   loading,
   error,
   empty,
+  tip = VALUE_TIP,
 }: {
   list: RouteList;
   selected: RouteId | null;
@@ -92,6 +93,8 @@ export function RoutePicker({
   error?: string | null;
   /** Shown instead of the list while no amount is entered. */
   empty?: string;
+  /** What the (i) next to "Estimated" says (the Invest page words it for the test network). */
+  tip?: string;
 }) {
   const name = useId();
   const single = list.options.length === 1 && list.unquoted.length === 0;
@@ -101,7 +104,7 @@ export function RoutePicker({
         <p className="inline-flex items-center gap-1.5 text-small font-medium text-ink-soft">
           {single ? "Route" : "Choose a route"}
           <Badge>Estimated</Badge>
-          <InfoTip label="Estimated">{VALUE_TIP}</InfoTip>
+          <InfoTip label="Estimated">{tip}</InfoTip>
         </p>
         {refresh && !empty && <LiveRefresh what="Estimates" {...refresh} />}
       </div>

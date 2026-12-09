@@ -45,6 +45,8 @@ export type BuyExpectation = {
   usdgIn: bigint;
   /** Where the tokens must go, when the browser knows it independently (the connected wallet for "My wallet"). */
   recipient?: string;
+  /** The connected wallet sending the steps (lets Velora's zero beneficiary, meaning "the sender", pass only for a wallet buy). */
+  sender?: string;
   /** The route the person picked, when they picked one: the approval and the swap must be for that router only. */
   router?: BuyRouterId;
 };
@@ -91,8 +93,10 @@ export function buyStepsProblem(steps: readonly Step[], expect: BuyExpectation):
       const s = d.args[1];
       if (!same(s.srcToken, BUY_USDG)) return "The swap does not pay with USDG.";
       if (s.fromAmount !== expect.usdgIn) return "The swap spends a different amount than you entered.";
-      // Velora reads a zero beneficiary as "the sender", which is the connected wallet here.
-      if (expect.recipient && !same(s.beneficiary, expect.recipient) && !ZERO.test(s.beneficiary)) return "The swap sends the tokens somewhere else.";
+      // Velora reads a zero beneficiary as "the sender": accepted only when the expected recipient IS the
+      // sender (receive in my wallet), never when the tokens must reach the vault.
+      const zeroOk = ZERO.test(s.beneficiary) && !!expect.sender && !!expect.recipient && same(expect.sender, expect.recipient);
+      if (expect.recipient && !same(s.beneficiary, expect.recipient) && !zeroOk) return "The swap sends the tokens somewhere else.";
     }
   } catch {
     return "The swap could not be read.";

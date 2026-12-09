@@ -90,6 +90,7 @@ export function usePreparedBuy() {
     // A one-time buy is routine, not a milestone: the check mark in TxStatus, no confetti (DESIGN.md 6).
     return send(tx.steps, `Bought ${tx.token.symbol}. It is in your ${where === "vault" ? "vault" : "wallet"}.`, {
       usdgIn: preparedFor.usdgIn,
+      sender: address,
       ...(recipient ? { recipient } : {}),
       ...(preparedFor.router ? { router: preparedFor.router } : {}),
     });
@@ -141,7 +142,7 @@ export function PreparedBuyReview({ p, onBack }: { p: PreparedBuy; onBack: () =>
             tip:
               tx.minOutBasis === "reference-band"
                 ? "Set from the live Chainlink reference price with at most 0.5% leeway. If the swap would give less, it does not go through."
-                : "The reference price is not live (the US market is closed, or the feed has not updated in the last 2 hours), so this is set from the quote with your slippage (at most 1%), and never below what the last Chainlink price plus 2% buys.",
+                : "The reference price is not live (the US market is closed, or the feed has not updated in the last 2 hours), so this is set from the quote with 0.5% slippage (or the slippage you picked, at most 1%), and never below what the last Chainlink price plus 2% buys.",
           },
           {
             label: "vs Chainlink",
