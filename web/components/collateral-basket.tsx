@@ -634,7 +634,7 @@ export function CollateralBasket({
 
   const borrowItems: ReviewItem[] = [
     { label: "You receive", value: borrow > 0n ? `$${fmtUsdc(borrow)}` : "-", hint: `${CASH.symbol} to your wallet, in full`, emphasis: true },
-    { label: "Loans", value: <BeforeAfter from={`$${fmtUsdc(now.debt)}`} to={borrowing ? `$${fmtUsdc(afterBorrow.debt)}` : undefined} />, hint: "Total across your separate loans" },
+    { label: "Loans", value: <BeforeAfter from={`$${fmtUsdc(now.debt)}`} to={borrowing ? `$${fmtUsdc(afterBorrow.debt)}` : undefined} /> },
     ...(borrowing && planOk
       ? [
           {
@@ -685,7 +685,7 @@ export function CollateralBasket({
 
   const repayItems: ReviewItem[] = [
     { label: "You repay", value: repay > 0n ? `$${fmtUsdc(repay)}` : "-", hint: `${CASH.symbol} from your wallet`, emphasis: true },
-    { label: "Owed", value: <BeforeAfter from={`$${fmtUsdc(owedTotal)}`} to={repay > 0n ? `$${fmtUsdc(repayLeft)}` : undefined} />, hint: "Total across your loans" },
+    { label: "Owed", value: <BeforeAfter from={`$${fmtUsdc(owedTotal)}`} to={repay > 0n ? `$${fmtUsdc(repayLeft)}` : undefined} /> },
     {
       label: "Weakest loan",
       value:
@@ -694,7 +694,6 @@ export function CollateralBasket({
         ) : (
           "No loan"
         ),
-      hint: now.weakest !== undefined ? "Goes up as you repay" : undefined,
     },
     ...(repayPlan.feeUnknown.length > 0
       ? [
@@ -715,7 +714,7 @@ export function CollateralBasket({
 
   const lockItems: ReviewItem[] = [
     { label: "You lock", value: `$${fmtUsdc(lockTotal)}`, hint: "Stays in your vault as collateral", emphasis: true },
-    { label: "Locked", value: <BeforeAfter from={`$${fmtUsdc(now.locked)}`} to={lockTotal > 0n ? `$${fmtUsdc(afterLock.locked)}` : undefined} />, hint: "Each stock backs only its own loan" },
+    { label: "Locked", value: <BeforeAfter from={`$${fmtUsdc(now.locked)}`} to={lockTotal > 0n ? `$${fmtUsdc(afterLock.locked)}` : undefined} /> },
     { label: "Available to borrow", value: <BeforeAfter from={`$${fmtUsdc(now.available)}`} to={lockTotal > 0n ? `$${fmtUsdc(afterLock.available)}` : undefined} /> },
     ...(now.weakest !== undefined
       ? [{ label: "Weakest loan", value: <BeforeAfter from={fmtHealth(now.weakest)} to={lockTotal > 0n ? fmtHealth(afterLock.weakest) : undefined} tone={lockTotal > 0n ? healthTone(afterLock.weakest) : undefined} /> }]
@@ -806,8 +805,7 @@ export function CollateralBasket({
                 </Notice>
               ) : (
                 <p className="text-small text-muted">
-                  {weakName} {fmtHealth(now.weakest)}: healthy. It survives a price fall of about {dropOf(now.weakest)}%. There is no repayment date: repay any
-                  amount whenever you like.
+                  {weakName} {fmtHealth(now.weakest)}: healthy. It survives a price fall of about {dropOf(now.weakest)}%.
                 </p>
               )}
             </>
@@ -888,7 +886,7 @@ export function CollateralBasket({
 
             {now.locked === 0n && freeValueTotal === 0n ? (
               <>
-                <p className="text-small text-muted">Lock some of your stock as collateral first. Then you can borrow {CASH.symbol} against it.</p>
+                <p className="text-small text-muted">Lock some stock first, then borrow against it.</p>
                 <Button size="lg" className="w-full" onClick={() => openPanel("lock")}>
                   Lock collateral first
                 </Button>

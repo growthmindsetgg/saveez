@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Badge, Card, Notice, PageHeader, Skeleton, SplitBar, cx, splitColor } from "@/components/ui";
+import { Badge, Card, LabelTip, Notice, PageHeader, Skeleton, SplitBar, cx, splitColor } from "@/components/ui";
 import type { ExampleSplit, Fact, Scorecard, WeeklyAssetSection, WeeklyReport } from "@/lib/research/types";
 import { BRIER_TIP, VIEW_LABEL, showableBrier } from "@/lib/research/types";
 import { UNIVERSE, universeAsset } from "@/lib/research/universe";
@@ -332,10 +332,10 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
           )}
           {r.ideas.exampleSplits.length > 0 && (
             <div className="mt-6 border-t border-line pt-5">
-              <h3 className="text-subhead font-semibold text-ink">Example splits</h3>
-              <p className="mb-3 mt-1 text-small text-muted">
-                General examples of how a cautious and a growth-minded investor might spread money across these assets. Not an order for anyone.
-              </p>
+              <h3 className="text-subhead font-semibold text-ink">
+                <LabelTip label="Example splits" tip="General examples of how a cautious and a growth-minded investor might spread money across these assets." />
+              </h3>
+              <p className="mb-3 mt-1 text-small text-muted">Not an order for anyone.</p>
               <div className="grid gap-3 md:grid-cols-2">
                 {r.ideas.exampleSplits.map((s) => (
                   <Split key={s.profile} split={s} />
@@ -398,8 +398,9 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
             <>
               <ScorecardTable card={r.scorecard} />
               <div className="mt-6 border-t border-line pt-5">
-                <h3 className="mb-1 text-subhead font-semibold text-ink">Calibration so far</h3>
-                <p className="mb-3 text-small text-muted">How often calls at each conviction level came true. Higher conviction should come true more often.</p>
+                <h3 className="mb-3 text-subhead font-semibold text-ink">
+                  <LabelTip label="Calibration so far" tip="How often calls at each conviction level came true. Higher conviction should come true more often." />
+                </h3>
                 <Calibration rows={r.scorecard.calibration} />
                 <BrierLine figure={r.scorecard.brier} scope="Bull, base and bear probabilities of recent reports, all assets" />
               </div>
@@ -423,7 +424,7 @@ export function WeeklyReportPage() {
     <>
       <PageHeader
         title="Research"
-        lead={`The Monday report on the most traded stocks and ETFs on ${BRAND.name}. Open one for its chart read and scenarios.`}
+        lead={`The Monday report on the most traded stocks and ETFs on ${BRAND.name}.`}
         aside={r && r.kind !== "sample" ? <Badge tone="neutral">Week of {fmtDate(r.weekOf)}</Badge> : undefined}
       />
       <ResearchTabs />

@@ -556,7 +556,7 @@ export function SendGift({
                     : "Assets in this box",
               hint: "Bought into their own vault when they open it",
             },
-            { label: "Fee", value: "Free", hint: `No ${BRAND.name} fee. Network gas is paid in ETH.` },
+            { label: "Fee", value: "Free", tip: `No ${BRAND.name} fee. Network gas is paid in ETH.` },
             { label: "If not opened", value: `Back to you after ${days} days`, hint: "You can take it back any time before then" },
             { label: "Network", value: NETWORK_NAME },
           ]}

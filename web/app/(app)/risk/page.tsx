@@ -23,7 +23,7 @@ import {
   cx,
 } from "@/components/ui";
 import { apyPpm } from "@/lib/basket";
-import { ADDR, BORROWABLE, BORROW_FEE_BPS, EXPLORER, SIP_FEE_BPS, feeLabel } from "@/lib/contracts";
+import { ADDR, BORROWABLE, BORROW_FEE_BPS, EXPLORER, feeLabel } from "@/lib/contracts";
 import { WAD, assetValue, fmtAsset, fmtPct, fmtPrice, fmtUsdc, parseUsdc } from "@/lib/format";
 import { usePortfolio } from "@/lib/usePortfolio";
 import { BRAND } from "@/lib/brand";
@@ -114,7 +114,7 @@ function RiskPageInner() {
           </>
         }
         title="Risk"
-        lead="What could happen to a loan, what it costs, and how to keep it safe."
+        lead="What could happen to a loan and how to keep it safe."
       />
 
       <div className="max-w-md">
@@ -159,8 +159,7 @@ function RiskPageInner() {
         </div>
         {debt > 0n && (
           <p className="mt-4 text-small text-ink-soft">
-            This loan survives a price fall of up to <span className="figure text-ink">{dropToLiquidation.toFixed(1)}%</span>. To make it safer, repay any
-            amount or lock more collateral on Borrow. There is no repayment date.
+            This loan survives a price fall of up to <span className="figure text-ink">{dropToLiquidation.toFixed(1)}%</span>.
           </p>
         )}
       </Card>
@@ -241,7 +240,6 @@ function RiskPageInner() {
           <Row label="Market cash" tip={`${CASH.symbol} the market can lend right now.`}>
             ${fmtUsdc(pos.liquidity)}
           </Row>
-          <Row label={`${BRAND.name} fee on recurring buys`}>{feeLabel(SIP_FEE_BPS)}, fixed</Row>
         </Card>
 
         <div className="grid gap-4 sm:gap-6">

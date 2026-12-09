@@ -8,7 +8,7 @@ import { History, Leaderboards, Rules, WeekBreakdown, LONG_FMT, useNowMs } from 
 import { usePointsMeta, useWalletPoints } from "@/components/points/use-points";
 import { useViewer } from "@/components/providers";
 import { buttonClass } from "@/components/styles";
-import { Badge, Button, Card, Empty, KpiTile, Notice, PageHeader, Skeleton, TestDataBadge, cx } from "@/components/ui";
+import { Badge, Button, Card, Empty, InfoTip, KpiTile, LabelTip, Notice, PageHeader, Skeleton, TestDataBadge, cx } from "@/components/ui";
 import { ConnectButton } from "@/components/wallet/connect-button";
 import type { GameInput } from "@/lib/game";
 import type { PointsMeta, WalletPoints } from "@/lib/points/api-types";
@@ -62,6 +62,7 @@ function LevelCard({ state, input, owned, onRetry }: { state: XpState; input: Ga
       material="vault"
       className={cx("min-h-44 lg:col-span-1", !ready && "vault-busy")}
       label="Your level"
+      tip="XP is your lifetime level, worked out from what your wallet holds and runs on chain."
       icon={<BadgeIcon icon="crown" size={16} />}
       value={value}
       sub={
@@ -69,7 +70,7 @@ function LevelCard({ state, input, owned, onRetry }: { state: XpState; input: Ga
           <span className="block">
             <XpBar progress={g.progress} xp={g.xp} ceil={g.ceil} />
             <span className="mt-1 block text-caption text-muted">
-              {num(Math.max(0, g.ceil - g.xp))} XP to level {g.level + 1}. XP grows with what you hold and run.
+              {num(Math.max(0, g.ceil - g.xp))} XP to level {g.level + 1}.
             </span>
           </span>
         ) : state === "error" ? (
@@ -79,8 +80,6 @@ function LevelCard({ state, input, owned, onRetry }: { state: XpState; input: Ga
               Try again
             </button>
           </span>
-        ) : state === "none" ? (
-          <span className="block">Your level is worked out from what your wallet holds and runs on chain.</span>
         ) : undefined
       }
       aside={
@@ -101,16 +100,15 @@ function StreakTile({ state, input }: { state: XpState; input: GameInput }) {
   return (
     <KpiTile
       label="Streak"
+      tip="Recurring buys in a row, from the chain."
       icon={<BadgeIcon icon="flame" size={16} />}
       value={ready ? streakLine(input) : state === "loading" ? <Skeleton className="h-7 w-32" /> : state === "error" ? "Not available" : "No wallet"}
       sub={
         ready ? (
           <span className="block">
-            Your best plan, on schedule. <span className="tabular-nums">{num(input.sipRuns)}</span> recurring {input.sipRuns === 1 ? "buy" : "buys"} so far.
+            <span className="tabular-nums">{num(input.sipRuns)}</span> recurring {input.sipRuns === 1 ? "buy" : "buys"} so far.
           </span>
-        ) : (
-          <span className="block">Recurring buys in a row, from the chain.</span>
-        )
+        ) : undefined
       }
     />
   );
@@ -131,6 +129,7 @@ function WeekTile({ state, w, meta, now }: { state: WeekState; w: WalletPoints |
   return (
     <KpiTile
       label="This week"
+      tip="Points are what you did this week. Badges are milestones."
       icon={<BadgeIcon icon="spark" size={16} />}
       value={weekValue(state, w, meta)}
       sub={
@@ -154,28 +153,6 @@ function WeekTile({ state, w, meta, now }: { state: WeekState; w: WalletPoints |
         ) : undefined
       }
     />
-  );
-}
-
-function Legend() {
-  const items: { icon: Parameters<typeof BadgeIcon>[0]["icon"]; term: string; text: string }[] = [
-    { icon: "crown", term: "XP", text: "your lifetime level." },
-    { icon: "spark", term: "Points", text: "what you did this week." },
-    { icon: "shield", term: "Badges", text: "milestones." },
-  ];
-  return (
-    <ul aria-label="What each one means" className="flex flex-wrap gap-x-6 gap-y-2 px-1 text-small text-muted">
-      {items.map((it) => (
-        <li key={it.term} className="inline-flex items-center gap-2">
-          <span aria-hidden className="text-icon-quiet">
-            <BadgeIcon icon={it.icon} size={16} />
-          </span>
-          <span>
-            <span className="font-semibold text-ink">{it.term}:</span> {it.text}
-          </span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -381,7 +358,9 @@ function QuestRow({ q }: { q: Quest }) {
       </span>
       <span className="min-w-0">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cx("text-small font-semibold", q.done ? "text-ink-soft" : "text-ink")}>{q.title}</span>
+          <span className={cx("text-small font-semibold", q.done ? "text-ink-soft" : "text-ink")}>
+            {q.title} <InfoTip label={q.title}>{`${q.optional ? `${q.optional}. ` : ""}${q.detail}`}</InfoTip>
+          </span>
           <Badge tone="neutral">{q.worth}</Badge>
           {q.have !== null && (
             <span className="text-caption font-medium tabular-nums text-muted">
@@ -389,10 +368,6 @@ function QuestRow({ q }: { q: Quest }) {
               <span className="sr-only">{q.done ? ", quest complete" : ", in progress"}</span>
             </span>
           )}
-        </span>
-        <span className="mt-0.5 block text-caption text-muted">
-          {q.optional ? `${q.optional}. ` : ""}
-          {q.detail}
         </span>
       </span>
       {!q.done && (
@@ -407,7 +382,6 @@ function QuestRow({ q }: { q: Quest }) {
 }
 
 function questNote(state: WeekState) {
-  if (state === "ready") return `Updated daily, so a new action can take up to a day to show. Each kind of action counts up to ${MAX_ACTIONS_PER_CATEGORY} times a week.`;
   if (state === "none") return "Connect your wallet to see your progress.";
   if (state === "off") return "Your progress shows here once points are switched on.";
   if (state === "not-started") return "Progress shows once points start counting.";
@@ -420,7 +394,6 @@ function ThisWeekCard({ state, meta, w, now, hasPlan }: { state: WeekState; meta
   const done = quests.filter((q) => q.done).length;
   const end = meta?.currentEpoch?.endsAt;
   const left = end && now ? weekCountdown(Date.parse(end), now) : null;
-  const unit = meta?.network.testnet ? "test points" : "points";
   return (
     <Card
       title="This week"
@@ -442,22 +415,17 @@ function ThisWeekCard({ state, meta, w, now, hasPlan }: { state: WeekState; meta
               <QuestRow key={q.id} q={q} />
             ))}
           </ul>
-          <p className="mt-2 text-caption text-muted">{questNote(state)}</p>
+          <p className="mt-2 text-caption text-muted">
+            {state === "ready" ? (
+              <LabelTip label="Updated daily." tip={`A new action can take up to a day to show. Each kind of action counts up to ${MAX_ACTIONS_PER_CATEGORY} times a week.`} />
+            ) : (
+              questNote(state)
+            )}
+          </p>
         </section>
 
         <aside aria-label="Your points" className="rounded-lg bg-sunken p-4">
-          <dl className="grid grid-cols-2 gap-4">
-            <div>
-              <dt className="text-caption text-muted">This week</dt>
-              <dd className="figure mt-1 text-title text-ink">{state === "ready" ? num(w?.thisWeek?.points ?? 0) : state === "loading" ? <Skeleton className="h-7 w-14" /> : "-"}</dd>
-            </div>
-            <div>
-              <dt className="text-caption text-muted">Last week</dt>
-              <dd className="figure mt-1 text-title text-ink">{state === "ready" ? (w?.lastWeek ? num(w.lastWeek.points) : "None") : state === "loading" ? <Skeleton className="h-7 w-14" /> : "-"}</dd>
-            </div>
-          </dl>
-          <p className="mt-3 text-caption text-muted">
-            In {unit}.{" "}
+          <p className="text-caption text-muted">
             {end ? `The week closes ${LONG_FMT.format(new Date(end))} at 00:00 UTC.` : "Weeks run Monday to Monday, UTC."}
             {state === "ready" && w?.thisWeek ? " Provisional until then." : ""}
           </p>
@@ -568,7 +536,7 @@ export function RewardsHub() {
     <div className="space-y-6">
       <PageHeader
         title="Rewards"
-        lead="Your level, your badges and this week's points, in one place."
+        lead="Your level, badges and this week's points."
         aside={testnet ? <TestDataBadge>Test points</TestDataBadge> : undefined}
       />
 
@@ -580,13 +548,12 @@ export function RewardsHub() {
           <StreakTile state={xpState} input={game.input} />
           <WeekTile state={weekState} w={walletQ.data} meta={meta} now={now} />
         </div>
-        <Legend />
       </section>
 
       <BadgesCard state={xpState} input={game.input} claimsHook={claimsHook} readOnly={viewer.readOnly} />
 
       <Notice tone="info">
-        {POINTS_DISCLAIMER}
+        <LabelTip label="Points have no cash value and are not a token." tip={POINTS_DISCLAIMER} />
         {testnet && <span className="mt-1 block">{TESTNET_POINTS_NOTE}</span>}
       </Notice>
 
@@ -608,7 +575,7 @@ export function RewardsHub() {
 
       <div className="space-y-3">
         {pointsOn && address && (
-          <Fold id="your-weeks" title="Your weeks" lead="Points and rank for each finished week.">
+          <Fold id="your-weeks" title="Your weeks">
             <div className="pb-1">
               <History
                 weeks={walletQ.data?.history ?? []}
@@ -620,10 +587,10 @@ export function RewardsHub() {
             </div>
           </Fold>
         )}
-        <Fold id="how-points" title="How points work" lead="What counts, what each action is worth and the weekly caps.">
+        <Fold id="how-points" title="How points work">
           <Rules />
         </Fold>
-        <Fold id="how-xp" title="How XP works" lead="What earns XP, the level table and how streaks count.">
+        <Fold id="how-xp" title="How XP works">
           <HowXp />
         </Fold>
       </div>

@@ -20,12 +20,12 @@ import {
   Field,
   FillAmount,
   InfoTip,
+  LabelTip,
   Notice,
   PageHeader,
   ReviewPanel,
   Segmented,
   Skeleton,
-  Stat,
   TxStatus,
   cx,
   type ReviewItem,
@@ -516,12 +516,11 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
     {
       label: "You get about",
       value: estPerBuy !== undefined ? `${fmtAsset(estPerBuy, asset.decimals)} ${asset.symbol} per buy` : "-",
-      hint: "At today's price, after the pool fee. Each buy uses the price when it runs.",
+      tip: "At today's price, after the pool fee. Each buy uses the price when it runs.",
     },
     {
       label: "Each buy gets at least",
       value: `The ${PRICE_SOURCE} price minus ${fmtPct(PLAN_SLIPPAGE_BPS)}`,
-      hint: "After the pool fee, checked at every buy",
       tip: `Worked out on chain at every buy from a fresh ${PRICE_SOURCE} price, minus the pool fee and ${fmtPct(PLAN_SLIPPAGE_BPS)}. If the pool would give less, that buy waits or is skipped and nothing is taken from your wallet.`,
     },
     {
@@ -849,12 +848,14 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
             <Skeleton className="h-16" />
           </div>
         ) : plans.length === 0 ? (
-          <Empty>No recurring buys yet. Start one above and it runs on its own.</Empty>
+          <Empty>No recurring buys yet.</Empty>
         ) : (
           <div className="divide-y divide-line">
             <p className="pb-3 text-caption text-muted">
-              {PLAN_END_NOTE} Your plans still need ${fmtUsdc(plansNeed)} in total.
-              {!unlimitedApproval && ` Approved: $${fmtUsdc(p.routerAllowance)}.`}
+              <LabelTip
+                label={`Your plans still need $${fmtUsdc(plansNeed)} in total.`}
+                tip={`${PLAN_END_NOTE}${unlimitedApproval ? "" : ` Approved: $${fmtUsdc(p.routerAllowance)}.`}`}
+              />
             </p>
             {approvalShort && (
               <div className="py-3">
@@ -976,16 +977,16 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
         </summary>
         <div className="border-t border-line px-4 py-4 sm:px-6 sm:pb-6">
           <p className="max-w-prose text-small text-muted">
-            {IS_TESTNET
-              ? `Lends idle vault ${CASH.symbol} to a SaveEZ test vault that stands in for the Steakhouse ${CASH.symbol} vault on ${NETWORK_NAME}. Test money only. Variable, not guaranteed.`
-              : `Lends idle vault ${CASH.symbol} to the Steakhouse ${CASH.symbol} vault, a Morpho vault on ${NETWORK_NAME} run by an outside curator. Variable, not guaranteed.`}
-            {EARN_FEE_BPS > 0n ? ` ${BRAND.name} fee ${feeLabel(EARN_FEE_BPS)} a year, taken only from the interest.` : ""}
+            <LabelTip
+              label={IS_TESTNET ? `Lends idle vault ${CASH.symbol} to a test vault. Test money only.` : `Lends idle vault ${CASH.symbol} to the Steakhouse ${CASH.symbol} vault on Morpho.`}
+              tip={
+                IS_TESTNET
+                  ? `A SaveEZ test vault that stands in for the Steakhouse ${CASH.symbol} vault on ${NETWORK_NAME}. Variable, not guaranteed.`
+                  : `A Morpho vault on ${NETWORK_NAME} run by an outside curator. Variable, not guaranteed.`
+              }
+            />
+            {EARN_FEE_BPS > 0n ? ` Fee ${feeLabel(EARN_FEE_BPS)} a year, from the interest only.` : ""}
           </p>
-          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
-            <Stat label="Earning now" value={`$${fmtUsdc(p.earning, 4)}`} />
-            <Stat label="Idle in your vault" value={`$${fmtUsdc(p.vaultUsdc)}`} />
-            <Stat label="In your wallet" value={`$${fmtUsdc(p.walletUsdc)}`} />
-          </div>
           <div className="mt-5 grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
             <Field
               label="Amount to put to work"

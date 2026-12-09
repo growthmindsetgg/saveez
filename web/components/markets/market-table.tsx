@@ -9,7 +9,7 @@ import { AssetIcon, Button, Chip, Field, InfoTip, Notice, Segmented, Select, Ske
 import { fetchMarkets } from "./api";
 import { LiveRefresh } from "./live-refresh";
 import { LIST_REFRESH_MS } from "@/lib/server/aggregator/ttl";
-import { BuyOffNotice, Change, ImpactValue, LateDot, Premium, Sources, TierBadge } from "./bits";
+import { BuyOffNotice, Change, ImpactValue, LateDot, Premium, SourcesTip, TierBadge } from "./bits";
 import { CHAIN_LABEL, MARKET_CLOSED_NOTE, TIER_KEY_LABEL, TIER_KEY_TIP, fmtUsd, fmtUsdShort, isSipTier, type TierKey } from "./format";
 
 type Kind = "all" | "stock" | "etf";
@@ -149,7 +149,7 @@ function Row({ m, onOpen }: { m: MarketSummary; onOpen: (href: string) => void }
         </span>
       </td>
       <td className={cx(TD, NUM, "hidden xl:table-cell")}>
-        <ImpactValue impact={m.impact1k ?? undefined} />
+        <ImpactValue impact={m.impact1k ?? undefined} quiet />
       </td>
       <td className={cx(TD, NUM, DESK, "text-ink")}>{fmtUsdShort(m.liquidityUsd)}</td>
       <td className={cx(TD, NUM, DESK, "text-ink-soft")}>{fmtUsdShort(m.volume24hUsd)}</td>
@@ -383,7 +383,7 @@ export function MarketTable() {
                 <SortHeader k="price" sort={sort} onSort={onSort} tip="What 1,000 USDG buys right now through the best route SaveEZ can build, before gas. Tokens SaveEZ does not price live show the DEX price." />
                 <SortHeader k="change" sort={sort} onSort={onSort} />
                 <SortHeader k="premium" sort={sort} onSort={onSort} tip="The price compared with the token's Chainlink price feed. Plus means you pay more than the feed." />
-                <SortHeader k="impact" sort={sort} onSort={onSort} className="hidden xl:table-cell" tip="How much worse than the DEX price a 1,000 USDG buy fills." />
+                <SortHeader k="impact" sort={sort} onSort={onSort} className="hidden xl:table-cell" tip="How much worse than the DEX price a 1,000 USDG buy fills. Most are a recorded on-chain quote (snapshot), not live." />
                 <SortHeader k="liquidity" sort={sort} onSort={onSort} />
                 <SortHeader k="volume" sort={sort} onSort={onSort} />
                 <th scope="col" className={cx(TH, "text-left")}>
@@ -440,15 +440,18 @@ export function MarketTable() {
       <HowToRead />
       {/* Below the table, so it never pushes the rows down when the data arrives. */}
       {data && !data.buyEnabled && <BuyOffNotice />}
-      {data && (
-        <Sources
-          lines={[
-            ...data.sources,
-            `Liquidity, volume and holders: ${data.marketData.sourceName}, ${data.marketData.source === "hoodscan" ? `updated ${new Date(data.marketData.updatedAt).toLocaleTimeString()}` : `from ${data.marketData.updatedAt.slice(0, 10)}`}`,
-          ]}
-        />
-      )}
-      <p className="text-caption text-muted">Market data, not investment advice. Robinhood stock tokens may not be offered to US persons or in some other countries.</p>
+      {/* One line: the disclaimer stays visible; the sources wait behind the (i). */}
+      <p className="text-caption text-muted">
+        Market data, not investment advice. Not offered to US persons or in some other countries.{" "}
+        {data && (
+          <SourcesTip
+            lines={[
+              ...data.sources,
+              `Liquidity, volume and holders: ${data.marketData.sourceName}, ${data.marketData.source === "hoodscan" ? `updated ${new Date(data.marketData.updatedAt).toLocaleTimeString()}` : `from ${data.marketData.updatedAt.slice(0, 10)}`}`,
+            ]}
+          />
+        )}
+      </p>
     </div>
   );
 }

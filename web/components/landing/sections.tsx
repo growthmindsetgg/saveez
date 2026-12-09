@@ -176,7 +176,7 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
   const items = [
     {
       term: "Recurring buys",
-      text: "Go through one deep Uniswap pool per asset. A buy is refused if its price is off from the Chainlink price, or that price is stale or paused.",
+      text: "One deep Uniswap pool per asset. A buy is refused if the price is off, stale or paused.",
     },
     // Shown only once Markets buying is switched on: a feature that is not live yet is not worth a paragraph.
     ...(MARKETS_BUY_ENABLED
@@ -184,7 +184,7 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
       : []),
     {
       term: "Your limit",
-      text: "Every plan has a max price drop. If the price you would get is worse than that, the buy does not happen and your money stays put.",
+      text: "Every plan has a max price drop. Past it, the buy does not happen and your money stays put.",
     },
   ];
   return (
@@ -195,7 +195,7 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
             id="price-title"
             eyebrow="Prices"
             title="Fair prices, checked on recurring buys"
-            lead="Recurring buys, sales and gift openings are checked against the Chainlink price first. A bad fill is refused."
+            lead="Every recurring buy is checked against the Chainlink price. A bad fill is refused."
           />
           {IS_TESTNET && (
             <p className="mt-5 text-small text-muted">
@@ -272,11 +272,11 @@ function VaultDiagram() {
 
 export function VaultSection({ recurringFee }: { recurringFee: string }) {
   const items = [
-    { term: "One vault per person", text: "Your stock and cash in your vault are never mixed with anyone else's. Each person gets their own vault." },
+    { term: "One vault per person", text: "Your stock and cash are never mixed with anyone else's." },
     { term: "No admin can take your money", text: "Not even ours. Buys and sales you switch on run on schedule without a new signature, only within the limits you set." },
     {
       term: "Small fees, fixed for good",
-      text: `Recurring buys cost ${recurringFee}. One-time buys are free. Fees are set when the contracts are deployed, capped at 0.2% in the code and can never be raised. The fee on a payday plan comes out of the share you choose to invest, never from the rest of your pay.`,
+      text: `Recurring buys cost ${recurringFee}. One-time buys are free. Fees are fixed at deployment, capped at 0.2% in the code and can never be raised.`,
     },
     {
       term: "Borrow instead of selling",
@@ -330,7 +330,7 @@ export function BusinessSection() {
             id="payday-title"
             eyebrow="For teams"
             title="Pay your team. Let them invest a share of every payday."
-            lead={`Run a business? Fund a ${CASH.symbol} treasury and pay your team once or on a schedule. Each person can send a share of every payday into their own vault before they claim the rest.`}
+            lead={`Fund a ${CASH.symbol} treasury and pay your team once or on a schedule.`}
           />
           <ul className="mt-6 space-y-2">
             {PAYDAY_POINTS.map((t) => (
@@ -382,7 +382,7 @@ export function BusinessSection() {
               ))}
             </ul>
           </div>
-          <p className="mt-3 text-caption text-muted">Once, or every payday. Off until the person turns it on, and they can change it at any time.</p>
+          <p className="mt-3 text-caption text-muted">Off until the person turns it on.</p>
         </figure>
       </div>
     </Wrap>
@@ -398,7 +398,7 @@ export function Faq({ recurringFee }: { recurringFee: string }) {
   return (
     <Wrap id="faq-title" anchor="faq" className="seam">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)]">
-        <SectionHead id="faq-title" title="Questions" lead="Short answers. The docs have the long ones." />
+        <SectionHead id="faq-title" title="Questions" />
         <div className="faq border-b border-line">
           {faqs.map((f) => (
             <details key={f.q} className="group border-t border-line">

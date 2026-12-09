@@ -19,7 +19,7 @@ import { GeoNotice } from "./geo-notice";
 import { GiftBadge } from "./gifts/gift-waiting";
 import { useViewer } from "./providers";
 import { ThemeButton, ThemeToggle } from "./theme";
-import { Button, cx } from "./ui";
+import { Button, LabelTip, cx } from "./ui";
 import { cardActionClass } from "./styles";
 import { SiteNotices } from "./site-notices";
 import { ConnectButton, pickerJustCancelled, SwitchWalletButton, useDisconnectAll } from "./wallet/connect-button";
@@ -957,7 +957,9 @@ function ReadOnlyChip({ address, size }: { address?: string; size: "full" | "pho
 function SetupNotice() {
   return (
     <div role="note" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-sunken px-4 py-2.5">
-      <p className="min-w-0 text-small text-ink">Finish setting up your account to invest. Selling, repaying, withdrawing and claiming pay work without it.</p>
+      <p className="min-w-0 text-small text-ink">
+        <LabelTip label="Finish setting up your account to invest." tip="Selling, repaying, withdrawing and claiming pay work without it." />
+      </p>
       <Link href="/start" className={cardActionClass}>
         Finish setup
       </Link>
@@ -1055,7 +1057,7 @@ function RailPromo() {
       ) : (
         <>
           <p className="text-small font-medium text-rail-ink">Gift a stock</p>
-          <p className="mt-1 pr-10 text-caption text-rail-muted">Send a box of stock tokens to a friend. They open it in their own vault.</p>
+          <p className="mt-1 pr-10 text-caption text-rail-muted">Send a box of stock to a friend.</p>
           <Link
             href="/gifts"
             className="press-flat mt-3 inline-flex h-8 items-center rounded-md border border-rail-line px-3 text-small font-medium text-rail-ink transition-colors hover:bg-rail-hover"

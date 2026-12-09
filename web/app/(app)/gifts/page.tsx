@@ -138,7 +138,7 @@ function Gifts({ prefill }: { prefill: Prefill }) {
   return (
     <>
       <div>
-        <PageHeader title="Gifts" lead={`Send someone a box of stocks worth an amount of ${CASH.symbol}. They open it into their own vault.`} />
+        <PageHeader title="Gifts" lead="Send someone a box of stocks. They open it into their own vault." />
         <GeoNotice />
       </div>
 
@@ -177,7 +177,7 @@ function Gifts({ prefill }: { prefill: Prefill }) {
             <Skeleton className="h-16" />
           ) : gifts.received.length === 0 ? (
             <Empty title="No gifts yet">
-              Gifts sent to this wallet show up here. Share your {BRAND.name} ID from the account menu so friends can send you one.
+              Share your {BRAND.name} ID from the account menu so friends can send you one.
             </Empty>
           ) : (
             <ul className="divide-y divide-line-soft">
@@ -237,7 +237,7 @@ function Gifts({ prefill }: { prefill: Prefill }) {
                 </Button>
               }
             >
-              Gifts you send show up here until they are opened. You can take one back any time before that.
+              You can take a gift back until it is opened.
             </Empty>
           ) : (
             <ul className="divide-y divide-line-soft">
