@@ -7,12 +7,10 @@ import { BRIER_TIP, VIEW_LABEL, showableBrier } from "@/lib/research/types";
 import { UNIVERSE, universeAsset } from "@/lib/research/universe";
 import { BRAND } from "@/lib/brand";
 import {
-  AiLabel,
   AsOf,
   BetaBanner,
   CitedFacts,
   ConvictionMeter,
-  DataLabel,
   Disclaimer,
   LevelsRow,
   LoadError,
@@ -87,9 +85,8 @@ function AssetCard({ assetId, s, at }: { assetId: string; s?: WeeklyAssetSection
             {s.view.levels ? <LevelsRow levels={s.view.levels} compact at={at} /> : <p className="text-caption text-muted">No levels this week: not enough price data.</p>}
           </div>
           <div aria-hidden className="flex-1" />
+          {/* AI-written and Data are marked once on the section heading, not on every card. */}
           <div className="relative z-10 mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-line-soft pt-3">
-            <AiLabel />
-            {s.view.levels && <DataLabel />}
             <span aria-hidden className="ml-auto text-caption font-semibold text-brand-ink">
               Read the full view
             </span>
@@ -246,16 +243,13 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
         id="wr-market"
         title="Market conditions"
         ai
+        // The sample banner at the top already says it is an example, so the sample shows no extra line here.
         meta={
-          <>
-            {sample ? (
-              "Sample layout"
-            ) : (
-              <>
-                Week of {fmtDate(r.weekOf)} · <AsOf at={r.generatedAt} label="Written" />
-              </>
-            )}
-          </>
+          sample ? undefined : (
+            <>
+              Week of {fmtDate(r.weekOf)} · <AsOf at={r.generatedAt} label="Written" />
+            </>
+          )
         }
       >
         <Card>
@@ -271,6 +265,8 @@ function Report({ r, sample }: { r: WeeklyReport; sample: boolean }) {
       <ReportSection
         id="wr-assets"
         title="The assets"
+        ai
+        data
         tip="Research covers assets with a lending market only. It is done on the real stock or fund each Robinhood token tracks, next to the token's own on-chain price."
       >
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
