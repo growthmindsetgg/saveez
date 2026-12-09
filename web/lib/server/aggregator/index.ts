@@ -29,6 +29,7 @@ import {
 } from "./routers.ts";
 import {
   AggregatorError,
+  BUILDABLE_ROUTERS,
   type BuyParams,
   type BuyTx,
   type DexMarket,
@@ -436,6 +437,11 @@ export async function buildBestBuyTx(params: BuyParams): Promise<BuyTx> {
     throw new AggregatorError("bad-address", "Sender and recipient must be wallet addresses.", 400);
   }
   const usdgIn = parseUsdgAmount(params.usdgAmount);
+  // A chosen route must be one SaveEZ builds and checks itself. Compare-only venues never get here.
+  const chosen = params.router;
+  if (chosen !== undefined && !(BUILDABLE_ROUTERS as readonly unknown[]).includes(chosen)) {
+    throw new AggregatorError("bad-router", "SaveEZ only builds buys through KyberSwap or Velora. Pick one of those routes.", 400);
+  }
   // The token comes only from the pinned allowlist in the repo, never from the live or cached list.
   let token: RobinhoodToken | undefined;
   if (params.token) {
@@ -452,7 +458,13 @@ export async function buildBestBuyTx(params: BuyParams): Promise<BuyTx> {
 
   // Fresh quotes, never cached: the transaction is built from these.
   const raw = await quoteAll({ token: token.address, decimals: token.decimals, usdgIn }, deps.fetch, deps.env, { buildableOnly: true });
-  const quotes = raw.filter((q): q is InternalQuote & { amountOut: string } => q.ok && q.buildable && !!q.amountOut);
+  // With a chosen route, only that router's quote is used: never a silent switch to another route.
+  const quotes = raw.filter((q): q is InternalQuote & { amountOut: string } => q.ok && q.buildable && !!q.amountOut && (chosen === undefined || q.router === chosen));
+  if (!quotes.length && chosen !== undefined) {
+    const named = raw.find((q) => q.router === chosen);
+    // Reasons are SaveEZ's own fixed strings (routers.ts never passes venue text on).
+    throw new AggregatorError("route-unavailable", `${named?.routerName ?? "That route"} has no route for this buy right now${named?.reason ? ` (${named.reason})` : ""}. Pick another route or try again in a minute.`, 502);
+  }
   if (!quotes.length) {
     // Reasons are SaveEZ's own fixed strings (routers.ts never passes venue text on).
     const why = raw.map((q) => q.reason).filter(Boolean)[0];
@@ -480,6 +492,9 @@ export async function buildBestBuyTx(params: BuyParams): Promise<BuyTx> {
     } catch (e) {
       failures.push(`${q.routerName}: ${e instanceof RouterCheckError ? e.message : "the answer could not be used"}`);
     }
+  }
+  if (!built && chosen !== undefined) {
+    throw new AggregatorError("route-unavailable", `The swap through ${quotes[0].routerName} could not be built safely. Pick another route or try again in a minute. ${failures.join("; ")}`.trim(), 502);
   }
   if (!built) throw new AggregatorError("build-failed", `The swap could not be built safely. ${failures.join("; ")}`.trim(), 502);
 

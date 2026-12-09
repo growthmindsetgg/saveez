@@ -257,7 +257,16 @@ export type BuyParams = {
   sender: Address;
   /** Used only while the reference is not live. Capped at 100 (1%). */
   slippageBps?: number;
+  /**
+   * Build through this router only (the route the person picked). Only the routers SaveEZ can build
+   * and check are accepted (BUILDABLE_ROUTERS); anything else is refused. Unset: the best of them.
+   */
+  router?: BuildableRouterId;
 };
+
+/** The only venues SaveEZ builds a buy through. Every other venue is compare only. */
+export const BUILDABLE_ROUTERS = ["kyberswap", "paraswap"] as const;
+export type BuildableRouterId = (typeof BUILDABLE_ROUTERS)[number];
 
 /** A refusal with a code the API route maps to a status and the UI can explain. */
 export class AggregatorError extends Error {

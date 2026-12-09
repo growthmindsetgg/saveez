@@ -42,7 +42,8 @@ import {
 } from "./routers.ts";
 import { _resetDeps, _setDeps, buildBestBuyTx, getStockAggregate, listMarkets, marketList, parseUsdgAmount, searchMarkets, shownCompareQuote } from "./index.ts";
 import { MARKET_EXPLORER } from "../../../components/markets/format.ts";
-import { AggregatorError, type Address, type RefPrice } from "./types.ts";
+import { AggregatorError, BUILDABLE_ROUTERS, type Address, type RefPrice } from "./types.ts";
+import { BuyBody } from "./buy-body.ts";
 
 /*
  * Recorded fixtures (live, read-only answers saved on 2026-11-29 from Robinhood Chain services):
@@ -572,6 +573,71 @@ test("buildBestBuyTx refuses compare-only tokens, other networks and bad input",
   await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "100", sender: "0x123" as Address, recipient: SENDER }), code("bad-address"));
   _setDeps({ fetch: recordedFetch, readFeeds, simulate: okSimulate, now: () => SUNDAY, allowBuild: false });
   await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "100", sender: SENDER, recipient: SENDER }), code("wrong-network"));
+});
+
+/* ------------------------------------------------------------------ the route the person picked */
+
+const builds = () => calls.filter((c) => c.endsWith("/route/build") || c.startsWith("api.paraswap.io/transactions"));
+
+test("chosen route: Velora picked while KyberSwap quotes more builds through Velora, with every check", async () => {
+  let simulated = 0;
+  _setDeps({ fetch: recordedFetch, readFeeds, quotePools: recordedPools, simulate: async (a) => (simulated++, okSimulate(a)), now: () => SUNDAY, allowBuild: true });
+  const tx = await buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60, router: "paraswap" });
+  assert.equal(tx.router, "paraswap");
+  const approve = decodeFunctionData({ abi: erc20Abi, data: tx.steps[0].data });
+  assert.deepEqual(approve.args, [PARASWAP_AUGUSTUS, 1_000_000_000n], "the approval is for the chosen router only");
+  assert.equal(tx.steps[1].to, PARASWAP_AUGUSTUS);
+  const d = decodeFunctionData({ abi: PARASWAP_ABI, data: tx.steps[1].data });
+  assert.equal(d.args[1].beneficiary.toLowerCase(), RECIPIENT.toLowerCase());
+  assert.equal(d.args[1].toAmount, BigInt(tx.minOut), "our minimum is inside the calldata");
+  assert.equal(simulated, 1, "the simulation still runs");
+  assert.deepEqual(builds(), ["api.paraswap.io/transactions/4663"], "KyberSwap was never built");
+});
+
+test("chosen route: KyberSwap picked but its minimum is too low is refused, never switched to Velora", async () => {
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 10, router: "kyberswap" }), code("route-unavailable"));
+  assert.ok(!builds().some((c) => c.startsWith("api.paraswap.io")), "Velora was not built");
+  const tx = await buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60, router: "kyberswap" });
+  assert.equal(tx.router, "kyberswap");
+  assert.equal(tx.steps[1].to, KYBER_ROUTER);
+});
+
+test("chosen route: a router without a quote is refused with its own code", async () => {
+  // KyberSwap and Velora have no recorded route for 250 USDG.
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "250", sender: SENDER, recipient: RECIPIENT, router: "paraswap" }), code("route-unavailable"));
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "250", sender: SENDER, recipient: RECIPIENT }), code("no-route"));
+});
+
+test("chosen route: compare-only venues and anything else are refused before any venue is asked", async () => {
+  for (const bad of ["lifi", "relay", "openocean", "0x", "1inch", "uniswap-v3", "uniswap-v4", "KyberSwap", "", "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5"]) {
+    calls = [];
+    await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, router: bad as "kyberswap" }), code("bad-router"));
+    assert.equal(calls.length, 0, `${bad || "(empty)"}: no venue was asked`);
+  }
+});
+
+test("chosen route: every other check still applies (allowlist, simulation, network)", async () => {
+  await assert.rejects(buildBestBuyTx({ ticker: "GLD", usdgAmount: "100", sender: SENDER, recipient: SENDER, router: "kyberswap" }), code("not-allowlisted"));
+  _setDeps({ fetch: recordedFetch, readFeeds, simulate: null, now: () => SUNDAY, allowBuild: true });
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60, router: "paraswap" }), code("simulation-unavailable"));
+  _setDeps({ fetch: recordedFetch, readFeeds, simulate: async () => ({ ok: false, reason: "The swap failed in simulation." }), now: () => SUNDAY, allowBuild: true });
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60, router: "kyberswap" }), code("simulation-failed"));
+  _setDeps({ fetch: recordedFetch, readFeeds, simulate: okSimulate, now: () => SUNDAY, allowBuild: false });
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: SENDER, router: "kyberswap" }), code("wrong-network"));
+});
+
+test("buy request body: router is KyberSwap or Velora only; no other key gets through", () => {
+  assert.deepEqual([...BUILDABLE_ROUTERS], ["kyberswap", "paraswap"]);
+  const base = { sender: SENDER, usdgAmount: "100" };
+  assert.equal(BuyBody.safeParse(base).success, true, "no router: the best of the two, as before");
+  for (const r of BUILDABLE_ROUTERS) assert.equal(BuyBody.safeParse({ ...base, router: r }).data?.router, r);
+  for (const bad of ["lifi", "relay", "openocean", "0x", "1inch", "uniswap-v3", "uniswap-v4", "best", "", KYBER_ROUTER, 1, null]) {
+    const r = BuyBody.safeParse({ ...base, router: bad });
+    assert.equal(r.success, false, `router ${String(bad)} is refused`);
+  }
+  assert.equal(BuyBody.safeParse({ ...base, router: "lifi" }).error?.issues[0]?.message, "SaveEZ only builds buys through KyberSwap or Velora. Pick one of those routes.");
+  assert.equal(BuyBody.safeParse({ ...base, routerAddress: KYBER_ROUTER }).success, false, "unknown keys are refused");
+  assert.equal(BuyBody.safeParse({ ...base, recipient: RECIPIENT }).success, false, "a recipient is vault or wallet, never an address");
 });
 
 test("offline by default: a test that forgets a fake cannot reach the network", async () => {
