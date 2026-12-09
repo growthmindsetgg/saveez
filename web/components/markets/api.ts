@@ -32,5 +32,10 @@ export const DETAIL_SIZES = "1000,10000";
 
 export const fetchMarkets = () => call<MarketsReply>("/api/markets");
 export const fetchMarket = (ticker: string) => call<MarketReply>(`/api/markets/${encodeURIComponent(ticker)}?sizes=${DETAIL_SIZES}`);
-export const requestBuy = (ticker: string, body: { sender: string; usdgAmount: string; recipient: "vault" | "wallet"; token?: string; slippageBps?: number; attested?: true }) =>
+/** Every venue at one ladder size (the route picker asks for the size nearest the typed amount). */
+export const fetchMarketAt = (ticker: string, sizeUsd: number) => call<MarketReply>(`/api/markets/${encodeURIComponent(ticker)}?sizes=${Math.round(sizeUsd)}`);
+export const requestBuy = (
+  ticker: string,
+  body: { sender: string; usdgAmount: string; recipient: "vault" | "wallet"; token?: string; slippageBps?: number; attested?: true; router?: "kyberswap" | "paraswap" },
+) =>
   call<BuyTx>(`/api/markets/${encodeURIComponent(ticker)}/buy`, { method: "POST", body: JSON.stringify(body) });

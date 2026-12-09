@@ -46,10 +46,8 @@ import {
   approveExactCall,
   cancelPlanCalls,
   executePlanCall,
-  investCall,
   isUnlimited,
   lastBuyDue,
-  oneTimeBuyApproval,
   planSetupCalls,
   plansOf,
   stillToSpend,
@@ -63,6 +61,11 @@ import { fmtAsset, fmtPct, fmtPrice, fmtUsdc, intervalLabel, until, usdcInput } 
 import { usePortfolio, type Position } from "@/lib/usePortfolio";
 import { readMoney, readWhole } from "@/lib/money-input";
 import { oneTimeMinOut } from "@/lib/pool-fee";
+import { saveezOnceCalls, saveezOnceProblem, saveezOnceQuote } from "@/lib/saveez-once";
+import { buildRouteList, resolveRoute, SAVEEZ_ROUTE_NAME, type RouteId } from "@/lib/route-options";
+import { RoutePicker } from "@/components/markets/route-picker";
+import { useRouteQuotes } from "@/components/markets/use-route-quotes";
+import { PreparedBuyReview, usePreparedBuy } from "@/components/markets/prepared-buy";
 import { planFirstBuy } from "@/lib/first-buy";
 import { usePoolFees } from "@/lib/usePoolFees";
 import { planCardStatus, slotName } from "@/lib/plan-status";
@@ -173,8 +176,10 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
   const approvalTx = useTx();
   const runnersTx = useTx();
   const earnTx = useTx();
+  // A one-time buy through KyberSwap or Velora (the route picker): the checked Markets buy, into the vault.
+  const routeBuy = usePreparedBuy();
   // Every approval below is worked out from one snapshot of the allowance, so only one send at a time.
-  const anyBusy = buyTx.state.busy || plansTx.state.busy || approvalTx.state.busy || runnersTx.state.busy || earnTx.state.busy;
+  const anyBusy = buyTx.state.busy || plansTx.state.busy || approvalTx.state.busy || runnersTx.state.busy || earnTx.state.busy || routeBuy.state.busy;
   const me = viewer.address;
   // Buys, plans and new deposits need the jurisdiction attestation from /start and an allowed country.
   // Only for the connected wallet: a read-only "?view=" visitor is never asked to attest for someone else.
@@ -233,15 +238,30 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
           : undefined;
 
   // ---- one-time buy
-  // Manual buys work at any hour. The estimate comes from the oracle price; the buy itself refuses to
-  // fill below `minOnce` (the minimum output is checked in the contract). The review row and the call
-  // use this one value, so what the person reads is what is sent.
-  // The minimum counts the exchange pool's fee, as PriceGuard does (audit P-02). It is read from the oracle quote,
-  // not from PriceGuard.minOut, so a weekend one-time buy still works. No price or no fee read: no minimum, no buy.
-  const onceQuote = amount > 0n ? oneTimeMinOut(amount, pos.price, asset.decimals, poolFee, MAX_BUY_SLIPPAGE_BPS) : undefined;
+  // The SaveEZ pool route (lib/saveez-once.ts): the estimate comes from the oracle price; the buy itself
+  // refuses to fill below `minOnce` (checked in the contract), after the pool's fee (audit P-02). The review
+  // row and the call use this one value, so what the person reads is what is sent.
+  const onceQuote = saveezOnceQuote(amount, pos.price, asset.decimals, poolFee);
   const estOut = onceQuote?.afterFee;
   const minOnce = onceQuote?.min ?? 0n;
   const overWallet = ready && amount > p.walletUsdc;
+  // The route picker: live estimates on mainnet (KyberSwap and Velora pickable only while Markets buying is
+  // on and the vault exists, since Invest buys go into the vault); on testnet only the SaveEZ pool route.
+  const live = useRouteQuotes(IS_TESTNET || mode !== "once" ? null : asset.realTicker, amountIn.error ? 0n : amount);
+  const routes = buildRouteList({
+    quotes: live.quotes,
+    typedUnits: amountIn.error ? 0n : amount,
+    decimals: asset.decimals,
+    ticker: asset.symbol,
+    tokenPriceUsd: live.tokenPriceUsd ?? (pos.price ? Number(pos.price) / 1e8 : null),
+    buyEnabled: live.buyEnabled,
+    tokenBuyable: live.market?.token.buyable ?? false,
+    aggregatorBlocked: ready && !p.vault ? "Needs your vault first. Your first buy through the SaveEZ pool opens it." : undefined,
+    saveez: { available: true, priceOut: estOut },
+  });
+  const [pickedRoute, setPickedRoute] = useState<RouteId | null>(null);
+  const route = resolveRoute(routes, pickedRoute);
+  const viaRouter = route?.id === "kyberswap" || route?.id === "paraswap" ? route.id : undefined;
   const onceReason =
     baseReason ??
     (amountIn.error
@@ -250,25 +270,22 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
         ? "Enter an amount"
         : overWallet
           ? `Not enough ${CASH.symbol} in your wallet`
-          : pos.transfersPaused
-            ? `${asset.symbol} is paused by its issuer`
-            : !pos.price
-              ? "Waiting for the price…"
-              : poolFee === undefined
-              ? fees.failed
-                ? "Could not read the exchange fee. Reload the page."
-                : "Waiting for the exchange fee…"
-              : minOnce === 0n
-                  ? "Enter a larger amount"
-                  : undefined);
+          : viaRouter
+            ? !p.vault
+              ? "Open your vault first"
+              : undefined
+            : saveezOnceProblem({ symbol: asset.symbol, transfersPaused: pos.transfersPaused, price: pos.price, poolFee, feesFailed: fees.failed, minOut: minOnce }));
   const canBuy = onceReason === undefined;
 
   async function buyOnce() {
     if (!canBuy) return;
-    // Recurring plans spend the same router allowance: the approval covers exactly what the plans still
-    // need plus this buy (lib/actions.ts, the same rule as the chat card), so a buy never eats plan budget.
-    const approval = oneTimeBuyApproval(amount, budgets, p.routerAllowance, `Allow ${BRAND.name} to take the ${CASH.symbol} for this buy`);
-    const calls: Call[] = [...approval, investCall(asset, amount, minOnce)];
+    if (viaRouter) {
+      // The checked Markets buy for exactly this router, into this wallet's own vault (the server reads
+      // VaultFactory.vaultOf; the browser checks the swap pays that same vault before the wallet opens).
+      await routeBuy.prepare({ ticker: asset.realTicker, usdgIn: amount, usdgAmount: usdcInput(amount), to: "vault", router: viaRouter, expectRecipient: p.vault });
+      return;
+    }
+    const calls: Call[] = saveezOnceCalls(asset, amount, minOnce, budgets, p.routerAllowance, `Allow ${BRAND.name} to take the ${CASH.symbol} for this buy`);
     // A one-time buy is routine: the check mark in the status, no confetti (docs/DESIGN.md section 6).
     if (await buyTx.run(calls, `Bought. The ${asset.name} is in your vault.`)) setAmt("");
   }
@@ -317,6 +334,8 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
   /** A finished buy or plan result belongs to the form it came from: clear it when the asset or mode changes. */
   const clearBuyStatus = () => {
     if (!buyTx.state.busy) buyTx.reset();
+    // A prepared route buy belongs to the asset and amount it was made for.
+    if (!routeBuy.state.busy) routeBuy.clear();
   };
 
   async function savePlan() {
@@ -437,28 +456,52 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
   const network: ReviewItem = { label: "Network", value: NETWORK_NAME, hint: GAS_NOTE };
 
   // ---- the always-visible review rows (commit pattern, docs/DESIGN.md section 7; audit IN-1)
-  const onceItems: ReviewItem[] = [
-    { label: "You pay", value: amount > 0n ? `$${fmtUsdc(amount)}` : "-", hint: `${CASH.symbol} from your wallet`, emphasis: true },
-    {
-      label: "You get about",
-      value: estOut !== undefined ? `${fmtAsset(estOut, asset.decimals)} ${asset.symbol}` : "-",
-      hint: pos.price ? `At $${fmtPrice(pos.price)} each` : undefined,
-      tip: `Estimated from the ${PRICE_SOURCE} price right now, after the exchange pool's own fee${poolFee !== undefined ? ` (${fmtPct(poolFee / 100)})` : ""}. The pool may fill a little higher or lower.`,
-    },
-    {
-      label: "You get at least",
-      value: amount > 0n && pos.price ? `${fmtAsset(minOnce, asset.decimals)} ${asset.symbol}` : "-",
-      tip: `The least this buy accepts: the ${PRICE_SOURCE} price, minus the exchange pool's fee, minus ${fmtPct(MAX_BUY_SLIPPAGE_BPS)}. Checked on chain. If the pool would give less, the buy fails and nothing is taken.`,
-    },
-    { label: "Fee", value: "$0.00 (0%)", hint: `One-time buys have no ${BRAND.name} fee` },
-    {
-      label: "Max price drop",
-      value: fmtPct(MAX_BUY_SLIPPAGE_BPS),
-      tip: `The buy fails instead of filling more than ${fmtPct(MAX_BUY_SLIPPAGE_BPS)} below the ${PRICE_SOURCE} price.`,
-    },
-    { label: "Goes to", value: "Your vault" },
-    network,
-  ];
+  // The SaveEZ pool route's estimate: the pool's live quote on mainnet when there is one, else the oracle estimate.
+  const saveezOut = route?.id === "saveez" && route.amountOut > 0n ? route.amountOut : estOut;
+  const onceItems: ReviewItem[] = viaRouter
+    ? [
+        { label: "You pay", value: amount > 0n ? `$${fmtUsdc(amount)}` : "-", hint: `${CASH.symbol} from your wallet`, emphasis: true },
+        {
+          label: "Estimated receive",
+          value: route && route.amountOut > 0n ? `${fmtAsset(route.amountOut, asset.decimals)} ${asset.symbol}` : "-",
+          tip: `${route?.name}'s live quote for your amount. Not guaranteed: the swap can give a little more or less, never below the minimum.`,
+        },
+        {
+          label: "Minimum received",
+          value: "Shown when you review",
+          tip: "Set from the live Chainlink price when SaveEZ builds the swap, and checked inside it. If the swap would give less, it does not go through.",
+        },
+        { label: "Route", value: route?.name ?? "-", hint: route?.feeNote },
+        { label: "Fee", value: "$0.00 (0%)", hint: `One-time buys have no ${BRAND.name} fee` },
+        { label: "Goes to", value: "Your vault", hint: `${route?.name} sends it straight there` },
+        network,
+      ]
+    : [
+        { label: "You pay", value: amount > 0n ? `$${fmtUsdc(amount)}` : "-", hint: `${CASH.symbol} from your wallet`, emphasis: true },
+        {
+          label: "Estimated receive",
+          value: saveezOut !== undefined && amount > 0n ? `${fmtAsset(saveezOut, asset.decimals)} ${asset.symbol}` : "-",
+          hint: route?.basis === "live" ? "From the pool's live quote" : pos.price ? `At $${fmtPrice(pos.price)} each` : undefined,
+          tip:
+            route?.basis === "live"
+              ? "From the pool's live quote for your amount. Not guaranteed: the pool may fill a little higher or lower."
+              : `Estimated from the ${PRICE_SOURCE} price right now, after the exchange pool's own fee${poolFee !== undefined ? ` (${fmtPct(poolFee / 100)})` : ""}. The pool may fill a little higher or lower.`,
+        },
+        {
+          label: "Minimum received",
+          value: amount > 0n && pos.price ? `${fmtAsset(minOnce, asset.decimals)} ${asset.symbol}` : "-",
+          tip: `The least this buy accepts: the ${PRICE_SOURCE} price, minus the exchange pool's fee, minus ${fmtPct(MAX_BUY_SLIPPAGE_BPS)}. Checked on chain. If the pool would give less, the buy fails and nothing is taken.`,
+        },
+        { label: "Route", value: SAVEEZ_ROUTE_NAME, hint: "The asset's own Uniswap pool" },
+        { label: "Fee", value: "$0.00 (0%)", hint: `One-time buys have no ${BRAND.name} fee` },
+        {
+          label: "Max price drop",
+          value: fmtPct(MAX_BUY_SLIPPAGE_BPS),
+          tip: `The buy fails instead of filling more than ${fmtPct(MAX_BUY_SLIPPAGE_BPS)} below the ${PRICE_SOURCE} price.`,
+        },
+        { label: "Goes to", value: "Your vault" },
+        network,
+      ];
 
   const planItems: ReviewItem[] = [
     {
@@ -602,7 +645,18 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
             />
           </div>
 
-          {mode === "once" ? (
+          {mode === "once" && viaRouter && routeBuy.tx && !routeBuy.stale ? (
+            // The checked aggregator buy, prepared for this wallet: every number from the server, then one button.
+            <div className="mt-6">
+              <PreparedBuyReview
+                p={routeBuy}
+                onBack={() => {
+                  if (routeBuy.state.done) setAmt("");
+                  routeBuy.clear();
+                }}
+              />
+            </div>
+          ) : mode === "once" ? (
             <div className="mt-6 grid gap-4">
               <AmountInput
                 label="Amount"
@@ -633,10 +687,31 @@ function InvestInner({ initialSymbol, initialMode }: { initialSymbol?: string; i
                   )
                 }
               />
+              <RoutePicker
+                list={routes}
+                selected={route?.id ?? null}
+                onSelect={(id) => {
+                  setPickedRoute(id);
+                  routeBuy.clear();
+                  clearBuyStatus();
+                }}
+                ticker={asset.symbol}
+                decimals={asset.decimals}
+                refresh={IS_TESTNET ? null : live.refresh}
+                loading={live.loading}
+                error={live.error}
+                empty={amount > 0n && !amountIn.error ? undefined : "Enter an amount to see your estimate."}
+              />
               <ReviewPanel title="Your buy" items={onceItems} />
+              {routeBuy.stale && <Notice tone="info">Your wallet or network changed, so the prepared buy was cleared. Review it again.</Notice>}
+              {routeBuy.error && (
+                <Notice tone="danger">
+                  <span role="alert">{routeBuy.error}</span>
+                </Notice>
+              )}
               <div>
-                <Button ref={confirmRef} size="lg" className="w-full" disabled={!canBuy} onClick={buyOnce}>
-                  {onceReason ?? `Buy ${asset.symbol} for $${fmtUsdc(amount)}`}
+                <Button ref={confirmRef} size="lg" className="w-full" disabled={!canBuy || routeBuy.loading} onClick={buyOnce}>
+                  {routeBuy.loading ? `Checking ${route?.name}…` : (onceReason ?? (viaRouter ? `Review buy via ${route?.name}` : `Buy ${asset.symbol} for $${fmtUsdc(amount)}`))}
                 </Button>
                 <TxStatus state={buyTx.state} />
               </div>

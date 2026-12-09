@@ -45,7 +45,13 @@ export type BuyExpectation = {
   usdgIn: bigint;
   /** Where the tokens must go, when the browser knows it independently (the connected wallet for "My wallet"). */
   recipient?: string;
+  /** The route the person picked, when they picked one: the approval and the swap must be for that router only. */
+  router?: BuyRouterId;
 };
+
+/** The routes a buy can be built through, by id (the same ids as lib/server/aggregator BUILDABLE_ROUTERS). */
+export type BuyRouterId = "kyberswap" | "paraswap";
+export const BUY_ROUTER_BY_ID: Readonly<Record<BuyRouterId, string>> = { kyberswap: BUY_ROUTERS[0], paraswap: BUY_ROUTERS[1] };
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const ZERO = /^0x0{40}$/i;
@@ -66,6 +72,7 @@ export function buyStepsProblem(steps: readonly Step[], expect: BuyExpectation):
     return "The first step is not a USDG approval.";
   }
   if (!BUY_ROUTERS.some((r) => same(r, spender))) return "The approval is for an unknown contract.";
+  if (expect.router !== undefined && !(Object.hasOwn(BUY_ROUTER_BY_ID, expect.router) && same(BUY_ROUTER_BY_ID[expect.router], spender))) return "The prepared buy is not for the route you picked.";
   if (!(expect.usdgIn > 0n) || amount !== expect.usdgIn) return "The approval is not for exactly the amount you entered.";
   if (!same(swap.to, spender)) return "The swap does not go to the approved router.";
   const selector = BUY_ROUTER_SELECTORS[spender.toLowerCase()];

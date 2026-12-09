@@ -216,4 +216,11 @@ test("A-02 fixed: the browser refuses buy steps that are not 'approve USDG to a 
   assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn: 50_000_000n })!, /exactly the amount you entered/);
   // A known recipient (receive in my wallet) must be the swap's receiver.
   assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, recipient: evil })!, /somewhere else/);
+  // A picked route: steps for the other router are refused, the picked one passes.
+  assert.equal(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, router: "kyberswap" }), null);
+  assert.equal(buyStepsProblem([approve(PARASWAP_AUGUSTUS), veloraSwap], { usdgIn, router: "paraswap" }), null);
+  assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, router: "paraswap" })!, /route you picked/);
+  assert.match(buyStepsProblem([approve(PARASWAP_AUGUSTUS), veloraSwap], { usdgIn, router: "kyberswap" })!, /route you picked/);
+  assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, router: "lifi" as "kyberswap" })!, /route you picked/);
+  assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, router: "toString" as "kyberswap" })!, /route you picked/);
 });
