@@ -120,31 +120,6 @@ const STEPS = [
   { title: "It runs on its own", text: "Each buy lands in your vault. Change or stop the plan whenever you like.", art: <PlanSnippet /> },
 ];
 
-/** Four plain facts under the hero. */
-const PROOF: { text: string; d: string }[] = [
-  { text: "Recurring buys checked against Chainlink", d: "M12 3.5 19.5 6.5v5.5c0 4.5-3.5 7.5-7.5 8.5-4-1-7.5-4-7.5-8.5V6.5zM9 12l2 2 4-4" },
-  { text: "One deep Uniswap pool per asset", d: "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" },
-  { text: "Your own vault contract", d: "M5 10.5h14V20H5zM8 10.5V7a4 4 0 0 1 8 0v3.5M12 14v2.5" },
-  { text: "Borrow on Morpho, no repayment date", d: "M3 9.5 12 4.5l9 5M5.5 11v6M10 11v6M14 11v6M18.5 11v6M3.5 20h17" },
-];
-
-export function ProofStrip() {
-  return (
-    <section aria-label="How SaveEZ keeps buys safe" className="px-4 sm:px-6 lg:px-8">
-      <ul className="mx-auto grid max-w-[1200px] grid-cols-1 gap-x-6 gap-y-3 border-y border-line py-6 sm:grid-cols-2 lg:grid-cols-4">
-        {PROOF.map((f) => (
-          <li key={f.text} className="flex items-center gap-2.5 text-small text-muted">
-            <svg aria-hidden viewBox="0 0 24 24" width="16" height="16" className="shrink-0 text-icon-quiet" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d={f.d} />
-            </svg>
-            {f.text}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 export function HowItWorks() {
   return (
     <Wrap id="how-title" anchor="how">
@@ -176,14 +151,12 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
   const items = [
     {
       term: "Recurring buys",
-      text: "Go through one deep Uniswap pool for each asset, chosen when SaveEZ was deployed. A buy is refused if its price is off from the Chainlink price, or if that price is stale or paused.",
+      text: "Go through one deep Uniswap pool per asset. A buy is refused if its price is off from the Chainlink price, or that price is stale or paused.",
     },
-    {
-      term: "One-time buys on Markets",
-      text: MARKETS_BUY_ENABLED
-        ? "Compare venues on Robinhood Chain and take the best checked route. You see the quote before you confirm."
-        : "Will compare venues on Robinhood Chain for the best checked route. Buying on Markets is not switched on yet; for now Markets shows prices only.",
-    },
+    // Shown only once Markets buying is switched on: a feature that is not live yet is not worth a paragraph.
+    ...(MARKETS_BUY_ENABLED
+      ? [{ term: "One-time buys on Markets", text: "Compare venues on Robinhood Chain and take the best checked route. You see the quote before you confirm." }]
+      : []),
     {
       term: "Your limit",
       text: "Every plan has a max price drop. If the price you would get is worse than that, the buy does not happen and your money stays put.",
@@ -197,7 +170,7 @@ export function FairPrices({ recurringFee }: { recurringFee: string }) {
             id="price-title"
             eyebrow="Prices"
             title="Fair prices, checked on recurring buys"
-            lead="Recurring buys, sales and gift openings are checked against the Chainlink price before they go through. A bad fill is refused, not filled. A one-time buy uses the minimum price shown in the app, set from the quote."
+            lead="Recurring buys, sales and gift openings are checked against the Chainlink price first. A bad fill is refused."
           />
           {IS_TESTNET && (
             <p className="mt-5 text-small text-muted">
@@ -275,7 +248,7 @@ function VaultDiagram() {
 export function VaultSection({ recurringFee }: { recurringFee: string }) {
   const items = [
     { term: "One vault per person", text: "Your stock and cash in your vault are never mixed with anyone else's. Each person gets their own vault." },
-    { term: "No admin can take your money", text: "No admin or owner function can take money out of your vault. Not even ours. Buys and sales you switch on can run on schedule without a new signature, and only within the limits you set." },
+    { term: "No admin can take your money", text: "Not even ours. Buys and sales you switch on run on schedule without a new signature, only within the limits you set." },
     {
       term: "Small fees, fixed for good",
       text: `Recurring buys cost ${recurringFee}. One-time buys are free. Fees are set when the contracts are deployed, capped at 0.2% in the code and can never be raised. The fee on a payday plan comes out of the share you choose to invest, never from the rest of your pay.`,
@@ -303,7 +276,7 @@ export function VaultSection({ recurringFee }: { recurringFee: string }) {
     <Wrap id="trust-title" anchor="safety" className="band-surface">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
         <div>
-          <SectionHead id="trust-title" eyebrow="Safety" title="No admin function can move your money" lead="Your vault, only you control. Built so that SaveEZ can't move your money. Here is how." />
+          <SectionHead id="trust-title" eyebrow="Safety" title="No admin function can move your money" lead="Only your wallet controls your vault." />
           <VaultDiagram />
           <div className="mt-6 space-y-2 text-small text-muted">
             <p>Not investment advice. Prices can fall and you can lose money.</p>
