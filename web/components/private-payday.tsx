@@ -112,6 +112,7 @@ export function PrivatePayRisks({ role, compact = false }: { role: "employer" | 
           The money sits in Fairblock&apos;s contract, not with SaveEZ. Fairblock can change that contract, and on Robinhood Chain it is controlled by one admin key, not a
           multisig. Fairblock says its admin can freeze an account or force a withdrawal to the owner&apos;s own wallet.
         </li>
+        <li>Each step waits for Fairblock&apos;s network. If it stops answering, money can stay pending in the contract.</li>
         <li>Fairblock charges its own small fees in ETH. SaveEZ charges nothing for private pay.</li>
         <li>New on Robinhood Chain and not yet tried here with a real payment. Start with a small amount.</li>
       </ul>
@@ -121,7 +122,6 @@ export function PrivatePayRisks({ role, compact = false }: { role: "employer" | 
           More details
         </summary>
         <ul className="mt-1.5 list-disc space-y-1 pl-4">
-          <li>Each step waits for Fairblock&apos;s network. If it stops answering, money can stay pending in the contract.</li>
           <li>Fairblock keeps an encrypted record of each payment for its compliance tools.</li>
           {role === "employer" ? <li>There is no schedule: you sign every private payday yourself.</li> : <li>You collect each private payday yourself. Your keys stay in this browser.</li>}
         </ul>
