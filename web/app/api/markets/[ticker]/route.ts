@@ -2,13 +2,13 @@ import { connection } from "next/server";
 import { json } from "@/lib/server/backend";
 import { getStockAggregate } from "@/lib/server/aggregator";
 import { buyEnabled } from "@/lib/server/aggregator/buy-gate";
-import { errorReply, marketLimit, PUBLIC_CACHE, READ_RULES } from "@/lib/server/aggregator/http";
+import { errorReply, marketLimit, DETAIL_CACHE, READ_RULES } from "@/lib/server/aggregator/http";
 
 /**
  * GET /api/markets/AAPL?sizes=1000,10000 -> { market: StockAggregate, buyEnabled }
  *
  * One Robinhood token on Robinhood Chain with every venue's USDG quote side by side at each size
- * (KyberSwap, Velora, OpenOcean, LI.FI, 0x, 1inch, the pinned Uniswap v3/v4 pools), the Chainlink
+ * (KyberSwap, Velora, OpenOcean, LI.FI, Relay, 0x, 1inch, the pinned Uniswap v3/v4 pools), the Chainlink
  * reference, DEX price, liquidity, volume, holders, 1k/10k price impact and freshness. Sizes snap to
  * a fixed ladder (at most 4).
  */
@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ tick
   }
   try {
     const market = await getStockAggregate(ticker.slice(0, 16), sizes);
-    return json({ market, buyEnabled: buyEnabled() }, 200, PUBLIC_CACHE);
+    return json({ market, buyEnabled: buyEnabled() }, 200, DETAIL_CACHE);
   } catch (e) {
     return errorReply(e, "market detail");
   }

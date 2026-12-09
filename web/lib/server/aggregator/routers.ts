@@ -12,8 +12,10 @@ import { AggregatorError, type Address, type Hex, type RefPrice, type RobinhoodT
  * pinned router, pays from USDG, spends exactly the asked amount, sends to the asked recipient,
  * enforces our minimum output, and every other security-relevant field matches the values pinned
  * from real Robinhood Chain builds (executor, permit, flags, fee and partner fields, ETH value).
- * Compare only: OpenOcean and LI.FI (no key), 0x and 1inch (need a key), and the pinned direct
- * Uniswap v3 and v4 pools (quoted on-chain, see onchain.ts). Venue error text is never passed on.
+ * Compare only: OpenOcean, LI.FI and Relay (no key needed; a key raises their rate limits), 0x and
+ * 1inch (need a key), and the pinned direct Uniswap v3 and v4 pools (quoted on-chain, see
+ * onchain.ts). Compare-only venues never build a transaction: their route objects and calldata are
+ * dropped. Venue error text is never passed on.
  */
 
 export const CHAIN_ID = ROBINHOOD.chainId;
@@ -40,6 +42,7 @@ export const ROUTER_NAMES: Record<RouterId, string> = {
   paraswap: "Velora (ParaSwap)",
   openocean: "OpenOcean",
   lifi: "LI.FI",
+  relay: "Relay",
   "0x": "0x",
   "1inch": "1inch",
   "uniswap-v3": "Uniswap v3 pool",
@@ -50,6 +53,7 @@ export const ROUTER_KIND: Record<RouterId, VenueKind> = {
   paraswap: "aggregator",
   openocean: "aggregator",
   lifi: "aggregator",
+  relay: "aggregator",
   "0x": "aggregator",
   "1inch": "aggregator",
   "uniswap-v3": "pool",
@@ -59,6 +63,7 @@ export const ROUTER_KIND: Record<RouterId, VenueKind> = {
 export type RouterEnv = {
   KYBERSWAP_CLIENT_ID?: string;
   LIFI_API_KEY?: string;
+  RELAY_API_KEY?: string;
   ZEROX_API_KEY?: string;
   ONEINCH_API_KEY?: string;
 };
@@ -99,7 +104,21 @@ function fail(router: RouterId, usdgIn: bigint, reason: string, buildable = fals
   return { router, routerName: ROUTER_NAMES[router], kind: ROUTER_KIND[router], ok: false, reason, usdgIn: usdgIn.toString(), buildable };
 }
 
-function okQuote(router: RouterId, q: QuoteRequest, out: bigint, buildable: boolean, feeNote: string, route?: unknown): InternalQuote {
+/** Highest network cost (USD) shown for one swap on Robinhood Chain; anything above is treated as unknown. */
+export const MAX_GAS_USD = 50;
+
+/**
+ * A venue's network cost estimate in USD, display only: never used to rank routes or to set a
+ * minimum. Plain numbers only (a venue's text is never read); anything else, or out of range, is unknown.
+ */
+export function gasUsdOf(v: unknown): number | undefined {
+  if (typeof v !== "string" && typeof v !== "number") return undefined;
+  if (typeof v === "string" && !/^\d{1,6}(\.\d{1,30})?$/.test(v)) return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n <= MAX_GAS_USD ? n : undefined;
+}
+
+function okQuote(router: RouterId, q: QuoteRequest, out: bigint, buildable: boolean, feeNote: string, route?: unknown, extra: { gasUsd?: number } = {}): InternalQuote {
   if (out <= 0n) return fail(router, q.usdgIn, "No route", buildable);
   return {
     router,
@@ -111,6 +130,7 @@ function okQuote(router: RouterId, q: QuoteRequest, out: bigint, buildable: bool
     effPrice: effPrice(q.usdgIn, out, q.decimals),
     buildable,
     feeNote,
+    ...(extra.gasUsd !== undefined ? { gasUsd: extra.gasUsd } : {}),
     route,
   };
 }
@@ -154,7 +174,7 @@ const errText = (e: unknown) => (e instanceof RouterCheckError ? e.message : "Ro
 const KYBER = "https://aggregator-api.kyberswap.com/robinhood/api/v1";
 const kyberHeaders = (env: RouterEnv) => ({ "x-client-id": env.KYBERSWAP_CLIENT_ID || "saveez", accept: "application/json" });
 
-type KyberRouteSummary = { tokenIn: string; tokenOut: string; amountIn: string; amountOut: string; extraFee?: { feeAmount?: string } };
+type KyberRouteSummary = { tokenIn: string; tokenOut: string; amountIn: string; amountOut: string; gasUsd?: string; extraFee?: { feeAmount?: string } };
 
 export function parseKyberQuote(json: unknown, q: QuoteRequest): InternalQuote {
   const body = json as { code?: number; data?: { routeSummary?: KyberRouteSummary; routerAddress?: string } };
@@ -166,7 +186,7 @@ export function parseKyberQuote(json: unknown, q: QuoteRequest): InternalQuote {
   if (out === null) return fail("kyberswap", q.usdgIn, "Bad amount", true);
   // A route that carries an extra fee is refused at build time anyway; the amount is never echoed.
   const fee = rs.extraFee?.feeAmount ? "The router reports an extra fee on this route." : "No router fee. Pool fees are in the price.";
-  return okQuote("kyberswap", q, out, true, fee, rs);
+  return okQuote("kyberswap", q, out, true, fee, rs, { gasUsd: gasUsdOf(rs.gasUsd) });
 }
 
 export async function kyberQuote(q: QuoteRequest, fetchImpl: FetchLike, env: RouterEnv): Promise<InternalQuote> {
@@ -297,6 +317,7 @@ type PriceRoute = {
   contractAddress?: string;
   contractMethod?: string;
   partnerFee?: number;
+  gasCostUSD?: string;
 };
 
 export function parseParaswapQuote(json: unknown, q: QuoteRequest): InternalQuote {
@@ -314,7 +335,7 @@ export function parseParaswapQuote(json: unknown, q: QuoteRequest): InternalQuot
   const buildable = pr.contractMethod === "swapExactAmountIn";
   const partnerFee = typeof pr.partnerFee === "number" && Number.isFinite(pr.partnerFee) && pr.partnerFee > 0 ? Math.min(pr.partnerFee, 100) : 0;
   const fee = partnerFee ? `Router partner fee ${partnerFee.toFixed(2)}% is in the price.` : "No router fee. Pool fees are in the price.";
-  return okQuote("paraswap", q, out, buildable, buildable ? fee : `${fee} Compare only (this route type cannot be built here).`, pr);
+  return okQuote("paraswap", q, out, buildable, buildable ? fee : `${fee} Compare only (this route type cannot be built here).`, pr, { gasUsd: gasUsdOf(pr.gasCostUSD) });
 }
 
 export async function paraswapQuote(q: QuoteRequest, fetchImpl: FetchLike): Promise<InternalQuote> {
@@ -439,7 +460,7 @@ export async function openOceanQuote(q: QuoteRequest, fetchImpl: FetchLike): Pro
 export function parseLifiQuote(json: unknown, q: QuoteRequest): InternalQuote {
   const j = json as {
     action?: { fromChainId?: number; toChainId?: number; fromToken?: { address?: string }; toToken?: { address?: string }; fromAmount?: string };
-    estimate?: { toAmount?: string; feeCosts?: { percentage?: unknown }[] };
+    estimate?: { toAmount?: string; feeCosts?: { percentage?: unknown }[]; gasCosts?: { amountUSD?: unknown }[] };
   };
   const a = j?.action;
   if (!a || !j.estimate) return fail("lifi", q.usdgIn, "No route");
@@ -450,7 +471,10 @@ export function parseLifiQuote(json: unknown, q: QuoteRequest): InternalQuote {
   if (out === null) return fail("lifi", q.usdgIn, "Bad amount");
   // Numbers only from the fee list (never its text): the sum of the percentage fees.
   const pct = (j.estimate.feeCosts ?? []).map((f) => Number(f?.percentage)).filter((n) => Number.isFinite(n) && n > 0 && n < 0.1).reduce((s, n) => s + n, 0);
-  return okQuote("lifi", q, out, false, pct > 0 ? `LI.FI fee ${(pct * 100).toFixed(2)}% is in the price. Compare only.` : "Compare only.");
+  // Network cost: the sum of the gas lines, only when every line is a plain number.
+  const gas = (j.estimate.gasCosts ?? []).map((g) => gasUsdOf(g?.amountUSD));
+  const gasUsd = gas.length && gas.every((g) => g !== undefined) ? gasUsdOf((gas as number[]).reduce((s, n) => s + n, 0)) : undefined;
+  return okQuote("lifi", q, out, false, pct > 0 ? `LI.FI fee ${(pct * 100).toFixed(2)}% is in the price. Compare only.` : "Compare only.", undefined, { gasUsd });
 }
 
 export async function lifiQuote(q: QuoteRequest, fetchImpl: FetchLike, env: RouterEnv): Promise<InternalQuote> {
@@ -462,6 +486,59 @@ export async function lifiQuote(q: QuoteRequest, fetchImpl: FetchLike, env: Rout
     return parseLifiQuote(await getJson(fetchImpl, url, { headers }), q);
   } catch (e) {
     return fail("lifi", q.usdgIn, errText(e));
+  }
+}
+
+/**
+ * Relay's same-chain quote. Relay lists Robinhood Chain (id 4663, "tokenSupport": "All") in
+ * GET https://api.relay.link/chains (checked 2026-12-09). POST /quote answers without a key but is
+ * deprecated (rate limit reduced from 2027-01-09, retired 2027-02-23); with RELAY_API_KEY set the key
+ * is sent and the limit is the key's. TODO: move to POST /quote/v3 (key required) before 2027-02-23.
+ */
+const RELAY_QUOTE = "https://api.relay.link/quote";
+
+type RelayAmount = { currency?: { chainId?: number; address?: string }; amount?: string; amountUsd?: unknown };
+
+/**
+ * Relay answers with the amount the user receives after its relayer fee (details.currencyOut.amount;
+ * the fee in fees.relayer is already taken). Compare only: the steps and calldata in the answer are
+ * ignored, never built and never passed on.
+ */
+export function parseRelayQuote(json: unknown, q: QuoteRequest): InternalQuote {
+  const j = json as { details?: { currencyIn?: RelayAmount; currencyOut?: RelayAmount }; fees?: { gas?: RelayAmount; relayer?: RelayAmount } };
+  const d = j?.details;
+  if (!d?.currencyIn || !d.currencyOut) return fail("relay", q.usdgIn, "No route");
+  const i = d.currencyIn;
+  const o = d.currencyOut;
+  if (i.currency?.chainId !== CHAIN_ID || o.currency?.chainId !== CHAIN_ID || !eq(i.currency?.address, USDG) || !eq(o.currency?.address, q.token) || toBig(i.amount) !== q.usdgIn) {
+    return fail("relay", q.usdgIn, "Route does not match the request");
+  }
+  const out = toBig(o.amount);
+  if (out === null) return fail("relay", q.usdgIn, "Bad amount");
+  // The relayer fee as a share of the input, from the two USDG amounts only, never from text.
+  const r = j.fees?.relayer;
+  const relayer = r && r.currency?.chainId === CHAIN_ID && eq(r.currency?.address, USDG) ? toBig(r.amount) : null;
+  const pct = relayer !== null && relayer > 0n && relayer < q.usdgIn ? Number((relayer * 1_000_000n) / q.usdgIn) / 1_000_000 : 0;
+  const feeNote = pct > 0 ? `Relay fee ${(pct * 100).toFixed(2)}% is in the price. Compare only.` : "Compare only.";
+  return okQuote("relay", q, out, false, feeNote, undefined, { gasUsd: gasUsdOf(j.fees?.gas?.amountUsd) });
+}
+
+export async function relayQuote(q: QuoteRequest, fetchImpl: FetchLike, env: RouterEnv): Promise<InternalQuote> {
+  try {
+    const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+    if (env.RELAY_API_KEY) headers["x-api-key"] = env.RELAY_API_KEY;
+    const body = JSON.stringify({
+      user: QUOTE_TAKER,
+      originChainId: CHAIN_ID,
+      destinationChainId: CHAIN_ID,
+      originCurrency: USDG,
+      destinationCurrency: q.token,
+      amount: q.usdgIn.toString(),
+      tradeType: "EXACT_INPUT",
+    });
+    return parseRelayQuote(await getJson(fetchImpl, RELAY_QUOTE, { method: "POST", headers, body }), q);
+  } catch (e) {
+    return fail("relay", q.usdgIn, errText(e));
   }
 }
 
@@ -526,11 +603,24 @@ export async function quoteAll(
 ): Promise<InternalQuote[]> {
   const jobs: Promise<InternalQuote | InternalQuote[]>[] = [kyberQuote(q, fetchImpl, env), paraswapQuote(q, fetchImpl)];
   if (!opts.buildableOnly) {
-    jobs.push(openOceanQuote(q, fetchImpl), lifiQuote(q, fetchImpl, env), zeroExQuote(q, fetchImpl, env), oneInchQuote(q, fetchImpl, env));
+    jobs.push(...COMPARE_VENUES.map((v) => v.quote(q, fetchImpl, env)));
     if (opts.token) jobs.push(poolQuotes(q, opts.token, opts.quotePools ?? null));
   }
   return (await Promise.all(jobs)).flat();
 }
+
+/**
+ * The compare-only third-party venues, in display order. Each is quoted and cached on its own
+ * (index.ts, ttl.ts), so a venue with a tight free rate limit (LI.FI: 75 quotes per two hours
+ * without a key) is asked less often than the venues SaveEZ builds through. None of them ever builds.
+ */
+export const COMPARE_VENUES: readonly { id: RouterId; quote: (q: QuoteRequest, fetchImpl: FetchLike, env: RouterEnv) => Promise<InternalQuote> }[] = [
+  { id: "openocean", quote: (q, f) => openOceanQuote(q, f) },
+  { id: "lifi", quote: lifiQuote },
+  { id: "relay", quote: relayQuote },
+  { id: "0x", quote: zeroExQuote },
+  { id: "1inch", quote: oneInchQuote },
+];
 
 /** The best successful quote (most tokens out). */
 export function bestQuote<T extends RouterQuote>(quotes: T[], opts: { buildableOnly?: boolean } = {}): T | null {

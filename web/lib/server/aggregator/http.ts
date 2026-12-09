@@ -2,6 +2,7 @@ import { configured, json } from "../backend";
 import { agentClientIp, prunedMemoryStore } from "../agent/limit";
 import { limitWallet, type Rule } from "../rate-limit";
 import { dbRateLimitStore } from "../rate-limit-store";
+import { cacheControl, DETAIL_CDN, LIST_CDN } from "./ttl";
 import { AggregatorError } from "./types";
 
 /**
@@ -53,4 +54,6 @@ export function errorReply(e: unknown, where: string): Response {
   return json({ error: "Market data is not available right now. Try again in a minute.", code: "unavailable" }, 503);
 }
 
-export const PUBLIC_CACHE = { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" };
+/** CDN caching for the public market routes: short enough that the browser's refresh brings a newer quote (ttl.ts). */
+export const DETAIL_CACHE = cacheControl(DETAIL_CDN);
+export const LIST_CACHE = cacheControl(LIST_CDN);

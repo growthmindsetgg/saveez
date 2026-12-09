@@ -5,11 +5,14 @@ import { fetchHoodscan, hoodscanEntry, HOODSCAN_MAX_AGE_MS, HOODSCAN_NAME, type 
 import { buildUniverse, fetchRegistry, normaliseTicker, pinnedByAddress, pinnedBySymbol, ROBINHOOD, validRegistryCache, type FetchLike } from "./issuers.ts";
 import { appCanBuild, quotePoolsOnchain, readFeedsOnchain, simulateOnchain, type Simulator } from "./onchain.ts";
 import { cleanSizes } from "./sizes.ts";
+import { AGGREGATE_TTL_MS, COMPARE_SHOWN_MAX_AGE_MS, compareVenueTtlMs, FAST_QUOTE_TTL_MS, LIST_TTL_MS } from "./ttl.ts";
 import { feedsOf, priceProviders, readRounds, reference247For, referenceFor, type FeedReader } from "./prices.ts";
 import {
   approveStep,
   bestQuote,
   CHAIN_ID,
+  COMPARE_VENUES,
+  poolQuotes,
   effPrice,
   GUARD_MAX_AGE_HOURS,
   kyberBuild,
@@ -49,11 +52,11 @@ export { ROBINHOOD, explorerToken, normaliseTicker, pinnedByAddress, pinnedBySym
 /**
  * Robinhood Chain market aggregation for Robinhood stock and ETF tokens. Server only.
  * (1) Venues: best USDG route across KyberSwap (primary, buildable), Velora (fallback, buildable),
- *     OpenOcean and LI.FI (compare only), 0x and 1inch (compare only, need keys) and the pinned
- *     direct Uniswap v3/v4 pools (compare only, quoted on-chain).
+ *     OpenOcean, LI.FI and Relay (compare only), 0x and 1inch (compare only, need keys) and the
+ *     pinned direct Uniswap v3/v4 pools (compare only, quoted on-chain).
  * (2) Market data: Chainlink feed price (the reference), DEX price, liquidity, 24h volume, holders
  *     (HoodScan's public API, display only), 1k/10k price impact and freshness.
- * Public market data is cached 30 seconds to 5 minutes. A buy never touches a cache: it uses the
+ * Public market data is cached 10 seconds to 5 minutes (ttl.ts). A buy never touches a cache: it uses the
  * pinned allowlist, a fresh on-chain reference and fresh routes, decodes the built transaction and
  * must pass a simulation before any step is returned.
  */
@@ -166,11 +169,34 @@ function dexFor(token: RobinhoodToken, snap: HoodscanSnapshot | null, now: Date)
 
 const usdgUnits = (usd: number) => BigInt(Math.round(usd * 10 ** USDG_DECIMALS));
 
+/**
+ * Display quotes for one token and size. The venues SaveEZ builds through (KyberSwap, Velora) and the
+ * pinned pools are cached FAST_QUOTE_TTL_MS; each compare-only venue is cached on its own for as long
+ * as its rate limit needs (ttl.ts). The list and the detail page share the same keys.
+ */
 async function quotesFor(token: RobinhoodToken, sizeUsd: number, buildableOnly: boolean): Promise<RouterQuote[]> {
-  return memo(`q:${token.address.toLowerCase()}:${sizeUsd}:${buildableOnly ? "b" : "a"}`, 30_000, async () =>
-    (await quoteAll({ token: token.address, decimals: token.decimals, usdgIn: usdgUnits(sizeUsd) }, deps.fetch, deps.env, { buildableOnly, token, quotePools: deps.quotePools })).map(publicQuote),
-    validQuotes,
-  );
+  const q = { token: token.address, decimals: token.decimals, usdgIn: usdgUnits(sizeUsd) };
+  const at = `${token.address.toLowerCase()}:${sizeUsd}`;
+  const build = memo(`qb:${at}`, FAST_QUOTE_TTL_MS, async () => (await quoteAll(q, deps.fetch, deps.env, { buildableOnly: true })).map(publicQuote), validQuotes);
+  if (buildableOnly) return build;
+  const compare = COMPARE_VENUES.map(async (v) => {
+    const [quote] = await memo(`qv:${v.id}:${at}`, compareVenueTtlMs(v.id, deps.env), async () => [{ ...publicQuote(await v.quote(q, deps.fetch, deps.env)), quotedAt: new Date(Date.now()).toISOString() }], validQuotes);
+    return shownCompareQuote(quote, Date.now());
+  });
+  const pools = memo(`qp:${at}`, FAST_QUOTE_TTL_MS, async () => (await poolQuotes(q, token, deps.quotePools)).map(publicQuote), validQuotes);
+  return (await Promise.all([build, ...compare, pools])).flat();
+}
+
+/**
+ * A compare-only quote kept longer than COMPARE_SHOWN_MAX_AGE_MS (because the venue's free rate limit
+ * allows only a few calls, ttl.ts) is not shown as a price next to live ones, and never ranks as the
+ * best: it reads "Rate limited" until the venue is asked again. `quotedAt` never leaves the server.
+ */
+export function shownCompareQuote(quote: RouterQuote, nowMs: number): RouterQuote {
+  const { quotedAt, ...rest } = quote;
+  const t = quotedAt ? Date.parse(quotedAt) : Number.NaN;
+  if (!rest.ok || (Number.isFinite(t) && nowMs - t <= COMPARE_SHOWN_MAX_AGE_MS)) return rest;
+  return { router: rest.router, routerName: rest.routerName, kind: rest.kind, ok: false, reason: "Rate limited", usdgIn: rest.usdgIn, buildable: rest.buildable };
 }
 
 export function liquidityOf(impact1k: number | null, slippagePct: number | null, anyQuote: boolean, hasPools: boolean): Liquidity {
@@ -213,6 +239,7 @@ function routerProviders(env: Env, poolsOn: boolean): ProviderStatus[] {
     { id: "paraswap", name: "Velora (ParaSwap)", kind: "route", state: "live", note: "Fallback route. SaveEZ can build buys through it." },
     { id: "openocean", name: "OpenOcean", kind: "route", state: "live", note: "Compare only." },
     { id: "lifi", name: "LI.FI", kind: "route", state: "live", note: "Compare only. Adds a 0.25% fee." },
+    { id: "relay", name: "Relay", kind: "route", state: "live", note: "Compare only. Its relayer fee is in the price." },
     { id: "0x", name: "0x", kind: "route", state: env.ZEROX_API_KEY ? "live" : "needs-key", note: "Compare only." },
     { id: "1inch", name: "1inch", kind: "route", state: env.ONEINCH_API_KEY ? "live" : "needs-key", note: "Compare only." },
     { id: "uniswap", name: "Uniswap v3 and v4 pools", kind: "route", state: poolsOn ? "live" : "off", note: "Compare only. The pinned pool for each token, quoted on-chain." },
@@ -228,7 +255,7 @@ export async function getStockAggregate(ticker: string, sizesUsd?: number[]): Pr
   const t = normaliseTicker(ticker);
   if (!t) throw new AggregatorError("bad-ticker", "That is not a ticker. Use letters like AAPL.", 400);
   const sizes = cleanSizes(sizesUsd);
-  return memo(`agg:${t}:${sizes.join(",")}`, 30_000, async () => {
+  return memo(`agg:${t}:${sizes.join(",")}`, AGGREGATE_TTL_MS, async () => {
     const listed = pinnedBySymbol(t) ?? (await universe()).find((x) => x.ticker === t);
     if (!listed) throw new AggregatorError("unknown-ticker", `No Robinhood token for ${t} on ${ROBINHOOD.name}.`, 404);
     const now = deps.now();
@@ -291,7 +318,7 @@ export async function getStockAggregate(ticker: string, sizesUsd?: number[]): Pr
  * its reference, market data and recorded price impact, and is priced across venues on its page.
  */
 export async function marketList(): Promise<MarketList> {
-  return memo("markets", 60_000, async () => {
+  return memo("markets", LIST_TTL_MS, async () => {
     const all = await universe();
     const now = deps.now();
     const [{ rounds }, { snap }] = await Promise.all([readRounds(feedsOf(all), deps.readFeeds), hoodscan()]);

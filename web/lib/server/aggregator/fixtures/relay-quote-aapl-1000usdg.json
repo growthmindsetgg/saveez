@@ -1,0 +1,206 @@
+{
+ "requestId": "0x179682612323165ab424ecd53c0192a9f22733e4c83d20e8b53ddc7a83500f49",
+ "steps": [
+  {
+   "id": "approve",
+   "kind": "transaction",
+   "items": [
+    {
+     "status": "incomplete",
+     "data": {
+      "to": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+      "chainId": 4663
+     }
+    }
+   ]
+  },
+  {
+   "id": "swap",
+   "kind": "transaction",
+   "items": [
+    {
+     "status": "incomplete",
+     "data": {
+      "to": "0x5567954cd026cebfe486062cb75848e0f1c12e58",
+      "chainId": 4663
+     }
+    }
+   ]
+  }
+ ],
+ "fees": {
+  "gas": {
+   "currency": {
+    "chainId": 4663,
+    "address": "0x0000000000000000000000000000000000000000",
+    "symbol": "ETH",
+    "name": "Ether",
+    "decimals": 18,
+    "metadata": {
+     "logoURI": "https://assets.relay.link/icons/1/light.png",
+     "verified": true
+    }
+   },
+   "amount": "50265817761600",
+   "amountFormatted": "0.0000502658177616",
+   "amountUsd": "0.073992",
+   "minimumAmount": "50265817761600"
+  },
+  "relayer": {
+   "currency": {
+    "chainId": 4663,
+    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+    "symbol": "USDG",
+    "name": "Global Dollar",
+    "decimals": 6,
+    "metadata": {
+     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
+     "verified": true
+    }
+   },
+   "amount": "1500000",
+   "amountFormatted": "1.5",
+   "amountUsd": "1.499869",
+   "minimumAmount": "1500000"
+  },
+  "relayerGas": {
+   "currency": {
+    "chainId": 4663,
+    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+    "symbol": "USDG",
+    "name": "Global Dollar",
+    "decimals": 6,
+    "metadata": {
+     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
+     "verified": true
+    }
+   },
+   "amount": "0",
+   "amountFormatted": "0.0",
+   "amountUsd": "0",
+   "minimumAmount": "0"
+  },
+  "relayerService": {
+   "currency": {
+    "chainId": 4663,
+    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+    "symbol": "USDG",
+    "name": "Global Dollar",
+    "decimals": 6,
+    "metadata": {
+     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
+     "verified": true
+    }
+   },
+   "amount": "1500000",
+   "amountFormatted": "1.5",
+   "amountUsd": "1.499869",
+   "minimumAmount": "1500000"
+  },
+  "app": {
+   "currency": {
+    "chainId": 4663,
+    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+    "symbol": "USDG",
+    "name": "Global Dollar",
+    "decimals": 6,
+    "metadata": {
+     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
+     "verified": true
+    }
+   },
+   "amount": "0",
+   "amountFormatted": "0.0",
+   "amountUsd": "0",
+   "minimumAmount": "0"
+  }
+ },
+ "details": {
+  "operation": "swap",
+  "sender": "0x000000000000000000000000000000000000dEaD",
+  "recipient": "0x000000000000000000000000000000000000dEaD",
+  "currencyIn": {
+   "currency": {
+    "chainId": 4663,
+    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+    "symbol": "USDG",
+    "name": "Global Dollar",
+    "decimals": 6,
+    "metadata": {
+     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
+     "verified": true
+    }
+   },
+   "amount": "1000000000",
+   "amountFormatted": "1000.0",
+   "amountUsd": "999.913000",
+   "minimumAmount": "1000000000"
+  },
+  "currencyOut": {
+   "currency": {
+    "chainId": 4663,
+    "address": "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9",
+    "symbol": "aapl",
+    "name": "Apple (Robinhood Tokenized Stock)",
+    "decimals": 18,
+    "metadata": {
+     "logoURI": "https://coin-images.coingecko.com/coins/images/102174123/large/0xaf3d76f1834a1d425780943c99ea8a608f8a93f9.png?1782444598",
+     "verified": false
+    }
+   },
+   "amount": "2822692429935586485",
+   "amountFormatted": "2.822692429935586485",
+   "amountUsd": "998.743238",
+   "minimumAmount": "2794465505636230620"
+  },
+  "totalImpact": {
+   "usd": "-1.169762",
+   "percent": "-0.12"
+  },
+  "swapImpact": {
+   "usd": "0.330107",
+   "percent": "0.03"
+  },
+  "expandedPriceImpact": {
+   "swap": {
+    "usd": "0"
+   },
+   "execution": {
+    "usd": "0"
+   },
+   "relay": {
+    "usd": "-1.499869"
+   },
+   "app": {
+    "usd": "0"
+   },
+   "sponsored": {
+    "usd": "0"
+   }
+  },
+  "rate": "0.0028269328291793557",
+  "slippageTolerance": {
+   "total": "100",
+   "origin": {
+    "usd": "9.987432",
+    "value": "28226924299355865",
+    "percent": "1.00"
+   },
+   "destination": {
+    "usd": "0",
+    "value": "0",
+    "percent": "0"
+   }
+  },
+  "timeEstimate": 0.1,
+  "isFixedRate": false
+ },
+ "deprecation": {
+  "message": "POST /quote is deprecated. Migrate to POST /quote/v3 with an API key or access token. Relay reduces the POST /quote rate limit in stages from January 9, 2027. Relay retires POST /quote on February 23, 2027.",
+  "deprecatedAt": "2026-11-25T00:00:00Z",
+  "migrationGuide": "https://docs.relay.link/references/api/api_guides/migrating-to-quote-v3",
+  "throttledFrom": "2027-01-09T00:00:00Z",
+  "sunsetAt": "2027-02-23T00:00:00Z",
+  "successor": "https://api.relay.link/quote/v3"
+ }
+}

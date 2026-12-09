@@ -82,7 +82,7 @@ export type RefPrice = {
 };
 
 /** Every venue SaveEZ asks for a price. Aggregators route across many pools; "pool" venues are one pinned pool. */
-export type RouterId = "kyberswap" | "paraswap" | "openocean" | "lifi" | "0x" | "1inch" | "uniswap-v3" | "uniswap-v4";
+export type RouterId = "kyberswap" | "paraswap" | "openocean" | "lifi" | "relay" | "0x" | "1inch" | "uniswap-v3" | "uniswap-v4";
 export type VenueKind = "aggregator" | "pool";
 
 export type RouterQuote = {
@@ -102,6 +102,10 @@ export type RouterQuote = {
   buildable: boolean;
   /** Fee text written by SaveEZ. */
   feeNote?: string;
+  /** The venue's network cost estimate for the swap, in USD, when it gives one. Display only: never used to rank or to set a minimum. */
+  gasUsd?: number;
+  /** Server only: when a compare-only venue was asked (index.ts shownCompareQuote). Stripped before any reply. */
+  quotedAt?: string;
 };
 
 export type Liquidity = "deep" | "ok" | "thin" | "none" | "unknown";
