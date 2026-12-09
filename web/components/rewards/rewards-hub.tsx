@@ -394,7 +394,6 @@ function ThisWeekCard({ state, meta, w, now, hasPlan }: { state: WeekState; meta
   const done = quests.filter((q) => q.done).length;
   const end = meta?.currentEpoch?.endsAt;
   const left = end && now ? weekCountdown(Date.parse(end), now) : null;
-  const unit = meta?.network.testnet ? "test points" : "points";
   return (
     <Card
       title="This week"
@@ -427,7 +426,6 @@ function ThisWeekCard({ state, meta, w, now, hasPlan }: { state: WeekState; meta
 
         <aside aria-label="Your points" className="rounded-lg bg-sunken p-4">
           <p className="text-caption text-muted">
-            In {unit}.{" "}
             {end ? `The week closes ${LONG_FMT.format(new Date(end))} at 00:00 UTC.` : "Weeks run Monday to Monday, UTC."}
             {state === "ready" && w?.thisWeek ? " Provisional until then." : ""}
           </p>
