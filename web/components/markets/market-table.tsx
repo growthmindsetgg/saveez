@@ -7,6 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { MarketSummary } from "@/lib/server/aggregator/types";
 import { AssetIcon, Button, Chip, Field, InfoTip, Notice, Segmented, Select, Skeleton, cx } from "@/components/ui";
 import { fetchMarkets } from "./api";
+import { LiveRefresh } from "./live-refresh";
+import { LIST_REFRESH_MS } from "@/lib/server/aggregator/ttl";
 import { BuyOffNotice, Change, ImpactValue, LateDot, Premium, Sources, TierBadge } from "./bits";
 import { CHAIN_LABEL, MARKET_CLOSED_NOTE, TIER_KEY_LABEL, TIER_KEY_TIP, fmtUsd, fmtUsdShort, isSipTier, type TierKey } from "./format";
 
@@ -261,7 +263,14 @@ function HowToRead() {
 }
 
 export function MarketTable() {
-  const { data, error, isLoading, refetch, isFetching } = useQuery({ queryKey: ["markets"], queryFn: fetchMarkets, staleTime: 30_000, refetchInterval: 60_000 });
+  // Every 30 s, paused while the tab is hidden; the last rows stay on screen while new ones load (ttl.ts).
+  const { data, error, isLoading, refetch, isFetching, dataUpdatedAt } = useQuery({
+    queryKey: ["markets"],
+    queryFn: fetchMarkets,
+    staleTime: 10_000,
+    refetchInterval: LIST_REFRESH_MS,
+    refetchIntervalInBackground: false,
+  });
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<Kind>("all");
   const [sort, setSort] = useState<Sort>({ key: "liquidity", dir: "desc" });
@@ -330,6 +339,11 @@ export function MarketTable() {
           <p className="text-small text-muted">
             <span className="tabular-nums">{counts.all}</span> Robinhood tokens on {CHAIN_LABEL}, <span className="tabular-nums">{counts.etf}</span> of them ETFs.
           </p>
+        )}
+        {data && (
+          <div className="ml-auto">
+            <LiveRefresh intervalMs={LIST_REFRESH_MS} updatedAt={dataUpdatedAt} fetching={isFetching} onRefresh={() => void refetch()} />
+          </div>
         )}
       </div>
       {closed && (
