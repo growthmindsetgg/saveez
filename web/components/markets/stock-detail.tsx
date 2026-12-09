@@ -154,7 +154,7 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
 
 function QuoteCell({ q, decimals, ticker, best }: { q: RouterQuote | undefined; decimals: number; ticker: string; best: boolean }) {
   if (!q) return <span className="text-muted">{NONE}</span>;
-  if (!q.ok) return <span className="text-caption text-muted">{q.reason === "Needs key" || q.reason === "Not checked" || q.reason === "Rate limited" ? q.reason : "No quote"}</span>;
+  if (!q.ok) return <span className="text-caption text-muted">{q.reason === "Needs key" || q.reason === "Not checked" || q.reason === "Rate limited" ? q.reason : q.reason === "Router busy" ? "Rate limited" : "No quote"}</span>;
   const rate = rateLabel(q, decimals, ticker);
   return (
     <span className="inline-flex flex-col items-end">
@@ -230,7 +230,7 @@ function VenueTable({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean 
                     ? first.feeNote
                     : first.reason === "Needs key"
                       ? "Set an API key to compare."
-                      : first.reason === "Rate limited"
+                      : first.reason === "Rate limited" || first.reason === "Router busy"
                         ? "Compare only. Asked less often to stay inside its free rate limit, so its price is shown only when fresh."
                         : "Compare only."}
                 </td>
