@@ -82,7 +82,7 @@ export type RefPrice = {
 };
 
 /** Every venue SaveEZ asks for a price. Aggregators route across many pools; "pool" venues are one pinned pool. */
-export type RouterId = "kyberswap" | "paraswap" | "openocean" | "lifi" | "0x" | "1inch" | "uniswap-v3" | "uniswap-v4";
+export type RouterId = "kyberswap" | "paraswap" | "openocean" | "lifi" | "relay" | "0x" | "1inch" | "uniswap-v3" | "uniswap-v4";
 export type VenueKind = "aggregator" | "pool";
 
 export type RouterQuote = {
@@ -102,6 +102,10 @@ export type RouterQuote = {
   buildable: boolean;
   /** Fee text written by SaveEZ. */
   feeNote?: string;
+  /** The venue's network cost estimate for the swap, in USD, when it gives one. Display only: never used to rank or to set a minimum. */
+  gasUsd?: number;
+  /** Server only: when a compare-only venue was asked (index.ts shownCompareQuote). Stripped before any reply. */
+  quotedAt?: string;
 };
 
 export type Liquidity = "deep" | "ok" | "thin" | "none" | "unknown";
@@ -253,7 +257,16 @@ export type BuyParams = {
   sender: Address;
   /** Used only while the reference is not live. Capped at 100 (1%). */
   slippageBps?: number;
+  /**
+   * Build through this router only (the route the person picked). Only the routers SaveEZ can build
+   * and check are accepted (BUILDABLE_ROUTERS); anything else is refused. Unset: the best of them.
+   */
+  router?: BuildableRouterId;
 };
+
+/** The only venues SaveEZ builds a buy through. Every other venue is compare only. */
+export const BUILDABLE_ROUTERS = ["kyberswap", "paraswap"] as const;
+export type BuildableRouterId = (typeof BUILDABLE_ROUTERS)[number];
 
 /** A refusal with a code the API route maps to a status and the UI can explain. */
 export class AggregatorError extends Error {

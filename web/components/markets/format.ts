@@ -1,5 +1,5 @@
 import { IS_TESTNET } from "../../lib/network.ts";
-import type { Impact, Liquidity, Tier } from "@/lib/server/aggregator/types";
+import type { Impact, Liquidity, RouterId, RouterQuote, SizeQuotes, Tier } from "@/lib/server/aggregator/types";
 
 /** Display helpers for the Markets pages. Plain module: server and client components can use it. */
 
@@ -63,6 +63,55 @@ export function fmtTokens(units: string | bigint, decimals: number, show = 6) {
 
 export function fmtUsdgUnits(units: string | bigint) {
   return fmtTokens(units, 6, 2);
+}
+
+/** "1 USDG ≈ 0.00753921 NVDA": what one USDG buys on a route, from the two amounts (never a venue's own rate). */
+export function rateLabel(q: Pick<RouterQuote, "usdgIn" | "amountOut">, decimals: number, ticker: string): string | null {
+  if (!q.amountOut) return null;
+  const usdg = Number(BigInt(q.usdgIn)) / 1e6;
+  const out = Number(BigInt(q.amountOut)) / 10 ** decimals;
+  if (!(usdg > 0) || !(out > 0) || !Number.isFinite(out)) return null;
+  return `1 USDG ≈ ${(out / usdg).toLocaleString("en-US", { maximumSignificantDigits: 6 })} ${ticker}`;
+}
+
+/** "every 15 seconds", "every minute", "every 2 minutes": how often prices refresh. */
+export function everyLabel(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  if (s === 60) return "every minute";
+  if (s % 60 === 0) return `every ${s / 60} minutes`;
+  return `every ${s} seconds`;
+}
+
+/** A network cost estimate: "<$0.01", "$0.03". */
+export function fmtGasUsd(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v) || v < 0) return NONE;
+  if (v < 0.01) return "<$0.01";
+  return `$${v.toFixed(2)}`;
+}
+
+/**
+ * Venues in the order a route list shows them (as LI.FI, Jumper and Relay do): most tokens out at the
+ * first size first, so the best return is on top. Venues without a quote at that size follow, those
+ * quoted at another size first, then "No quote", then the ones not asked (needs a key, not checked).
+ */
+export function rankRouters(sizes: SizeQuotes[]): RouterId[] {
+  const order: RouterId[] = [];
+  for (const s of sizes) for (const q of s.quotes) if (!order.includes(q.router)) order.push(q.router);
+  const first = sizes[0]?.quotes ?? [];
+  const outAt = (r: RouterId) => {
+    const q = first.find((x) => x.router === r);
+    return q?.ok && q.amountOut ? BigInt(q.amountOut) : null;
+  };
+  const group = (r: RouterId) => {
+    if (outAt(r) !== null) return 0;
+    if (sizes.some((s) => s.quotes.some((q) => q.router === r && q.ok))) return 1;
+    const q = sizes.map((s) => s.quotes.find((x) => x.router === r)).find(Boolean);
+    return q?.reason === "Needs key" || q?.reason === "Not checked" ? 3 : 2;
+  };
+  return order
+    .map((r, i) => ({ r, i, g: group(r), out: outAt(r) }))
+    .sort((a, b) => a.g - b.g || (a.out !== null && b.out !== null && a.out !== b.out ? (b.out > a.out ? 1 : -1) : 0) || a.i - b.i)
+    .map((x) => x.r);
 }
 
 /** Premium tone: paying above the reference is a cost, below it a saving. */

@@ -250,7 +250,7 @@ function BusinessHeader({ canAct, editing, setEditing, primary }: { canAct: bool
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 max-w-[60ch]">
             <h2 className="text-subhead font-semibold text-ink">Register your business</h2>
-            <p className="mt-1 text-small text-muted">A name, country and short description. Your team sees the name instead of a wallet address. No documents needed.</p>
+            <p className="mt-1 text-small text-muted">Your team sees your business name instead of a wallet address.</p>
           </div>
           <Button variant={primary ? "primary" : "secondary"} disabled={!canAct} onClick={() => setEditing(true)}>
             Register business
@@ -280,7 +280,7 @@ function BusinessHeader({ canAct, editing, setEditing, primary }: { canAct: bool
             Your {BRAND.name} ID <span className="ml-1 font-mono text-ink">{account.me.profile.uid}</span>
           </span>
         )}
-        {account.businessSource === "device" && !session.configured && <span>Saved on this device (the {BRAND.name} database is not connected on this site yet).</span>}
+        {account.businessSource === "device" && !session.configured && <span>Saved on this device.</span>}
         {saved && <span className="font-medium text-grow">{saved === "device" ? "Saved on this device." : "Saved."}</span>}
       </div>
       {account.businessSource === "device" && signInLine}
@@ -625,7 +625,7 @@ export default function EmployerPage() {
 
   return (
     <>
-      <PageHeader title="Payroll" lead="Fund your payroll treasury, add your team, and pay them in one step or on a schedule. Only you can take back money not yet paid out." />
+      <PageHeader title="Payroll" lead="Fund a treasury, add your team and pay them, once or on a schedule." />
 
       <SignedOutNotice>Connect a wallet to run payroll.</SignedOutNotice>
       <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
@@ -693,9 +693,7 @@ export default function EmployerPage() {
       {/* Treasury */}
       <div id="treasury" className="scroll-mt-28">
         <Card title="Fund the treasury" tip="Pay, once or on a schedule, is paid only from here. Only this wallet can withdraw unused money, any time.">
-          <p className="-mt-2 text-caption text-muted">
-            The treasury holds <span className="figure text-ink">{fmtUsdc(me ? p.employerBalance : 0n)} {CASH.symbol}</span>. {coverText}
-          </p>
+          {/* The balance and what it covers live in the Treasury tile above, so they are not repeated here. */}
 
           {treasuryShortfall > 0n && (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-warn-soft px-3.5 py-3">
@@ -816,7 +814,7 @@ export default function EmployerPage() {
             {pending > 0 && saved === "database" && <span className="text-caption text-muted">{pending} invited, not accepted yet</span>}
             <div className="ml-auto flex flex-wrap items-center gap-3 text-caption text-muted">
               {saved !== "database" && (
-                <span>{session.configured ? "Saved on this device until you sign in." : `Saved on this device (the ${BRAND.name} database is not connected).`}</span>
+                <span>{session.configured ? "Saved on this device until you sign in." : "Saved on this device."}</span>
               )}
               {session.configured && !session.signedIn && viewer.canAct && (
                 <Button size="sm" variant="secondary" disabled={session.busy} onClick={session.signIn}>
@@ -833,7 +831,10 @@ export default function EmployerPage() {
           ) : team.length === 0 ? (
             <div className="p-4 sm:p-6">
               <Empty title="No one on your team yet">
-                Ask each person to open {BRAND.name}, choose Business, then &quot;I get paid by a business&quot;, and send you their {BRAND.name} ID. Then add them below.
+                <LabelTip
+                  label="Add people below."
+                  tip={`Ask each person to open ${BRAND.name}, choose Business, then "I get paid by a business", and send you their ${BRAND.name} ID.`}
+                />
               </Empty>
             </div>
           ) : (
@@ -997,8 +998,10 @@ export default function EmployerPage() {
                 {adding ? "Adding…" : "Add to team"}
               </Button>
               <p className="max-w-[60ch] text-caption text-muted">
-                {useDatabase ? "They get an invitation to accept. " : ""}Adding someone sends no money. A running schedule keeps the team it started with: after
-                changing the list, start a new schedule (and pause the old one).
+                <LabelTip
+                  label="Adding someone sends no money."
+                  tip={`${useDatabase ? "They get an invitation to accept. " : ""}A running schedule keeps the team it started with: after changing the list, start a new schedule (and pause the old one).`}
+                />
               </p>
             </div>
             {/* DA-6: errors are announced. */}
@@ -1037,7 +1040,7 @@ export default function EmployerPage() {
                     value: total > 0n ? `${coverForTeam} ${paydayWord(coverForTeam)}` : "Add your team first",
                     tone: total > 0n && coverForTeam === 0n ? "warn" : undefined,
                   },
-                  { label: "Fee", value: "None", hint: "Paying salaries is free" },
+                  { label: "Fee", value: "None" },
                 ]}
               />
               {total > 0n && total < 1_000_000n && (

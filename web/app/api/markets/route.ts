@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { json } from "@/lib/server/backend";
 import { CHAIN_ID, marketList, ROBINHOOD, searchMarkets } from "@/lib/server/aggregator";
 import { buyEnabled } from "@/lib/server/aggregator/buy-gate";
-import { errorReply, marketLimit, PUBLIC_CACHE, READ_RULES } from "@/lib/server/aggregator/http";
+import { errorReply, marketLimit, LIST_CACHE, READ_RULES } from "@/lib/server/aggregator/http";
 
 /**
  * GET /api/markets          -> { markets: MarketSummary[], marketData, sources, buyEnabled, chainId, chainName, updatedAt }
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     return json(
       { markets, marketData: list.marketData, sources: list.sources, buyEnabled: buyEnabled(), chainId: CHAIN_ID, chainName: ROBINHOOD.name, updatedAt: new Date().toISOString() },
       200,
-      PUBLIC_CACHE,
+      LIST_CACHE,
     );
   } catch (e) {
     return errorReply(e, "markets list");

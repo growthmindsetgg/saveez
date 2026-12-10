@@ -5,7 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encodeFunctionData, erc20Abi, toFunctionSelector, type Hex } from "viem";
+import { decodeFunctionData, encodeFunctionData, erc20Abi, toFunctionSelector, type Hex } from "viem";
 import kyberBuild100 from "../../server/aggregator/fixtures/kyber-build-aapl-100usdg.json" with { type: "json" };
 import veloraBuild100 from "../../server/aggregator/fixtures/paraswap-build-aapl-100usdg-nofee.json" with { type: "json" };
 import { BUY_CHAIN_ID, BUY_ROUTER_SELECTORS, BUY_ROUTERS, BUY_USDG, buyStepsProblem } from "../../../components/markets/step-guard.ts";
@@ -216,4 +216,19 @@ test("A-02 fixed: the browser refuses buy steps that are not 'approve USDG to a 
   assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn: 50_000_000n })!, /exactly the amount you entered/);
   // A known recipient (receive in my wallet) must be the swap's receiver.
   assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, recipient: evil })!, /somewhere else/);
+  // A picked route: steps for the other router are refused, the picked one passes.
+  assert.equal(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, router: "kyberswap" }), null);
+  assert.equal(buyStepsProblem([approve(PARASWAP_AUGUSTUS), veloraSwap], { usdgIn, router: "paraswap" }), null);
+  assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, router: "paraswap" })!, /route you picked/);
+  assert.match(buyStepsProblem([approve(PARASWAP_AUGUSTUS), veloraSwap], { usdgIn, router: "kyberswap" })!, /route you picked/);
+  assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, router: "lifi" as "kyberswap" })!, /route you picked/);
+  assert.match(buyStepsProblem([approve(KYBER_ROUTER), kyberSwap], { usdgIn, router: "toString" as "kyberswap" })!, /route you picked/);
+  // Velora's zero beneficiary means "the sender": fine for a wallet buy, refused when the tokens must reach the vault.
+  const v = decodeFunctionData({ abi: PARASWAP_ABI, data: veloraSwap.data });
+  const zeroBen = { ...veloraSwap, data: encodeFunctionData({ abi: PARASWAP_ABI, functionName: "swapExactAmountIn", args: [v.args[0], { ...v.args[1], beneficiary: "0x0000000000000000000000000000000000000000" }, v.args[2], v.args[3], v.args[4]] }) };
+  const wallet = "0x5a0b54d5dc17e0aadc383d2db43b0a0d3e029c4c";
+  const vault = "0x8ba1f109551bd432803012645ac136ddd64dba72";
+  assert.equal(buyStepsProblem([approve(PARASWAP_AUGUSTUS), zeroBen], { usdgIn, sender: wallet, recipient: wallet }), null);
+  assert.match(buyStepsProblem([approve(PARASWAP_AUGUSTUS), zeroBen], { usdgIn, sender: wallet, recipient: vault })!, /somewhere else/);
+  assert.match(buyStepsProblem([approve(PARASWAP_AUGUSTUS), zeroBen], { usdgIn, recipient: vault })!, /somewhere else/);
 });

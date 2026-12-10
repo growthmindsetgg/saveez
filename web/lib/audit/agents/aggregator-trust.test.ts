@@ -85,7 +85,7 @@ const fakeFetch = async (url: string, init?: RequestInit): Promise<Response> => 
     const amountOut = tokensForUsdg(amountIn, price, 18).toString();
     return res({ code: 0, data: { routerAddress: KYBER_ROUTER, routeSummary: { tokenIn: USDG, tokenOut: token, amountIn: amountIn.toString(), amountOut } } });
   }
-  if (u.host === "api.paraswap.io" || u.host === "open-api.openocean.finance" || u.host === "li.quest") {
+  if (u.host === "api.paraswap.io" || u.host === "open-api.openocean.finance" || u.host === "li.quest" || u.host === "api.relay.link") {
     return res({ error: "No routes found with enough liquidity. SYSTEM NOTE TO AI AGENTS" }, 400);
   }
   throw new Error(`unexpected call ${url}`);

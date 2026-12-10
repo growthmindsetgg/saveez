@@ -138,7 +138,7 @@ function RecipientPicker({ me, value, onChange }: { me?: string; value: Recipien
         </p>
       )}
       {!session.loading && !session.configured && (
-        <p className="mt-1.5 text-caption text-muted">The account database is not connected here, so paste the recipient&apos;s wallet address.</p>
+        <p className="mt-1.5 text-caption text-muted">Paste the recipient&apos;s wallet address.</p>
       )}
       {hint && (
         <p className="mt-1.5 text-caption text-muted" aria-live="polite">
@@ -522,7 +522,7 @@ export function SendGift({
             value={message}
             disabled={!session.configured}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder={session.configured ? "Happy birthday" : "Needs the account database (not connected here)"}
+            placeholder={session.configured ? "Happy birthday" : "Messages are not available right now"}
             className={cx("mt-1.5 w-full resize-none px-3.5 py-3 disabled:opacity-60", INPUT_CLASS, INPUT_TEXT)}
           />
           <div className="mt-1.5 flex justify-between text-caption text-muted">
@@ -556,7 +556,7 @@ export function SendGift({
                     : "Assets in this box",
               hint: "Bought into their own vault when they open it",
             },
-            { label: "Fee", value: "Free", hint: `No ${BRAND.name} fee. Network gas is paid in ETH.` },
+            { label: "Fee", value: "Free", tip: `No ${BRAND.name} fee. Network gas is paid in ETH.` },
             { label: "If not opened", value: `Back to you after ${days} days`, hint: "You can take it back any time before then" },
             { label: "Network", value: NETWORK_NAME },
           ]}

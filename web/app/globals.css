@@ -846,6 +846,27 @@ summary {
   }
 }
 
+/*
+  Quote refresh ring (components/markets/live-refresh.tsx): the arc empties over the refresh interval
+  (--refresh-ms, set inline) and restarts when new quotes arrive. Decoration only: the numbers never
+  wait for it, and with reduced motion it is a still, full ring.
+*/
+.refresh-ring {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  animation: refresh-ring var(--refresh-ms, 15000ms) linear forwards;
+}
+@keyframes refresh-ring {
+  to {
+    stroke-dashoffset: 100;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refresh-ring {
+    animation: none;
+  }
+}
+
 /* The hatched "put in" fill for charts (DIRECTION-V3 6.7.3): planned or put-in amounts, next to solid data-1. */
 .hatch {
   background-image: repeating-linear-gradient(135deg, var(--data-3) 0 1.5px, var(--data-5) 1.5px 4px);

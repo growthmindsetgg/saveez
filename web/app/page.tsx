@@ -33,7 +33,7 @@ export default function Home() {
             id="calc-title"
             eyebrow="Calculator"
             title="Play with the numbers"
-            lead="Move the sliders to see how small, regular buys can add up. Pick your own growth rate, including 0%."
+            lead="See how small, regular buys can add up."
           />
           <div className="mt-10">
             <SipPlayground assets={PLAYGROUND_ASSETS} feeBps={Number(SIP_FEE_BPS)} feeText={RECURRING_FEE} />

@@ -117,7 +117,7 @@ function tailItems(proceedsTo: SellAccount, needsSwitchOn: boolean): ReviewItem[
   return [
     { label: "Proceeds go to", value: placeLabel(proceedsTo) },
     ...(needsSwitchOn ? [{ label: "Extra step", value: "Switch selling on for your vault", tip: SELL_SWITCH_ON_NOTE }] : []),
-    { label: "Network", value: NETWORK_NAME, hint: GAS_NOTE },
+    { label: "Network", value: NETWORK_NAME, tip: GAS_NOTE },
   ];
 }
 
@@ -266,7 +266,7 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
 
   return (
     <>
-      <PageHeader title="Sell" lead="Sell now at the market price, or set your price and sell when it is reached." />
+      <PageHeader title="Sell" lead="Sell at the market price now, or at your own price later." />
 
       {/* While a returning wallet reconnects, no "connect a wallet" flash (viewer.connecting). */}
       {!me && viewer.connecting && <div aria-hidden className="skeleton h-12 rounded-lg" />}
@@ -560,13 +560,14 @@ function SellInner({ initialSymbol, initialTab }: { initialSymbol?: string; init
               {s.keeperAllowed ? "Switch off" : "Switch on"}
             </Button>
           </div>
-          {!s.keeperAllowed && <p className="mt-2 text-caption text-muted">With the keeper off, only you (with Fill now) or an executor you approved can fill your orders.</p>}
+          {!s.keeperAllowed && <p className="mt-2 text-caption text-muted">Only you or an executor you approved can fill your orders.</p>}
           <TxStatus state={keeperTx.state} />
         </div>
       </details>
 
       <p className="text-caption text-muted">
-        Selling is free: {BRAND.name} takes no fee. The exchange keeps its own pool fee, which the minimum already counts. Want your tokens instead?{" "}
+        {/* The pool fee note lives in the minimum's (i); this keeps only the exit. */}
+        Want your tokens instead?{" "}
         <Link href="/borrow" className="hit font-medium text-brand-ink underline-offset-4 hover:underline">
           Withdraw on Borrow
         </Link>
@@ -649,16 +650,14 @@ function SellNow({
     {
       label: "You get about",
       value: amount > 0n && worth !== undefined ? `$${fmtUsdc(worth)}` : "-",
-      hint: "At the reference price, before the pool fee",
-      tip: `The ${PRICE_SOURCE} price right now times your amount. The exchange keeps its pool fee, so you get a little less than this.`,
+      tip: `The ${PRICE_SOURCE} price right now times your amount, before the exchange pool fee, so you get a little less than this.`,
     },
     {
       label: "You get at least",
       value: amount > 0n && min !== undefined && !paused ? `$${fmtUsdc(min)}` : "-",
-      hint: `In ${CASH.symbol}, checked on chain`,
-      tip: "The reference value minus the exchange pool fee minus your max price drop. If the exchange pays less, nothing is sold.",
+      tip: `In ${CASH.symbol}, checked on chain: the reference value minus the exchange pool fee minus your max price drop. If the exchange pays less, nothing is sold.`,
     },
-    { label: "Fee", value: "None", hint: `${BRAND.name} takes no fee on sales` },
+    { label: "Fee", value: `None from ${BRAND.name}` },
     { label: "Max price drop", value: fmtPct(slippage), tip: PRICE_DROP_TIP },
     ...tailItems(proceedsTo, needsSwitchOn),
   ];
@@ -750,7 +749,7 @@ function LimitSell({
       hint: `In ${CASH.symbol}`,
       tip: "Your price times the amount, rounded up. All or nothing: the whole amount sells, or none of it.",
     },
-    { label: "Fee", value: "None", hint: `${BRAND.name} takes no fee on sales` },
+    { label: "Fee", value: `None from ${BRAND.name}` },
     // LIMIT_NOTE folded into one row (audit SL-4).
     { label: "How it fills", value: "All or nothing, at your price or better", tip: LIMIT_NOTE },
     {
@@ -918,7 +917,7 @@ function OpenOrders({
       }
     >
       {orders.length === 0 ? (
-        <Empty>No open orders. Choose Limit sell above to set your price.</Empty>
+        <Empty>No open orders.</Empty>
       ) : (
         <ul className="divide-y divide-line">
           {orders.map((o) => {

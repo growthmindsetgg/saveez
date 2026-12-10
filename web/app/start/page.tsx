@@ -46,24 +46,22 @@ const NO_PROGRESS: Progress = { where: false, role: false, business: false };
 
 type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; savedTo: BusinessSource } | { kind: "error"; message: string };
 
-const MODES: { id: Mode; title: string; text: string; points: string[] }[] = [
+const MODES: { id: Mode; title: string; text: string }[] = [
   {
     id: "personal",
     title: "Personal",
     text: "Invest for yourself. No employer needed.",
-    points: ["Buy tokenized stocks and ETFs on a schedule", "Everything sits in a vault only you control", "Borrow against it instead of selling"],
   },
   {
     id: "business",
     title: "Business",
-    text: `Payroll in ${CASH.symbol} dollars, for the people who run it and the people it pays.`,
-    points: ["Pay a team once or on a schedule", "Each person can send a share of their pay into stocks", "Pay is claimed to any wallet"],
+    text: `Payroll in ${CASH.symbol}, for owners and their team.`,
   },
 ];
 
 const BUSINESS_ROLES: { id: BusinessRole; title: string; text: string }[] = [
   { id: "owner", title: "I run the business", text: `Fund a treasury, add your team and choose a payday rhythm.` },
-  { id: "employee", title: "I work for a business", text: `Claim your pay and, if you like, send a share of it into stocks. Your employer adds you with your ${BRAND.name} ID or wallet address.` },
+  { id: "employee", title: "I work for a business", text: "Claim your pay and invest a share if you like." },
 ];
 
 const ROLE_NAMES: Record<Role, string> = { individual: "Personal", owner: "Business owner", employee: "Team member" };
@@ -152,14 +150,12 @@ function Option({
   onSelect,
   title,
   text,
-  points,
 }: {
   name: string;
   checked: boolean;
   onSelect: () => void;
   title: string;
   text: string;
-  points?: string[];
 }) {
   const id = useId();
   return (
@@ -184,16 +180,6 @@ function Option({
       </span>
       <span id={`${id}-text`} className="mt-1 block text-small text-muted">
         {text}
-        {points && (
-          <span className="mt-3 block space-y-1.5 text-ink-soft">
-            {points.map((pt) => (
-              <span key={pt} className="flex gap-2">
-                <span aria-hidden className="mt-2 h-1 w-1 shrink-0 rounded-xs bg-faint" />
-                <span>{pt}.</span>
-              </span>
-            ))}
-          </span>
-        )}
       </span>
     </label>
   );
@@ -429,7 +415,9 @@ export default function StartPage() {
           );
         return (
           <>
-            <p className="text-body text-ink-soft">Sign one message to create your profile and your {BRAND.name} ID. It is free and it is not a transaction.</p>
+            <p className="text-body text-ink-soft">
+              <LabelTip label="Sign one message to create your profile." tip={`It also creates your ${BRAND.name} ID. It is free and it is not a transaction.`} />
+            </p>
             <Button className="mt-4" size="lg" disabled={session.busy} onClick={session.signIn}>
               {session.busy ? (
                 <>
@@ -447,7 +435,7 @@ export default function StartPage() {
           <>
             <fieldset>
               <legend className="sr-only">Where you live</legend>
-              <p className="text-body text-ink-soft">Robinhood stock tokens have rules about who may buy them. Confirm this once for this wallet.</p>
+              <p className="text-body text-ink-soft">Confirm this once for this wallet.</p>
               <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-md bg-sunken p-3 text-small leading-snug text-ink">
                 <input
                   type="checkbox"
@@ -464,7 +452,7 @@ export default function StartPage() {
               <p className="mt-2 text-caption text-muted">
                 <LabelTip
                   label="Why we ask."
-                  tip="The tokenized stocks and ETFs on SaveEZ are issued by Robinhood under rules that do not allow offering them to US persons, restrict them in Canada, the UK and Switzerland, and prohibit them in some other countries. Your answer is saved for this wallet on this device."
+                  tip="Robinhood stock tokens have rules about who may buy them. The tokenized stocks and ETFs on SaveEZ are issued by Robinhood under rules that do not allow offering them to US persons, restrict them in Canada, the UK and Switzerland, and prohibit them in some other countries. Your answer is saved for this wallet on this device."
                 />
               </p>
             </fieldset>
@@ -486,7 +474,7 @@ export default function StartPage() {
               <legend className="sr-only">Account type</legend>
               <div className="grid gap-3 sm:grid-cols-2">
                 {MODES.map((m) => (
-                  <Option key={m.id} name="account-type" checked={mode === m.id} onSelect={() => setMode(m.id)} title={m.title} text={m.text} points={m.points} />
+                  <Option key={m.id} name="account-type" checked={mode === m.id} onSelect={() => setMode(m.id)} title={m.title} text={m.text} />
                 ))}
               </div>
             </fieldset>
@@ -521,19 +509,19 @@ export default function StartPage() {
         const saving = save.kind === "saving";
         return (
           <>
-            <p className="text-body text-ink-soft">Tell us about your business. Your team sees this name on every payday.</p>
-            <p className="mt-2 text-small text-muted">
-              Payroll is run from this wallet{address ? ` (${shortAddr(address)})` : ""}. Funds sit in the payroll contract and only this wallet can withdraw them. No documents needed.
+            <p className="text-body text-ink-soft">
+              <LabelTip
+                label="Your team sees this name on every payday."
+                tip={`Payroll is run from this wallet${address ? ` (${shortAddr(address)})` : ""}. Funds sit in the payroll contract and only this wallet can withdraw them. No documents needed.`}
+              />
             </p>
             {!database ? (
               <div className="mt-4">
-                <Notice>
-                  The {BRAND.name} account database is not connected on this site yet, so your business details are saved on this device only. Payroll itself runs on chain and works the same.
-                </Notice>
+                <Notice>Your business details are saved on this device only.</Notice>
               </div>
             ) : !session.signedIn ? (
               <div className="mt-4">
-                <Notice>You are not signed in, so your business details are saved on this device and copied to your account after you sign in.</Notice>
+                <Notice>Saved on this device until you sign in.</Notice>
               </div>
             ) : null}
             {account.business && save.kind === "idle" && (
@@ -574,21 +562,16 @@ export default function StartPage() {
                 {savedLine(save.savedTo)}
               </p>
             )}
-            <p className="text-body text-ink-soft">Optional. You can add people now on the payroll page, or any time later.</p>
-            <ul className="mt-3 list-disc space-y-2 pl-5 text-body text-ink-soft marker:text-faint">
-              {database ? (
-                <>
-                  <li>Ask each person for their {BRAND.name} ID. They find it on their Payday page after signing in.</li>
-                  <li>On the payroll page, add each person by ID or wallet address, with a salary per payday. They get an invitation.</li>
-                </>
-              ) : (
-                <>
-                  <li>Ask each person for their wallet address.</li>
-                  <li>On the payroll page, add each person with a salary per payday. The list is saved on this device.</li>
-                </>
-              )}
-              <li>Nothing is paid until you fund the treasury and run a payday yourself.</li>
-            </ul>
+            <p className="text-body text-ink-soft">
+              <LabelTip
+                label="Optional. Add people on the payroll page, now or later."
+                tip={
+                  database
+                    ? `Ask each person for their ${BRAND.name} ID (on their Payday page), then add them by ID or wallet address with a salary per payday. Nothing is paid until you fund the treasury and run a payday yourself.`
+                    : "Ask each person for their wallet address, then add them with a salary per payday. The list is saved on this device. Nothing is paid until you fund the treasury and run a payday yourself."
+                }
+              />
+            </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Button size="lg" disabled={busy} onClick={() => void finish()}>
                 {busy ? "Opening…" : "Continue to payroll"}
@@ -601,9 +584,7 @@ export default function StartPage() {
         return (
           <>
             <p className="text-body text-ink-soft">
-              {database
-                ? `Send your ${BRAND.name} ID to the person who runs payroll at your business. They add you to their team, and you claim each payday.`
-                : "Send your wallet address to the person who runs payroll at your business. They can pay it directly, and you claim each payday."}
+              {database ? `Send your ${BRAND.name} ID to whoever runs payroll at your business.` : "Send your wallet address to whoever runs payroll at your business."}
             </p>
             <div className="mt-4">
               <SaveEzIdCard uid={me?.profile.uid} wallet={address} database={database} />
@@ -699,7 +680,9 @@ export default function StartPage() {
           <>
             <div className="pb-4">
               <h1 className="font-display text-display-2 text-ink">Set up your account</h1>
-              <p className="mt-2 max-w-prose text-body text-muted">{nextLine} Nothing here costs anything or moves any money.</p>
+              <p className="mt-2 max-w-prose text-body text-muted">
+                <LabelTip label={nextLine} tip="Nothing here costs anything or moves any money." />
+              </p>
               {!checking && (
                 <div className="mt-6 max-w-sm">
                   <Segments count={steps.length} current={activeIndex} />

@@ -10,7 +10,7 @@ import { fmtAsset, fmtUsdc } from "@/lib/format";
 import { boughtParts, buildDeclineCall, buildOpenCall, type BoughtPart } from "@/lib/gifts/calls";
 import { BOX_LABEL, KIND, pickToLegs, type MixLeg, type ResearchPick } from "@/lib/gifts/mix";
 import type { Gift } from "@/lib/gifts/useGifts";
-import { CASH, NETWORK_NAME } from "@/lib/network";
+import { CASH } from "@/lib/network";
 import { useTx } from "@/lib/useTx";
 import { useSession } from "@/lib/useAccount";
 import { GiftBurst } from "./gift-burst";
@@ -19,7 +19,6 @@ import { GiftBurst } from "./gift-burst";
 export function GiftNotices({ className = "" }: { className?: string }) {
   return (
     <ul className={cx("flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted", className)}>
-      <li>{`On ${NETWORK_NAME}`}</li>
       <li>Only for people in eligible places outside the US</li>
       <li>Gifts may have tax rules where you live</li>
     </ul>

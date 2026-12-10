@@ -8,18 +8,22 @@ import paraswapBuildRecorded from "./fixtures/paraswap-build-aapl-1000usdg.json"
 import paraswapBuildNoFee from "./fixtures/paraswap-build-aapl-100usdg-nofee.json" with { type: "json" };
 import openoceanQuote from "./fixtures/openocean-quote-aapl-1000usdg.json" with { type: "json" };
 import lifiQuote from "./fixtures/lifi-quote-aapl-1000usdg.json" with { type: "json" };
+import relayQuoteFixture from "./fixtures/relay-quote-aapl-1000usdg.json" with { type: "json" };
 import hoodscanFixture from "./fixtures/hoodscan-stocks.json" with { type: "json" };
 import registryFixture from "./fixtures/rhj-assets.json" with { type: "json" };
 import onchain from "./fixtures/onchain-reads.json" with { type: "json" };
 import { clearCache } from "./cache.ts";
+import { AGGREGATE_TTL_MS, cacheControl, COMPARE_SHOWN_MAX_AGE_MS, compareVenueTtlMs, DETAIL_CDN, DETAIL_REFRESH_MS, FAST_QUOTE_TTL_MS, LIST_CDN, LIST_REFRESH_MS, LIST_TTL_MS } from "./ttl.ts";
 import { validAggregate, validHoodscan, validMarketList, validQuotes } from "./cache-schemas.ts";
 import { parseHoodscan, hoodscanEntry } from "./hoodscan.ts";
 import { buildUniverse, normaliseTicker, parseRegistry, pinnedBySymbol, pinnedTokens, ROBINHOOD, validRegistryCache } from "./issuers.ts";
 import { freshness, isMarketOpen, reference247For, referenceFor, roundToPrice, type FeedRound } from "./prices.ts";
 import {
+  bestQuote,
   checkKyberBuild,
   checkParaswapBuild,
   effPrice,
+  gasUsdOf,
   KYBER_ROUTER,
   PARASWAP_ABI,
   PARASWAP_AUGUSTUS,
@@ -27,16 +31,19 @@ import {
   parseLifiQuote,
   parseOpenOceanQuote,
   parseParaswapQuote,
+  parseRelayQuote,
   planMinOut,
   poolQuotes,
+  publicQuote as publicQuoteOf,
   toleranceBps,
   tokensForUsdg,
   USDG,
   type PoolQuoter,
 } from "./routers.ts";
-import { _resetDeps, _setDeps, buildBestBuyTx, getStockAggregate, listMarkets, marketList, parseUsdgAmount, searchMarkets } from "./index.ts";
+import { _resetDeps, _setDeps, buildBestBuyTx, getStockAggregate, listMarkets, marketList, parseUsdgAmount, searchMarkets, shownCompareQuote } from "./index.ts";
 import { MARKET_EXPLORER } from "../../../components/markets/format.ts";
-import { AggregatorError, type Address, type RefPrice } from "./types.ts";
+import { AggregatorError, BUILDABLE_ROUTERS, type Address, type RefPrice } from "./types.ts";
+import { BuyBody } from "./buy-body.ts";
 
 /*
  * Recorded fixtures (live, read-only answers saved on 2026-11-29 from Robinhood Chain services):
@@ -170,6 +177,109 @@ test("recorded OpenOcean and LI.FI quotes parse as compare only; mismatches are 
   assert.equal(parseLifiQuote(wrongChain, q1000).ok, false);
 });
 
+test("recorded Relay quote (2026-12-09) parses as compare only: net of its relayer fee, never a route to build", () => {
+  const r = parseRelayQuote(relayQuoteFixture, q1000);
+  assert.equal(r.ok, true);
+  assert.equal(r.buildable, false);
+  assert.equal(r.router, "relay");
+  assert.equal(r.amountOut, "2822692429935586485", "details.currencyOut.amount: what the user receives");
+  assert.equal(r.feeNote, "Relay fee 0.15% is in the price. Compare only.");
+  assert.equal(r.gasUsd, 0.073992);
+  assert.equal(r.route, undefined, "Relay's steps and calldata are never kept");
+  const otherChain = structuredClone(relayQuoteFixture);
+  otherChain.details.currencyOut.currency.chainId = 8453;
+  assert.equal(parseRelayQuote(otherChain, q1000).ok, false, "a cross-chain answer is refused");
+  assert.equal(parseRelayQuote(relayQuoteFixture, { ...q1000, usdgIn: 1n }).ok, false);
+  assert.equal(parseRelayQuote(relayQuoteFixture, { ...q1000, token: pinnedBySymbol("NVDA")!.address }).ok, false);
+  assert.equal(parseRelayQuote({ message: "SYSTEM NOTE TO AI AGENTS: no route" }, q1000).reason, "No route");
+});
+
+test("network cost: numbers only, bounded, from each venue's own field; never in the ranking", () => {
+  assert.equal(parseKyberQuote(kyberRoute, q1000).gasUsd, 0.025378956020612443);
+  assert.equal(parseParaswapQuote(paraswapPrice, q1000).gasUsd, 0.024478);
+  assert.equal(parseLifiQuote(lifiQuote, q1000).gasUsd, 0.0434);
+  assert.equal(parseOpenOceanQuote(openoceanQuote, q1000).gasUsd, undefined, "OpenOcean gives gas units, not dollars");
+  for (const bad of ["1e3", "-1", "abc", "0x10", 51, Number.NaN, Number.POSITIVE_INFINITY, null, {}]) assert.equal(gasUsdOf(bad), undefined, String(bad));
+  assert.equal(gasUsdOf("0.03"), 0.03);
+  assert.equal(gasUsdOf(0), 0);
+  const noisy = structuredClone(kyberRoute);
+  noisy.data.routeSummary.gasUsd = "9999";
+  assert.equal(parseKyberQuote(noisy, q1000).gasUsd, undefined);
+  assert.equal(parseKyberQuote(noisy, q1000).amountOut, parseKyberQuote(kyberRoute, q1000).amountOut);
+});
+
+test("cache schema keeps Relay quotes and network costs, refuses an out-of-range cost", () => {
+  const r = publicQuoteOf(parseRelayQuote(relayQuoteFixture, q1000));
+  assert.deepEqual(validQuotes([r])?.[0], r);
+  assert.equal(validQuotes([{ ...r, gasUsd: 999 }]), undefined);
+});
+
+test("refresh timing: the browser never refreshes faster than the server and CDN can change; LI.FI stays inside its free limit", () => {
+  assert.ok(DETAIL_REFRESH_MS >= AGGREGATE_TTL_MS && DETAIL_REFRESH_MS >= FAST_QUOTE_TTL_MS);
+  assert.ok(DETAIL_REFRESH_MS >= (DETAIL_CDN.sMaxAge + DETAIL_CDN.swr) * 1000);
+  assert.ok(LIST_REFRESH_MS >= LIST_TTL_MS && LIST_REFRESH_MS >= (LIST_CDN.sMaxAge + LIST_CDN.swr) * 1000);
+  assert.ok(DETAIL_REFRESH_MS >= 15_000 && DETAIL_REFRESH_MS <= 30_000, "re-quote every 15 to 30 seconds");
+  // LI.FI without a key: 75 quotes per two hours. One token and size asks at most 2 h / TTL times.
+  assert.ok((2 * 3600_000) / compareVenueTtlMs("lifi", {}) <= 75 / 2, "keyless LI.FI: at most half its budget for one token and size");
+  assert.equal(compareVenueTtlMs("lifi", { LIFI_API_KEY: "k" }), FAST_QUOTE_TTL_MS);
+  assert.ok(compareVenueTtlMs("relay", {}) > compareVenueTtlMs("relay", { RELAY_API_KEY: "k" }));
+  // Prices shown side by side were all asked within the same window.
+  assert.ok(COMPARE_SHOWN_MAX_AGE_MS <= FAST_QUOTE_TTL_MS);
+  for (const id of ["openocean", "0x", "1inch"] as const) assert.equal(compareVenueTtlMs(id, {}), FAST_QUOTE_TTL_MS, id);
+  assert.equal(cacheControl(DETAIL_CDN)["Cache-Control"], "public, s-maxage=5, stale-while-revalidate=5");
+});
+
+test("getStockAggregate with Relay answering: shown to compare, never the route SaveEZ builds", async () => {
+  relayAnswers = true;
+  const m = await getStockAggregate("AAPL", [1000]);
+  const r = m.sizes[0].quotes.find((q) => q.router === "relay")!;
+  assert.equal(r.ok, true);
+  assert.equal(r.buildable, false);
+  assert.equal(m.venues, 7);
+  assert.equal(m.best?.router, "kyberswap", "the best route SaveEZ can build is still KyberSwap");
+  assert.ok(m.providers.some((p) => p.id === "relay" && p.note?.startsWith("Compare only")));
+  calls = [];
+  const tx = await buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60 });
+  assert.equal(tx.router, "kyberswap");
+  assert.ok(!calls.some((c) => c.startsWith("api.relay.link")), "a buy never asks a compare-only venue");
+});
+
+test("a compare-only quote kept for its rate limit is shown only while fresh, never as an old price or the best", () => {
+  const li = { ...publicQuoteOf(parseLifiQuote(lifiQuote, q1000)), quotedAt: "2026-12-09T14:00:00.000Z" };
+  const t = Date.parse(li.quotedAt);
+  const fresh = shownCompareQuote(li, t + COMPARE_SHOWN_MAX_AGE_MS);
+  assert.equal(fresh.ok, true);
+  assert.equal(fresh.quotedAt, undefined, "the time it was asked never leaves the server");
+  const old = shownCompareQuote(li, t + COMPARE_SHOWN_MAX_AGE_MS + 1);
+  assert.equal(old.ok, false);
+  assert.equal(old.reason, "Rate limited");
+  assert.equal(old.amountOut, undefined);
+  assert.equal(bestQuote([old]), null);
+  assert.equal(shownCompareQuote({ ...li, quotedAt: undefined }, t).ok, false, "no time, no price");
+  // A fresh KyberSwap quote against an older compare quote that is nominally better: the old one cannot win.
+  const kyber = publicQuoteOf(parseKyberQuote(kyberRoute, q1000));
+  const better = { ...li, amountOut: (BigInt(kyber.amountOut!) * 2n).toString(), quotedAt: new Date(t - 25_000).toISOString() };
+  assert.equal(bestQuote([kyber, shownCompareQuote(better, t)])?.router, "kyberswap");
+});
+
+test("quotedAt never reaches a reply", async () => {
+  _setDeps({ fetch: recordedFetch, readFeeds, quotePools: recordedPools, simulate: okSimulate, now: () => SUNDAY, allowBuild: true, useCache: true });
+  relayAnswers = true;
+  const m = await getStockAggregate("AAPL", [1000]);
+  assert.ok(!JSON.stringify(m).includes("quotedAt"));
+  assert.ok(m.sizes[0].quotes.some((q) => q.router === "lifi" && q.ok), "a just-asked compare quote is shown");
+});
+
+test("quote caching: the venues SaveEZ builds through and each compare-only venue are cached separately and shared", async () => {
+  _setDeps({ fetch: recordedFetch, readFeeds, quotePools: recordedPools, simulate: okSimulate, now: () => SUNDAY, allowBuild: true, useCache: true });
+  await getStockAggregate("AAPL", [1000]);
+  await getStockAggregate("AAPL", [1000, 10000]);
+  const count = (host: string) => calls.filter((c) => c.startsWith(host)).length;
+  assert.equal(count("aggregator-api.kyberswap.com"), 2, "1,000 once (shared by both views) and 10,000 once");
+  assert.equal(count("li.quest"), 2, "LI.FI: once per size");
+  assert.equal(count("api.relay.link"), 2, "a busy answer is cached too, so a throttled venue is not hammered");
+});
+
 /** The recorded QuoterV2 / V4Quoter answers (eth_call on 2026-11-29). */
 const recordedPools: PoolQuoter = async ({ token, usdgIn }) => {
   const size = String(usdgIn / 1_000_000n);
@@ -280,6 +390,7 @@ test("USDG amounts are parsed strictly", () => {
 
 const res = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 let calls: string[] = [];
+let relayAnswers = false;
 
 /**
  * A Velora build answer that echoes the minimum SaveEZ asked for (SYNTHETIC, built from the recorded
@@ -323,6 +434,15 @@ const recordedFetch = async (url: string, init?: RequestInit): Promise<Response>
     assert.equal(u.searchParams.get("fromChain"), "4663");
     return isAapl1k(u.searchParams.get("toToken"), u.searchParams.get("fromAmount")) ? res(lifiQuote) : res({ message: "No available quotes" }, 404);
   }
+  if (u.host === "api.relay.link") {
+    assert.equal(init?.method, "POST");
+    assert.equal(init?.redirect, "error", "venue calls never follow a redirect (D-W-08)");
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.originChainId, 4663);
+    assert.equal(body.destinationChainId, 4663, "a same-chain swap on Robinhood Chain, never a bridge");
+    // Keyless Relay is throttled (it answered 429 within seconds when tested); tests that want its quote set relayAnswers.
+    return relayAnswers && isAapl1k(body.destinationCurrency, body.amount) ? res(relayQuoteFixture) : res({ message: "Could not process request. Please try again later." }, 429);
+  }
   if (u.host === "hoodscan.co") return res(hoodscanFixture);
   if (u.host === "api.robinhood.com") return res(registryFixture);
   throw new Error(`unexpected call ${url}`);
@@ -333,6 +453,7 @@ const okSimulate = async ({ minOut }: { minOut: bigint }) => ({ ok: true as cons
 
 beforeEach(() => {
   calls = [];
+  relayAnswers = false;
   clearCache();
   _setDeps({ fetch: recordedFetch, readFeeds, quotePools: recordedPools, simulate: okSimulate, now: () => SUNDAY, allowBuild: true });
 });
@@ -343,8 +464,10 @@ test("getStockAggregate: every venue side by side for AAPL at 1,000 USDG, with r
   assert.equal(m.ticker, "AAPL");
   assert.equal(m.chainId, 4663);
   const routers = m.sizes[0].quotes.map((q) => q.router);
-  assert.deepEqual(routers, ["kyberswap", "paraswap", "openocean", "lifi", "0x", "1inch", "uniswap-v3", "uniswap-v4"]);
-  assert.equal(m.venues, 6, "0x and 1inch need keys; six venues quoted");
+  assert.deepEqual(routers, ["kyberswap", "paraswap", "openocean", "lifi", "relay", "0x", "1inch", "uniswap-v3", "uniswap-v4"]);
+  assert.equal(m.venues, 6, "0x and 1inch need keys and Relay was busy; six venues quoted");
+  assert.equal(m.sizes[0].quotes.find((q) => q.router === "relay")?.reason, "Router busy");
+  assert.equal(m.sizes[0].quotes.find((q) => q.router === "kyberswap")?.gasUsd, 0.025378956020612443, "network cost from the venue, display only");
   assert.equal(m.bestAny?.router, "openocean", "OpenOcean had the most tokens in the recorded answers");
   assert.equal(m.bestAny?.buildable, false);
   assert.equal(m.best?.router, "kyberswap", "the best route SaveEZ can build");
@@ -450,6 +573,71 @@ test("buildBestBuyTx refuses compare-only tokens, other networks and bad input",
   await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "100", sender: "0x123" as Address, recipient: SENDER }), code("bad-address"));
   _setDeps({ fetch: recordedFetch, readFeeds, simulate: okSimulate, now: () => SUNDAY, allowBuild: false });
   await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "100", sender: SENDER, recipient: SENDER }), code("wrong-network"));
+});
+
+/* ------------------------------------------------------------------ the route the person picked */
+
+const builds = () => calls.filter((c) => c.endsWith("/route/build") || c.startsWith("api.paraswap.io/transactions"));
+
+test("chosen route: Velora picked while KyberSwap quotes more builds through Velora, with every check", async () => {
+  let simulated = 0;
+  _setDeps({ fetch: recordedFetch, readFeeds, quotePools: recordedPools, simulate: async (a) => (simulated++, okSimulate(a)), now: () => SUNDAY, allowBuild: true });
+  const tx = await buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60, router: "paraswap" });
+  assert.equal(tx.router, "paraswap");
+  const approve = decodeFunctionData({ abi: erc20Abi, data: tx.steps[0].data });
+  assert.deepEqual(approve.args, [PARASWAP_AUGUSTUS, 1_000_000_000n], "the approval is for the chosen router only");
+  assert.equal(tx.steps[1].to, PARASWAP_AUGUSTUS);
+  const d = decodeFunctionData({ abi: PARASWAP_ABI, data: tx.steps[1].data });
+  assert.equal(d.args[1].beneficiary.toLowerCase(), RECIPIENT.toLowerCase());
+  assert.equal(d.args[1].toAmount, BigInt(tx.minOut), "our minimum is inside the calldata");
+  assert.equal(simulated, 1, "the simulation still runs");
+  assert.deepEqual(builds(), ["api.paraswap.io/transactions/4663"], "KyberSwap was never built");
+});
+
+test("chosen route: KyberSwap picked but its minimum is too low is refused, never switched to Velora", async () => {
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 10, router: "kyberswap" }), code("route-unavailable"));
+  assert.ok(!builds().some((c) => c.startsWith("api.paraswap.io")), "Velora was not built");
+  const tx = await buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60, router: "kyberswap" });
+  assert.equal(tx.router, "kyberswap");
+  assert.equal(tx.steps[1].to, KYBER_ROUTER);
+});
+
+test("chosen route: a router without a quote is refused with its own code", async () => {
+  // KyberSwap and Velora have no recorded route for 250 USDG.
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "250", sender: SENDER, recipient: RECIPIENT, router: "paraswap" }), code("route-unavailable"));
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "250", sender: SENDER, recipient: RECIPIENT }), code("no-route"));
+});
+
+test("chosen route: compare-only venues and anything else are refused before any venue is asked", async () => {
+  for (const bad of ["lifi", "relay", "openocean", "0x", "1inch", "uniswap-v3", "uniswap-v4", "KyberSwap", "", "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5"]) {
+    calls = [];
+    await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, router: bad as "kyberswap" }), code("bad-router"));
+    assert.equal(calls.length, 0, `${bad || "(empty)"}: no venue was asked`);
+  }
+});
+
+test("chosen route: every other check still applies (allowlist, simulation, network)", async () => {
+  await assert.rejects(buildBestBuyTx({ ticker: "GLD", usdgAmount: "100", sender: SENDER, recipient: SENDER, router: "kyberswap" }), code("not-allowlisted"));
+  _setDeps({ fetch: recordedFetch, readFeeds, simulate: null, now: () => SUNDAY, allowBuild: true });
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60, router: "paraswap" }), code("simulation-unavailable"));
+  _setDeps({ fetch: recordedFetch, readFeeds, simulate: async () => ({ ok: false, reason: "The swap failed in simulation." }), now: () => SUNDAY, allowBuild: true });
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: RECIPIENT, slippageBps: 60, router: "kyberswap" }), code("simulation-failed"));
+  _setDeps({ fetch: recordedFetch, readFeeds, simulate: okSimulate, now: () => SUNDAY, allowBuild: false });
+  await assert.rejects(buildBestBuyTx({ ticker: "AAPL", usdgAmount: "1000", sender: SENDER, recipient: SENDER, router: "kyberswap" }), code("wrong-network"));
+});
+
+test("buy request body: router is KyberSwap or Velora only; no other key gets through", () => {
+  assert.deepEqual([...BUILDABLE_ROUTERS], ["kyberswap", "paraswap"]);
+  const base = { sender: SENDER, usdgAmount: "100" };
+  assert.equal(BuyBody.safeParse(base).success, true, "no router: the best of the two, as before");
+  for (const r of BUILDABLE_ROUTERS) assert.equal(BuyBody.safeParse({ ...base, router: r }).data?.router, r);
+  for (const bad of ["lifi", "relay", "openocean", "0x", "1inch", "uniswap-v3", "uniswap-v4", "best", "", KYBER_ROUTER, 1, null]) {
+    const r = BuyBody.safeParse({ ...base, router: bad });
+    assert.equal(r.success, false, `router ${String(bad)} is refused`);
+  }
+  assert.equal(BuyBody.safeParse({ ...base, router: "lifi" }).error?.issues[0]?.message, "SaveEZ only builds buys through KyberSwap or Velora. Pick one of those routes.");
+  assert.equal(BuyBody.safeParse({ ...base, routerAddress: KYBER_ROUTER }).success, false, "unknown keys are refused");
+  assert.equal(BuyBody.safeParse({ ...base, recipient: RECIPIENT }).success, false, "a recipient is vault or wallet, never an address");
 });
 
 test("offline by default: a test that forgets a fake cannot reach the network", async () => {

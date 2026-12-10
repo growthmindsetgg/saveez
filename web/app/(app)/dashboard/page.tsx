@@ -164,12 +164,8 @@ function Account({ canAct, wallet }: { canAct: boolean; wallet?: string }) {
   const checkedToday = attendance.data?.mine.includes(attendance.data.today) ?? false;
   const uid = account.me?.profile.uid ?? names.idOf(wallet);
 
-  if (!session.configured)
-    return (
-      <Card title="Your account">
-        <p className="text-small text-muted">Sign-in is not available right now. Your money does not depend on it.</p>
-      </Card>
-    );
+  // Without sign-in on this site the card has nothing to offer, so it is left out (declutter).
+  if (!session.configured) return null;
 
   async function save() {
     setSaving(true);
@@ -315,7 +311,7 @@ function PaydayPlanCard({ p, now }: { p: Portfolio; now: number }) {
       }
     >
       {legs.length === 0 ? (
-        <p className="text-small text-muted">No payday plan yet. Choose a share of every salary on Payday.</p>
+        <p className="text-small text-muted">No payday plan yet.</p>
       ) : (
         <>
           <div className="flex items-baseline gap-3">
@@ -373,7 +369,7 @@ function RecurringCard({ p, now }: { p: Portfolio; now: number }) {
       }
     >
       {recurring.length === 0 ? (
-        <Empty title="No plans yet">Pick an asset and an amount to start your first SIP. A plan buys the same amount on a schedule and ends by itself.</Empty>
+        <Empty title="No plans yet">Pick an asset and an amount to start your first SIP.</Empty>
       ) : (
         <ul className="divide-y divide-line-soft">
           {recurring.map((x) => {
@@ -450,7 +446,7 @@ function AllocationCard({ p, held, loading }: { p: Portfolio; held: Portfolio["p
   );
 }
 
-function LoanCard({ p, health, available, rate, rateText }: { p: Portfolio; health: number | undefined; available: bigint; rate: number; rateText: string }) {
+function LoanCard({ p, health, rate, rateText }: { p: Portfolio; health: number | undefined; rate: number; rateText: string }) {
   const loans = p.positions.filter((x) => x.debt > 0n).sort((a, b) => (b.debt > a.debt ? 1 : -1));
   // Only stocks that back an open loan: locked stock with no loan of its own backs nothing (B-04).
   const backing = loans;
@@ -473,14 +469,7 @@ function LoanCard({ p, health, available, rate, rateText }: { p: Portfolio; heal
       {loans.length === 0 ? (
         <>
           <p className="text-subhead font-semibold text-muted">No loan</p>
-          <p className="mt-1 text-small text-muted">You can borrow {CASH.symbol} against some assets instead of selling them. It is optional.</p>
-          {available > 0n && (
-            <div className="mt-3">
-              <Row label="Available to borrow" tip={`How much ${CASH.symbol} you can borrow now against what you locked, within your borrow limit.`}>
-                ${fmtUsdc(available)}
-              </Row>
-            </div>
-          )}
+          <p className="mt-1 text-small text-muted">Borrow {CASH.symbol} against your stock instead of selling. Optional.</p>
         </>
       ) : (
         <>
@@ -507,7 +496,6 @@ function LoanCard({ p, health, available, rate, rateText }: { p: Portfolio; heal
                 {rateText}
               </span>
             </Row>
-            <Row label="Available to borrow">${fmtUsdc(available)}</Row>
           </div>
         </>
       )}
@@ -585,6 +573,10 @@ export default function DashboardPage() {
   const hasRecurring = p.positions.some((x) => x.recurring);
 
   const change = signedChange(p.totalAssetValue, p.totalPutIn);
+  const reservedNote =
+    p.reservedFees > 0n
+      ? ` Not counted: $${fmtUsdc(p.reservedFees)} the vault holds for SaveEZ fees that could not be sent. Only the fee address can collect it, and only for itself.`
+      : "";
   // The vault card's signature: the real dot grid of the largest running plan (by amount per buy). No plan: no dots.
   const topPlan = p.positions.filter((x) => x.recurring).sort((a, b) => (b.recurring!.usdcPerBuy > a.recurring!.usdcPerBuy ? 1 : -1))[0];
   // Borrowing exists on this network only for some assets (the five with a usable Morpho market).
@@ -606,7 +598,7 @@ export default function DashboardPage() {
         ) : (
           <Card>
             <h2 className="text-heading font-semibold text-ink">See your portfolio</h2>
-            <p className="mt-1 max-w-[60ch] text-body text-muted">Connect a wallet to see what you hold, your plans and your next buy.</p>
+            <p className="mt-1 max-w-[60ch] text-body text-muted">Connect a wallet to see what you hold.</p>
             <div className="mt-6 flex flex-wrap items-start gap-3">
               <ConnectButton />
               <Link href="/markets" className={buttonClass("secondary", "md")}>
@@ -735,16 +727,14 @@ export default function DashboardPage() {
             sub={
               <span className="block w-full">
                 <HealthMeter health={health} compact />
-                <span className="mt-2 block">
-                  ${fmtUsdc(basket.debt)} {CASH.symbol}. Total borrow cost {rateText}. Liquidation at 1.00
-                </span>
+                <span className="mt-2 block">Liquidation at 1.00</span>
               </span>
             }
           />
         ) : (
           <KpiTile
             label="Cash in your vault"
-            tip={`${CASH.symbol} in your vault. Earning: $${fmtUsdc(p.earning)}. Idle: $${fmtUsdc(p.vaultUsdc)}.`}
+            tip={`${CASH.symbol} in your vault. Earning: $${fmtUsdc(p.earning)}. Idle: $${fmtUsdc(p.vaultUsdc)}.${reservedNote}`}
             icon={<TileIcon d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v8m-3-6h4.5a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3H15" />}
             value={money(cash)}
             sub={`Earning interest: ${p.earning > 0n ? "on" : "off"}`}
@@ -802,21 +792,29 @@ export default function DashboardPage() {
                 Assets <span className="figure text-ink">${fmtUsdc(totalsUnknown ? undefined : p.totalAssetValue)}</span>
               </span>
             )}
+            {hasLoan && (
             <span className="inline-flex items-center gap-1">
               Cash <span className="figure text-ink">${fmtUsdc(totalsUnknown ? undefined : cash)}</span>
               <InfoTip label="Cash">
                 {CASH.symbol} in your vault. Earning: ${fmtUsdc(p.earning)}. Idle: ${fmtUsdc(p.vaultUsdc)}.
-                {p.reservedFees > 0n && ` Not counted: $${fmtUsdc(p.reservedFees)} the vault holds for SaveEZ fees that could not be sent. Only the fee address can collect it, and only for itself.`}
+                {reservedNote}
               </InfoTip>
             </span>
-            <span className="hidden h-4 w-px bg-line sm:block" aria-hidden />
-            <span className="hidden sm:inline">
-              Earning on idle {CASH.symbol}: {p.earning > 0n ? <span className="text-grow">On</span> : "Off"}
-            </span>
-            {p.earning === 0n && viewer.canAct && (
-              <Link href="/invest" className="hidden font-medium text-brand-ink hover:underline sm:inline">
-                Turn on
-              </Link>
+            )}
+            {/* Without a loan the "Cash in your vault" tile above already says whether idle cash earns; with a
+                loan that tile shows the loan instead, so the line comes back here. */}
+            {hasLoan && (
+              <>
+                <span className="hidden h-4 w-px bg-line sm:block" aria-hidden />
+                <span className="hidden sm:inline">
+                  Earning on idle {CASH.symbol}: {p.earning > 0n ? <span className="text-grow">On</span> : "Off"}
+                </span>
+                {p.earning === 0n && viewer.canAct && (
+                  <Link href="/invest" className="hidden font-medium text-brand-ink hover:underline sm:inline">
+                    Turn on
+                  </Link>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -829,7 +827,7 @@ export default function DashboardPage() {
         ) : held.length === 0 ? (
           <div className="p-4 sm:p-6">
             <Empty title="Nothing in your vault yet">
-              What you buy lands here, in a vault only you control. Start a SIP or buy once to fill it.
+              Start a SIP or buy once to fill it.
             </Empty>
           </div>
         ) : (
@@ -984,7 +982,7 @@ export default function DashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {businessMode ? <PaydayPlanCard p={p} now={now} /> : <RecurringCard p={p} now={now} />}
-        <LoanCard p={p} health={health} available={basket.available} rate={rate} rateText={rateText} />
+        <LoanCard p={p} health={health} rate={rate} rateText={rateText} />
       </div>
 
       {businessMode && p.positions.some((x) => x.recurring) && <RecurringCard p={p} now={now} />}

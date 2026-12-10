@@ -162,6 +162,7 @@ export function InfoTip({
         type="button"
         aria-label={`About ${label}`}
         aria-describedby={descId}
+        aria-expanded={open}
         data-open={open || undefined}
         className={cx("infotip-btn", className)}
         onPointerEnter={(e) => e.pointerType === "mouse" && show(OPEN_DELAY_MS)}
@@ -174,7 +175,9 @@ export function InfoTip({
         onClick={(e) => {
           e.preventDefault(); // inside a <label>, don't focus the field
           e.stopPropagation(); // don't sort a table column or follow a row link
-          if (open && pinned.current) return hide();
+          // A tap or click on an open tip closes it. Enter or Space (detail 0) toggles too, even when
+          // keyboard focus opened it, so a keyboard user never needs Escape to close it.
+          if (open && (pinned.current || e.detail === 0)) return hide();
           pinned.current = true;
           show(0);
         }}

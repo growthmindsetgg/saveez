@@ -1,9 +1,9 @@
-import { createPublicClient, http, isAddress, zeroAddress } from "viem";
-import { z } from "zod";
+import { createPublicClient, http, zeroAddress } from "viem";
 import { factoryAbi } from "@/lib/abis";
 import { ADDR, ASSETS } from "@/lib/contracts";
 import { CHAIN, RPC_URL } from "@/lib/network";
 import { json } from "@/lib/server/backend";
+import { BuyBody } from "@/lib/server/aggregator/buy-body";
 import { buildBestBuyTx, normaliseTicker, pinnedByAddress, pinnedBySymbol, ROBINHOOD, type Address } from "@/lib/server/aggregator";
 import { buyEnabled } from "@/lib/server/aggregator/buy-gate";
 import { appCanBuild } from "@/lib/server/aggregator/onchain";
@@ -12,7 +12,7 @@ import { geoGuard } from "@/lib/server/geo";
 
 /**
  * POST /api/markets/AAPL/buy
- *   { sender, usdgAmount: "250", recipient?: "vault" | "wallet", token?, slippageBps?, attested?: true }
+ *   { sender, usdgAmount: "250", recipient?: "vault" | "wallet", token?, slippageBps?, attested?: true, router?: "kyberswap" | "paraswap" }
  *   -> BuyTx { steps: [approve exact USDG to the router, swap], quote, router, minOut, expiresAt, simulation, chainId, ...,
  *              jurisdiction: { attested, attestationRequired? } }
  *
@@ -24,6 +24,9 @@ import { geoGuard } from "@/lib/server/geo";
  *   alone, so nobody can lock another wallet out).
  * - The output goes to the sender's own SaveEZ vault (VaultFactory.vaultOf, refused if there is none)
  *   or, when asked, to the sender's wallet. No other recipient, router, `to` or calldata is accepted.
+ * - `router` asks for the route the person picked: KyberSwap or Velora only (any other value is refused
+ *   with 400). Every check below still runs, and a chosen router that cannot build is refused
+ *   (`route-unavailable`) instead of switching to the other one. Without it, the best of the two.
  * - Only when the app runs on Robinhood Chain with USDG and NEXT_PUBLIC_MARKETS_BUY=1.
  * - Refused with 451 when the visitor's country may not be offered Robinhood stock tokens
  *   (lib/server/geo.ts geoGuard): US persons, Canada, the UK, Switzerland and Robinhood's prohibited list,
@@ -35,16 +38,8 @@ import { geoGuard } from "@/lib/server/geo";
  *   `jurisdiction.attestationRequired` so any other client knows to ask first (audit D-W-01).
  */
 
-const ADDRESS = z.string().refine((s) => isAddress(s, { strict: false }), "Not an address");
-
-const Body = z.strictObject({
-  sender: ADDRESS,
-  usdgAmount: z.string().max(20).regex(/^\d{1,9}(\.\d{1,6})?$/, "Enter a USDG amount like 100 or 25.50."),
-  recipient: z.enum(["vault", "wallet"]).default("vault"),
-  token: ADDRESS.optional(),
-  slippageBps: z.number().int().min(0).max(100).optional(),
-  attested: z.literal(true).optional(),
-});
+/** The strict body schema (lib/server/aggregator/buy-body.ts, tested there). */
+const Body = BuyBody;
 
 const ATTESTATION_REQUIRED =
   "Not confirmed: this request did not say the person confirmed they are not a US person and not in a restricted country. Ask them to confirm (the SaveEZ start page) before they sign.";
@@ -109,6 +104,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tic
       sender,
       recipient,
       slippageBps: body.slippageBps,
+      router: body.router,
     });
     // Only assets SaveEZ tracks go into a vault, so every holding shows in the portfolio and can be managed.
     if (body.recipient === "vault" && !ASSETS.some((a) => a.token.toLowerCase() === tx.token.address.toLowerCase())) {

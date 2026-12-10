@@ -114,10 +114,18 @@ export function PrivatePayRisks({ role, compact = false }: { role: "employer" | 
         </li>
         <li>Each step waits for Fairblock&apos;s network. If it stops answering, money can stay pending in the contract.</li>
         <li>Fairblock charges its own small fees in ETH. SaveEZ charges nothing for private pay.</li>
-        <li>Fairblock keeps an encrypted record of each payment for its compliance tools.</li>
-        {role === "employer" ? <li>There is no schedule: you sign every private payday yourself.</li> : <li>You collect each private payday yourself. Your keys stay in this browser.</li>}
         <li>New on Robinhood Chain and not yet tried here with a real payment. Start with a small amount.</li>
       </ul>
+      {/* The main risks stay in view above; the finer points wait behind one disclosure (declutter). */}
+      <details className="group mt-2">
+        <summary className="hit inline-flex cursor-pointer list-none items-center gap-1 font-medium underline underline-offset-2 [&::-webkit-details-marker]:hidden">
+          More details
+        </summary>
+        <ul className="mt-1.5 list-disc space-y-1 pl-4">
+          <li>Fairblock keeps an encrypted record of each payment for its compliance tools.</li>
+          {role === "employer" ? <li>There is no schedule: you sign every private payday yourself.</li> : <li>You collect each private payday yourself. Your keys stay in this browser.</li>}
+        </ul>
+      </details>
     </Notice>
   );
 }
@@ -151,7 +159,7 @@ function PrivateBalanceInner({ address, canAct, walletUsdc }: { address: string 
       </div>
       <div className="mt-2 figure text-display-2">
         {!address ? (
-          <span className="text-muted">No wallet</span>
+          <span className="text-muted">-</span>
         ) : pp.status === "off" ? (
           <span className="text-muted">Off</span>
         ) : bal ? (
@@ -169,7 +177,7 @@ function PrivateBalanceInner({ address, canAct, walletUsdc }: { address: string 
       )}
 
       {!address || pp.status === undefined ? (
-        <p className="mt-3 text-caption text-muted">{address ? "Checking with Fairblock…" : "Connect a wallet to see it."}</p>
+        address && <p className="mt-3 text-caption text-muted">Checking with Fairblock…</p>
       ) : pp.status === "off" ? (
         <div className="mt-3">
           <Button variant="secondary" disabled={busy || pp.statusLoading} onClick={pp.turnOn}>

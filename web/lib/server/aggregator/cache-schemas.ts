@@ -19,7 +19,7 @@ const ISO = z.string().max(40);
 
 const Freshness = z.object({ marketOpen: z.boolean(), stale: z.boolean(), fresh: z.boolean(), ageHours: NUM, label: TEXT });
 const RefPrice = z.object({ price: NUM.positive(), updatedAt: ISO, sourceId: z.enum(["chainlink", "chainlink-247"]), source: TEXT, feed: ADDRESS, freshness: Freshness });
-const RouterId = z.enum(["kyberswap", "paraswap", "openocean", "lifi", "0x", "1inch", "uniswap-v3", "uniswap-v4"]);
+const RouterId = z.enum(["kyberswap", "paraswap", "openocean", "lifi", "relay", "0x", "1inch", "uniswap-v3", "uniswap-v4"]);
 const Quote = z.object({
   router: RouterId,
   routerName: TEXT,
@@ -31,6 +31,8 @@ const Quote = z.object({
   effPrice: NUM.optional(),
   buildable: z.boolean(),
   feeNote: TEXT.optional(),
+  gasUsd: NUM.min(0).max(50).optional(),
+  quotedAt: ISO.optional(),
 });
 const Liquidity = z.enum(["deep", "ok", "thin", "none", "unknown"]);
 const Impact = z.object({ pct: NUM, source: z.enum(["live", "snapshot"]) }).nullable();

@@ -91,9 +91,7 @@ function MoodCard({ picked }: { picked: string[] }) {
               <div className="flex items-baseline justify-between gap-2 text-small">
                 <span className="font-medium">{t.name}</span>
                 {covered ? (
-                  <span>
-                    {moodWord(m)} <span className="tabular-nums text-muted">{m.toFixed(2)}</span>
-                  </span>
+                  <span>{moodWord(m)}</span>
                 ) : (
                   <span className="text-caption text-muted">Not in this snapshot</span>
                 )}
@@ -394,7 +392,6 @@ function ThemePicker({ picked, toggle }: { picked: string[]; toggle: (id: string
     <div className="grid gap-3 sm:grid-cols-2">
       {THEMES.map((t) => {
         const on = picked.includes(t.id);
-        const preview = t.tickers.filter((x) => !AVAILABLE.includes(x));
         return (
           <button
             key={t.id}
@@ -441,20 +438,16 @@ function ThemePicker({ picked, toggle }: { picked: string[]; toggle: (id: string
                 );
               })}
             </ul>
-            {preview.length > 0 && (
-              <p className="mt-2 text-caption text-muted">
-                Preview only, cannot be added to a plan: {preview.map((x) => `${assetOf(x)?.name ?? x} (${x})`).join(", ")}.
-              </p>
-            )}
           </button>
         );
       })}
-      {COMING_SOON.map((name) => (
-        <div key={name} className="rounded-lg border border-dashed border-line-strong p-4 text-left" aria-disabled>
-          <div className="text-subhead font-medium text-muted">{name}</div>
-          <p className="mt-1 text-small text-muted">Coming when these tokens can be added to a vault.</p>
+      {/* One card for every theme still to come, instead of one empty card each. */}
+      {COMING_SOON.length > 0 && (
+        <div className="rounded-lg border border-dashed border-line-strong p-4 text-left" aria-disabled>
+          <div className="text-subhead font-medium text-muted">More themes coming</div>
+          <p className="mt-1 text-small text-muted">{COMING_SOON.join(", ")}. They open once these tokens can go in a vault.</p>
         </div>
-      ))}
+      )}
     </div>
   );
 }
@@ -501,7 +494,9 @@ function PlanView({ plan }: { plan: Plan }) {
           <div className="flex items-center gap-3">
             <AssetIcon icon={CASH.symbol} size={24} />
             <div>
-              <div className="text-small font-medium">{CASH.symbol} cushion</div>
+              <div className="text-small font-medium">
+                {CASH.symbol} cushion{plan.notes.length > 0 && <> <InfoTip label={`${CASH.symbol} cushion`}>{plan.notes.join(" ")}</InfoTip></>}
+              </div>
               <div className="text-caption text-muted">Kept as cash, not bought</div>
             </div>
           </div>
@@ -511,17 +506,10 @@ function PlanView({ plan }: { plan: Plan }) {
           </span>
         </li>
       </ul>
-      {plan.notes.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {plan.notes.map((n) => (
-            <Notice key={n}>{n}</Notice>
-          ))}
-        </div>
-      )}
       {plan.previewOnly.length > 0 && (
         <p className="mt-3 text-caption text-muted">
           Preview only, not in your split:{" "}
-          {plan.previewOnly.map((t) => `${assetOf(t)?.name ?? t} (${t})`).join(", ")}. Only vault assets can be added to a plan.
+          {plan.previewOnly.map((t) => `${assetOf(t)?.name ?? t} (${t})`).join(", ")}.
         </p>
       )}
     </div>
@@ -666,7 +654,7 @@ export default function ThemesPage() {
   const salaryItems: ReviewItem[] = [
     { label: "Invested from each salary", value: fmtPct(investedBps), hint: `Across ${legAssets.length} ${legAssets.length === 1 ? "asset" : "assets"}`, emphasis: true },
     { label: `Paid to you as ${CASH.symbol}`, value: fmtPct(legs.cashBps) },
-    { label: "Fee", value: `${fmtPct(SIP_FEE_BPS)} of each buy`, hint: "Taken from the invested part only, never from the salary paid out" },
+    { label: "Fee", value: `${fmtPct(SIP_FEE_BPS)} of each buy`, tip: "Taken from the invested part only, never from the salary paid out." },
   ];
   const onceTotal = onceSplit.buys.reduce((t, b) => t + b.usdc, 0n);
   const onceItems: ReviewItem[] = [
@@ -707,9 +695,8 @@ export default function ThemesPage() {
       <SignedOutNotice>Connect a wallet to use a plan.</SignedOutNotice>
       <PortfolioReadNotice p={p} networkName={NETWORK_NAME} />
 
-      <Card title="Pick your themes">
+      <Card title="Pick your themes" tip="Assets with a logo are vault assets and can be added to a plan. Dashed ones are a preview only.">
         <ThemePicker picked={picked} toggle={toggle} />
-        <p className="mt-3 text-caption text-muted">Assets with a logo are vault assets and can be added to a plan. Dashed ones are a preview only.</p>
       </Card>
 
       <Card title="Your risk level">
@@ -771,16 +758,19 @@ export default function ThemesPage() {
                     <span className="shrink-0 tabular-nums">{fmtPct(legs.bps[i])} of each salary</span>
                   </li>
                 ))}
-                <li className="flex min-h-11 items-center justify-between gap-3 py-1.5">
+              </ul>
+              {/* With no assets in the split the review below is hidden, so say where the salary goes here. */}
+              {legAssets.length === 0 && (
+                <p className="mt-4 flex min-h-11 items-center justify-between gap-3 text-small">
                   <span className="flex items-center gap-2.5">
                     <AssetIcon icon={CASH.symbol} size={20} />
                     Paid to you as {CASH.symbol}
                   </span>
                   <span className="tabular-nums">{fmtPct(legs.cashBps)}</span>
-                </li>
-              </ul>
+                </p>
+              )}
               {legs.dropped.length > 0 && <p className="mt-2 text-caption text-muted">Left out (max 6 assets): {legs.dropped.join(", ")}</p>}
-              {legAssets.length > 0 && <ReviewPanel className="mt-4" items={salaryItems} note="Replaces your current payday plan. Each payday buy passes an on-chain price check." />}
+              {legAssets.length > 0 && <ReviewPanel className="mt-4" items={salaryItems} note="Replaces your current payday plan." />}
               <Button className="mt-4" disabled={!viewer.canAct || geoBlocked || legAssets.length === 0 || samePlan || anyBusy} onClick={savePaydayPlan}>
                 {samePlan ? "This is already your payday plan" : "Use this split on every payday"}
               </Button>

@@ -138,13 +138,10 @@ function PrivateCollectInner({ p, address, canAct }: { p: Portfolio; address: st
   return (
     <Card
       title="Private pay"
-      tip="Your employer can pay you without the amount showing on chain. Only you can read it: it is decrypted in your browser. Collect it here and invest a share in the same step. Whatever you do not withdraw stays private."
+      tip={`Confidential ${CASH.symbol} transfers by Fairblock. Your employer can pay you without the amount showing on chain. Only you can read it: it is decrypted in your browser. Collect it here and invest a share in the same step. Whatever you do not withdraw stays private.`}
       badge={<Badge tone="warn">New on {NETWORK_NAME}</Badge>}
     >
-      <p className="text-caption text-muted">Confidential transfers by Fairblock. {CASH.symbol}.</p>
-      <div className="mt-4">
-        <PrivatePayRisks role="member" />
-      </div>
+      <PrivatePayRisks role="member" />
 
       {waiting.data && step === "idle" && (
         <div className="mt-4">

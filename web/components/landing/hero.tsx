@@ -53,7 +53,7 @@ export function Hero() {
             </span>
           </h1>
           <p className="mt-6 text-subhead font-normal text-muted">
-            Pick NVDA, SPY or AAPL tokens, choose an amount and how often. Recurring buys are checked against the Chainlink price.
+            Pick NVDA, SPY or AAPL tokens, choose an amount and how often.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link href="/start" className={buttonClass("primary", "lg")}>
@@ -64,7 +64,7 @@ export function Hero() {
             </a>
           </div>
           <p className="mt-6 text-small text-muted">
-            One-time buys are free. Your wallet is your login. Not available to US persons or in restricted countries.
+            One-time buys are free. Not available to US persons or in restricted countries.
             {IS_TESTNET && ` Right now this runs on ${NETWORK_NAME} with ${MONEY_WORDS}.`}
           </p>
         </div>

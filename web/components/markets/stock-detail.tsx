@@ -7,9 +7,11 @@ import { Badge, Button, Card, LabelTip, Notice, Stat, buttonClass, cx } from "@/
 import { cardActionClass } from "@/components/styles";
 import { fetchMarket } from "./api";
 import { BuyPanel } from "./buy-panel";
-import { BuyOffNotice, Change, ImpactValue, LiquidityMeter, Premium, Sources, TierBadge } from "./bits";
+import { BuyOffNotice, Change, ImpactValue, LiquidityMeter, Premium, SourcesTip, TierBadge } from "./bits";
 import { DETAIL_GRID, DetailBodySkeleton, DetailHeader, HERO_CARD, HERO_STATS, LeadSkeleton, SUMMARY_ROW, VENUE_ROW } from "./detail-skeleton";
-import { CHAIN_LABEL, MARKET_CLOSED_NOTE, NONE, fmtCount, fmtSignedPct, fmtTokens, fmtUsd, fmtUsdShort, isSipTier, marketToken, tierTip } from "./format";
+import { CHAIN_LABEL, MARKET_CLOSED_NOTE, NONE, fmtCount, fmtGasUsd, fmtSignedPct, fmtTokens, fmtUsd, fmtUsdShort, isSipTier, marketToken, rankRouters, rateLabel, tierTip } from "./format";
+import { LiveRefresh } from "./live-refresh";
+import { DETAIL_REFRESH_MS } from "@/lib/server/aggregator/ttl";
 import { BRAND } from "@/lib/brand";
 import { SELL_ROUTER, SIP_FEE_BPS, assetBySymbol, feeLabel } from "@/lib/contracts";
 import { CASH, IS_TESTNET } from "@/lib/network";
@@ -107,8 +109,7 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
       {sip && asset ? (
         <div className="space-y-4">
           <p className="text-small text-ink-soft">
-            Buy a fixed amount on a schedule. Each buy goes into your own vault, which only you control.
-            {t.borrowUsable && " You can also borrow against it later instead of selling."}
+            Buy a fixed amount on a schedule, into a vault only you control.
           </p>
           {IS_TESTNET && (
             <p className="text-small text-muted">
@@ -119,7 +120,7 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
             Start a SIP
           </Link>
           <p className="text-caption text-muted">
-            {SIP_FEE_BPS > 0n ? `SIP fee ${feeLabel(SIP_FEE_BPS)} of each recurring buy. ` : ""}You choose {asset.symbol} on the Invest page. Not investment advice.
+            {SIP_FEE_BPS > 0n ? `SIP fee ${feeLabel(SIP_FEE_BPS)} of each recurring buy. ` : ""}Not investment advice.
           </p>
         </div>
       ) : sip ? (
@@ -135,11 +136,13 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
         </p>
       ) : (
         <div className="space-y-2 text-small text-ink-soft">
-          <p className="font-medium text-ink">Not available for SIPs.</p>
-          <p>{tierTip(t.tier, t.borrowUsable)}</p>
-          <p className="text-muted">
-            SaveEZ only runs recurring buys where it can check every buy against a Chainlink price and a deep pool, so a buy never fills at a bad price while you are away.
+          <p className="font-medium text-ink">
+            <LabelTip
+              label="Not available for SIPs."
+              tip="SaveEZ only runs recurring buys where it can check every buy against a Chainlink price and a deep pool, so a buy never fills at a bad price while you are away."
+            />
           </p>
+          <p>{tierTip(t.tier, t.borrowUsable)}</p>
         </div>
       )}
     </Card>
@@ -150,13 +153,18 @@ function InvestCard({ m, primary }: { m: StockAggregate; primary: boolean }) {
    Venues (MK-7: the venue column sticks on phones while the prices scroll)
 ------------------------------------------------------------------------------------------------ */
 
-function QuoteCell({ q, decimals, best }: { q: RouterQuote | undefined; decimals: number; best: boolean }) {
+function QuoteCell({ q, decimals, ticker, best }: { q: RouterQuote | undefined; decimals: number; ticker: string; best: boolean }) {
   if (!q) return <span className="text-muted">{NONE}</span>;
-  if (!q.ok) return <span className="text-caption text-muted">{q.reason === "Needs key" ? "Needs key" : q.reason === "Not checked" ? "Not checked" : "No quote"}</span>;
+  if (!q.ok) return <span className="text-caption text-muted">{q.reason === "Needs key" || q.reason === "Not checked" || q.reason === "Rate limited" ? q.reason : q.reason === "Router busy" ? "Rate limited" : "No quote"}</span>;
+  const rate = rateLabel(q, decimals, ticker);
   return (
     <span className="inline-flex flex-col items-end">
       <span className={cx("figure", best ? "text-ink" : "text-ink-soft")}>{fmtUsd(q.effPrice)}</span>
-      <span className="text-caption tabular-nums text-muted">{fmtTokens(q.amountOut ?? "0", decimals, 4)} tokens</span>
+      <span className="text-caption tabular-nums text-muted">
+        {fmtTokens(q.amountOut ?? "0", decimals, 4)} {ticker}
+      </span>
+      {/* From sm up (on phones the price and amount above say the same). Never no-wrap: that made the whole page scroll sideways at 375px. */}
+      {rate && <span className="hidden text-right text-caption tabular-nums text-muted sm:inline">{rate}</span>}
     </span>
   );
 }
@@ -166,14 +174,19 @@ const V_TD = "px-3 text-small";
 const STICKY_COL = "sticky left-0 z-[1] bg-surface border-r border-line-soft sm:border-r-0";
 const V_LINES = "[&>*]:border-b [&>*]:border-line-soft";
 
-/** Every venue's quote side by side, one column per size. Prices are computed from the amounts, never from a venue's own dollar figures. */
+/**
+ * Every venue's quote side by side, one column per size, best return first (rankRouters). Prices and
+ * rates are computed from the amounts, never from a venue's own dollar figures. The network cost is
+ * the venue's own estimate at the first size, shown where it gives one.
+ */
 function VenueTable({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
-  const routers: RouterId[] = [];
-  for (const s of m.sizes) for (const q of s.quotes) if (!routers.includes(q.router)) routers.push(q.router);
+  const routers: RouterId[] = rankRouters(m.sizes);
   const any = (r: RouterId) => m.sizes.map((s) => s.quotes.find((q) => q.router === r)).find(Boolean)!;
+  const firstSize = m.sizes[0];
+  const gasAt = (r: RouterId) => firstSize?.quotes.find((q) => q.router === r && q.ok)?.gasUsd;
   return (
     <div role="region" aria-label="Prices by venue" tabIndex={0} className="overflow-x-auto">
-      <table className="w-full min-w-[560px] border-separate border-spacing-0">
+      <table className="w-full min-w-[640px] border-separate border-spacing-0">
         <thead>
           <tr className="text-left">
             <th scope="col" className={cx(V_TH, STICKY_COL, "pl-4 sm:pl-5")}>
@@ -184,6 +197,12 @@ function VenueTable({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean 
                 <span className="tabular-nums">{s.sizeUsd.toLocaleString("en-US")}</span> USDG
               </th>
             ))}
+            <th scope="col" className={cx(V_TH, "text-right")}>
+              <LabelTip
+                label="Network cost"
+                tip={`The venue's own estimate of the gas for the swap${firstSize ? ` at ${firstSize.sizeUsd.toLocaleString("en-US")} USDG` : ""}, paid in ETH on ${CHAIN_LABEL}. Not in the price. Every route here is one swap on ${CHAIN_LABEL}, settled in seconds.`}
+              />
+            </th>
             <th scope="col" className={cx(V_TH, "pr-4 sm:pr-5")}>
               Notes
             </th>
@@ -197,17 +216,24 @@ function VenueTable({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean 
                 <th scope="row" className={cx(V_TD, VENUE_ROW, STICKY_COL, "pl-4 text-left font-semibold text-ink sm:pl-5")}>
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {first.routerName}
-                    {m.sizes.some((s) => s.best?.router === r) && <Badge>Best</Badge>}
+                    {firstSize?.best?.router === r ? <Badge>Best return</Badge> : m.sizes.some((s) => s.best?.router === r) && <Badge>Best at a larger size</Badge>}
                     {buyEnabled && first.buildable && m.token.buyable && <Badge tone="grow">Buy here</Badge>}
                   </span>
                 </th>
                 {m.sizes.map((s) => (
                   <td key={s.sizeUsd} className={cx(V_TD, VENUE_ROW, "text-right")}>
-                    <QuoteCell q={s.quotes.find((x) => x.router === r)} decimals={m.token.decimals} best={s.best?.router === r} />
+                    <QuoteCell q={s.quotes.find((x) => x.router === r)} decimals={m.token.decimals} ticker={m.ticker} best={s.best?.router === r} />
                   </td>
                 ))}
+                <td className={cx(V_TD, VENUE_ROW, "text-right tabular-nums text-ink-soft")}>{fmtGasUsd(gasAt(r))}</td>
                 <td className={cx(V_TD, VENUE_ROW, "pr-4 text-caption text-muted sm:pr-5")}>
-                  {first.ok ? first.feeNote : first.reason === "Needs key" ? "Set an API key to compare." : "Compare only."}
+                  {first.ok
+                    ? first.feeNote
+                    : first.reason === "Needs key"
+                      ? "Set an API key to compare."
+                      : first.reason === "Rate limited" || first.reason === "Router busy"
+                        ? "Compare only. Asked less often to stay inside its free rate limit, so its price is shown only when fresh."
+                        : "Compare only."}
                 </td>
               </tr>
             );
@@ -222,6 +248,7 @@ function VenueTable({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean 
               </td>
             ))}
             <td className={cx(V_TD, SUMMARY_ROW)} />
+            <td className={cx(V_TD, SUMMARY_ROW)} />
           </tr>
           <tr className="text-caption text-muted">
             <th scope="row" className={cx(V_TD, SUMMARY_ROW, STICKY_COL, "border-t border-line-soft pl-4 text-left text-caption font-medium sm:pl-5")}>
@@ -232,6 +259,7 @@ function VenueTable({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean 
                 <Premium value={s.premiumPct} />
               </td>
             ))}
+            <td className={cx(V_TD, SUMMARY_ROW, "border-t border-line-soft")} />
             <td className={cx(V_TD, SUMMARY_ROW, "border-t border-line-soft")} />
           </tr>
         </tbody>
@@ -247,8 +275,7 @@ function TokenFacts({ m }: { m: StockAggregate }) {
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-3 text-small">
         <dt className="text-muted">Tier</dt>
         <dd>
-          <TierBadge tier={t.tier} borrowUsable={t.borrowUsable} />
-          <span className="mt-1 block text-caption text-muted">{tierTip(t.tier, t.borrowUsable)}</span>
+          <TierBadge tier={t.tier} borrowUsable={t.borrowUsable} withTip />
         </dd>
         <dt className="text-muted">Contract</dt>
         <dd>
@@ -281,7 +308,9 @@ function TokenFacts({ m }: { m: StockAggregate }) {
   );
 }
 
-function Detail({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
+type Refresh = { updatedAt: number; fetching: boolean; onRefresh: () => void };
+
+function Detail({ m, buyEnabled, refresh }: { m: StockAggregate; buyEnabled: boolean; refresh: Refresh }) {
   // One primary button per view: when the buy panel is live it owns it, and "Start a SIP" goes secondary.
   const buyLive = buyEnabled && m.token.buyable;
   const held = SELL_ROUTER ? assetBySymbol(m.ticker) : undefined;
@@ -292,7 +321,12 @@ function Detail({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
 
       <div className={DETAIL_GRID}>
         <div className="min-w-0 space-y-6">
-          <Card flush title="Every venue on Robinhood Chain" tip="What each venue gives for USDG right now. SaveEZ builds buys only through KyberSwap (first) and Velora; the others are shown to compare.">
+          <Card
+            flush
+            title="Every venue on Robinhood Chain"
+            tip="What each venue gives for USDG right now, best return first. SaveEZ builds buys only through KyberSwap (first) and Velora; the others are shown to compare."
+            action={<LiveRefresh intervalMs={DETAIL_REFRESH_MS} what="Quotes" {...refresh} />}
+          >
             <div className="mt-3">
               <VenueTable m={m} buyEnabled={buyEnabled} />
             </div>
@@ -310,30 +344,33 @@ function Detail({ m, buyEnabled }: { m: StockAggregate; buyEnabled: boolean }) {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <Sources lines={m.sources} />
-        <p className="text-caption text-muted">
-          Data sources:{" "}
-          {m.providers.map((p, i) => (
-            <span key={p.id}>
-              {i > 0 && ", "}
-              {p.name} ({p.state === "live" ? "on" : p.state === "needs-key" ? "needs key" : p.state === "error" ? "unavailable" : "off"})
-            </span>
-          ))}
-          . Updated <span className="tabular-nums">{new Date(m.updatedAt).toLocaleTimeString()}</span>. Slippage from {m.sizesUsd[0]?.toLocaleString("en-US")} to{" "}
-          {m.sizesUsd[m.sizesUsd.length - 1]?.toLocaleString("en-US")} USDG: <span className="tabular-nums">{fmtSignedPct(m.slippagePct)}</span>. Not investment advice.
-        </p>
-      </div>
+      {/* One line: the disclaimer stays visible; sources, providers and the size slippage wait behind the (i). */}
+      <p className="text-caption text-muted">
+        Market data, not investment advice.{" "}
+        <SourcesTip
+          lines={[
+            ...m.sources,
+            `Data sources: ${m.providers
+              .map((p) => `${p.name} (${p.state === "live" ? "on" : p.state === "needs-key" ? "needs key" : p.state === "error" ? "unavailable" : "off"})`)
+              .join(", ")}`,
+            `Updated ${new Date(m.updatedAt).toLocaleTimeString()}`,
+            `Slippage from ${m.sizesUsd[0]?.toLocaleString("en-US")} to ${m.sizesUsd[m.sizesUsd.length - 1]?.toLocaleString("en-US")} USDG: ${fmtSignedPct(m.slippagePct)}`,
+          ]}
+        />
+      </p>
     </div>
   );
 }
 
 export function StockDetail({ ticker }: { ticker: string }) {
-  const { data, error, isLoading, refetch, isFetching } = useQuery({
+  const { data, error, isLoading, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ["market", ticker],
     queryFn: () => fetchMarket(ticker),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    // Re-quote like an aggregator's route panel: every 15 s, paused while the tab is hidden, the last
+    // quotes kept on screen while new ones load (lib/server/aggregator/ttl.ts sets the server side).
+    staleTime: 5_000,
+    refetchInterval: DETAIL_REFRESH_MS,
+    refetchIntervalInBackground: false,
     retry: (n, e) => n < 1 && !(e instanceof Error && "status" in e && (e as { status: number }).status === 404),
   });
   const title = data?.market.ticker ?? ticker.toUpperCase();
@@ -353,7 +390,7 @@ export function StockDetail({ ticker }: { ticker: string }) {
           </Button>
         </div>
       )}
-      {data && <Detail m={data.market} buyEnabled={data.buyEnabled} />}
+      {data && <Detail m={data.market} buyEnabled={data.buyEnabled} refresh={{ updatedAt: dataUpdatedAt, fetching: isFetching, onRefresh: () => void refetch() }} />}
     </div>
   );
 }
